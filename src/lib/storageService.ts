@@ -5,8 +5,6 @@ import {
   getDoc,
   getDocs,
   onSnapshot,
-  orderBy,
-  query,
   setDoc,
   Timestamp,
   Unsubscribe,
@@ -38,6 +36,45 @@ const KEYS = {
   SKILLS: 'apnanil_v2_skills',
   GUEST: 'apnanil_v2_guest',
 };
+
+export interface FirestoreSyncIssue {
+  code: string;
+  message: string;
+  context: string;
+}
+
+type SyncIssueListener = (issue: FirestoreSyncIssue | null) => void;
+const issueListeners = new Set<SyncIssueListener>();
+
+export function subscribeFirestoreIssues(cb: SyncIssueListener): () => void {
+  issueListeners.add(cb);
+  return () => {
+    issueListeners.delete(cb);
+  };
+}
+
+export function clearFirestoreIssue(): void {
+  issueListeners.forEach((cb) => cb(null));
+}
+
+function reportFirestoreError(err: unknown, context: string): void {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: string }).code)
+      : 'unknown';
+  const rawMsg =
+    err instanceof Error ? err.message : 'Firestore operation failed.';
+
+  let friendly = `${context}: ${rawMsg}`;
+  if (code === 'permission-denied') {
+    friendly = `Firestore permission denied (${context}). Deploy firestore.rules to project apna-nil to enable cloud sync.`;
+  } else if (code === 'unavailable') {
+    friendly = `Firestore offline (${context}). Using local device cache cleanly.`;
+  }
+
+  console.error(`[Firestore:${code}] ${context}:`, err);
+  issueListeners.forEach((cb) => cb({ code, message: friendly, context }));
+}
 
 export const DEFAULT_PROFILE: UserProfile = {
   displayName: 'GATE Aspirant',
@@ -174,7 +211,7 @@ function safeWriteLocal(key: string, val: unknown): void {
   try {
     localStorage.setItem(key, JSON.stringify(val));
   } catch {
-    // Ignore storage quota warnings
+    // Ignore quota limits
   }
 }
 
@@ -182,6 +219,22 @@ function toIsoString(val: unknown): string {
   if (val instanceof Timestamp) return val.toDate().toISOString();
   if (typeof val === 'string' && val) return val;
   return new Date().toISOString();
+}
+
+function sortByDateDesc<T extends { createdAt?: string; updatedAt?: string }>(items: T[]): T[] {
+  return [...items].sort((a, b) => {
+    const da = Date.parse(b.updatedAt || b.createdAt || '') || 0;
+    const db = Date.parse(a.updatedAt || a.createdAt || '') || 0;
+    return da - db;
+  });
+}
+
+function sortByDateAsc<T extends { createdAt?: string }>(items: T[]): T[] {
+  return [...items].sort((a, b) => {
+    const da = Date.parse(a.createdAt || '') || 0;
+    const db = Date.parse(b.createdAt || '') || 0;
+    return da - db;
+  });
 }
 
 export function getGuestUser(): { displayName: string; email: string } | null {
@@ -217,7 +270,7 @@ export async function loadProfile(uid?: string): Promise<UserProfile> {
     sprintDay: computeSprintDay(local.sprintStartDate || DEFAULT_PROFILE.sprintStartDate),
   };
 
-  if (!uid) return hydratedLocal;
+  if (!uid || !uid.trim()) return hydratedLocal;
   const { db } = getFirebaseClient();
   if (!db) return hydratedLocal;
 
@@ -232,7 +285,8 @@ export async function loadProfile(uid?: string): Promise<UserProfile> {
         email: d.email || '',
         sprintStartDate: start,
         sprintDay: computeSprintDay(start),
-        streakCount: typeof d.streakCount === 'number' ? d.streakCount : DEFAULT_PROFILE.streakCount,
+        streakCount:
+          typeof d.streakCount === 'number' ? d.streakCount : DEFAULT_PROFILE.streakCount,
         dailyGoalHours:
           typeof d.dailyGoal === 'number'
             ? d.dailyGoal
@@ -241,17 +295,22 @@ export async function loadProfile(uid?: string): Promise<UserProfile> {
               : 6,
         targetRank: d.targetRank || DEFAULT_PROFILE.targetRank,
         language: d.language === 'Hinglish' ? 'Hinglish' : 'English',
-        weakSubjects: Array.isArray(d.weakSubjects) ? d.weakSubjects : DEFAULT_PROFILE.weakSubjects,
-        responseMode: d.responseMode === 'Sprint Fast' ? 'Sprint Fast' : 'AIR 10 Professor',
-        diagramMode: d.diagramMode === 'Skip Diagrams' ? 'Skip Diagrams' : 'Visual Diagrams ON',
+        weakSubjects: Array.isArray(d.weakSubjects)
+          ? d.weakSubjects
+          : DEFAULT_PROFILE.weakSubjects,
+        responseMode:
+          d.responseMode === 'Sprint Fast' ? 'Sprint Fast' : 'AIR 10 Professor',
+        diagramMode:
+          d.diagramMode === 'Skip Diagrams' ? 'Skip Diagrams' : 'Visual Diagrams ON',
         focusSubject: d.focusSubject || DEFAULT_PROFILE.focusSubject,
         lastActiveDate: d.lastActiveDate || DEFAULT_PROFILE.lastActiveDate,
       };
       safeWriteLocal(KEYS.PROFILE, merged);
+      clearFirestoreIssue();
       return merged;
     }
-  } catch {
-    // Graceful local fallback
+  } catch (err) {
+    reportFirestoreError(err, 'loadProfile');
   }
   return hydratedLocal;
 }
@@ -262,52 +321,37 @@ export async function saveProfile(profile: UserProfile, uid?: string): Promise<v
     sprintDay: computeSprintDay(profile.sprintStartDate),
   };
   safeWriteLocal(KEYS.PROFILE, synced);
-  if (!uid) return;
+  if (!uid || !uid.trim()) return;
 
   const { db } = getFirebaseClient();
   if (!db) return;
 
   try {
     const ref = doc(db, 'users', uid, 'profile', 'main');
-    const existing = await getDoc(ref);
-    const createdAt =
-      existing.exists() && existing.data()?.createdAt
-        ? existing.data().createdAt
-        : Timestamp.now();
-
-    await setDoc(ref, {
-      displayName: synced.displayName.slice(0, 100),
-      email: synced.email.slice(0, 254),
-      startDate: synced.sprintStartDate.slice(0, 40),
-      sprintDay: synced.sprintDay,
-      streakCount: Math.max(0, Math.round(synced.streakCount)),
-      dailyGoal: synced.dailyGoalHours,
-      targetRank: synced.targetRank.slice(0, 40),
-      language: synced.language,
-      weakSubjects: synced.weakSubjects.slice(0, 20),
-      responseMode: synced.responseMode,
-      diagramMode: synced.diagramMode,
-      focusSubject: synced.focusSubject.slice(0, 120),
-      updatedAt: Timestamp.now(),
-      createdAt,
-    });
-
-    const rootRef = doc(db, 'users', uid);
-    const rootSnap = await getDoc(rootRef);
-    const rootCreatedAt =
-      rootSnap.exists() && rootSnap.data()?.createdAt
-        ? rootSnap.data().createdAt
-        : Timestamp.now();
-    await setDoc(rootRef, {
-      uid,
-      displayName: synced.displayName.slice(0, 100),
-      email: synced.email.slice(0, 254),
-      lastActiveDate: synced.lastActiveDate.slice(0, 40),
-      updatedAt: Timestamp.now(),
-      createdAt: rootCreatedAt,
-    });
-  } catch {
-    // Local copy preserved
+    await setDoc(
+      ref,
+      {
+        displayName: synced.displayName.slice(0, 100),
+        email: synced.email.slice(0, 254),
+        startDate: synced.sprintStartDate.slice(0, 40),
+        sprintDay: synced.sprintDay,
+        streakCount: Math.max(0, Math.round(synced.streakCount)),
+        dailyGoal: synced.dailyGoalHours,
+        targetRank: synced.targetRank.slice(0, 40),
+        language: synced.language,
+        weakSubjects: synced.weakSubjects.slice(0, 20),
+        responseMode: synced.responseMode,
+        diagramMode: synced.diagramMode,
+        focusSubject: synced.focusSubject.slice(0, 120),
+        lastActiveDate: synced.lastActiveDate.slice(0, 40),
+        updatedAt: Timestamp.now(),
+        createdAt: Timestamp.now(),
+      },
+      { merge: true }
+    );
+    clearFirestoreIssue();
+  } catch (err) {
+    reportFirestoreError(err, 'saveProfile');
   }
 }
 
@@ -318,8 +362,11 @@ export async function loadSyllabusMastery(
   uid?: string
 ): Promise<Record<string, Record<string, MasteryStage>>> {
   const def = buildDefaultSyllabusMap();
-  const local = safeReadLocal<Record<string, Record<string, MasteryStage>>>(KEYS.SYLLABUS, def);
-  if (!uid) return local;
+  const local = safeReadLocal<Record<string, Record<string, MasteryStage>>>(
+    KEYS.SYLLABUS,
+    def
+  );
+  if (!uid || !uid.trim()) return local;
 
   const { db } = getFirebaseClient();
   if (!db) return local;
@@ -340,8 +387,8 @@ export async function loadSyllabusMastery(
       safeWriteLocal(KEYS.SYLLABUS, merged);
       return merged;
     }
-  } catch {
-    // Fallback cleanly
+  } catch (err) {
+    reportFirestoreError(err, 'loadSyllabusMastery');
   }
   return local;
 }
@@ -363,25 +410,23 @@ export async function updateSubtopicStage(
   };
   safeWriteLocal(KEYS.SYLLABUS, next);
 
-  if (uid) {
+  if (uid && uid.trim()) {
     const { db } = getFirebaseClient();
     if (db) {
       try {
-        const ref = doc(db, 'users', uid, 'syllabus', subjectId);
-        const existing = await getDoc(ref);
-        const createdAt =
-          existing.exists() && existing.data()?.createdAt
-            ? existing.data().createdAt
-            : Timestamp.now();
-        await setDoc(ref, {
-          subjectId,
-          subjectName,
-          subtopics: next[subjectId],
-          updatedAt: Timestamp.now(),
-          createdAt,
-        });
-      } catch {
-        // Keep local copy
+        await setDoc(
+          doc(db, 'users', uid, 'syllabus', subjectId),
+          {
+            subjectId,
+            subjectName,
+            subtopics: next[subjectId],
+            updatedAt: Timestamp.now(),
+            createdAt: Timestamp.now(),
+          },
+          { merge: true }
+        );
+      } catch (err) {
+        reportFirestoreError(err, 'updateSubtopicStage');
       }
     }
   }
@@ -389,33 +434,34 @@ export async function updateSubtopicStage(
 }
 
 /* -------------------------------------------------------------------------- */
-/* 3. Tests (In-Progress & Completed) + Real-time Subscription                */
+/* 3. Tests (Client-Sorted, Composite-Index-Free)                             */
 /* -------------------------------------------------------------------------- */
 export async function loadTests(uid?: string): Promise<TestAttempt[]> {
   const local = safeReadLocal<TestAttempt[]>(KEYS.TESTS, SEEDED_TESTS);
-  if (!uid) return local.length > 0 ? local : SEEDED_TESTS;
+  if (!uid || !uid.trim()) return local.length > 0 ? local : SEEDED_TESTS;
 
   const { db } = getFirebaseClient();
   if (!db) return local;
 
   try {
-    const q = query(collection(db, 'users', uid, 'tests'), orderBy('createdAt', 'desc'));
-    const snap = await getDocs(q);
+    const snap = await getDocs(collection(db, 'users', uid, 'tests'));
     if (!snap.empty) {
-      const items = snap.docs.map((d) => {
-        const data = d.data();
-        return {
-          ...(data as TestAttempt),
-          id: d.id,
-          createdAt: toIsoString(data.createdAt),
-          updatedAt: toIsoString(data.updatedAt),
-        };
-      });
+      const items = sortByDateDesc(
+        snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            ...(data as TestAttempt),
+            id: d.id,
+            createdAt: toIsoString(data.createdAt),
+            updatedAt: toIsoString(data.updatedAt),
+          };
+        })
+      );
       safeWriteLocal(KEYS.TESTS, items);
       return items;
     }
-  } catch {
-    // Fallback
+  } catch (err) {
+    reportFirestoreError(err, 'loadTests');
   }
   return local;
 }
@@ -424,76 +470,80 @@ export function subscribeTests(
   uid: string | undefined,
   onUpdate: (tests: TestAttempt[]) => void
 ): Unsubscribe {
-  if (!uid) return () => {};
+  if (!uid || !uid.trim()) return () => {};
   const { db } = getFirebaseClient();
   if (!db) return () => {};
 
   try {
-    const q = query(collection(db, 'users', uid, 'tests'), orderBy('createdAt', 'desc'));
     return onSnapshot(
-      q,
+      collection(db, 'users', uid, 'tests'),
       (snap) => {
         if (!snap.empty) {
-          const items = snap.docs.map((d) => {
-            const data = d.data();
-            return {
-              ...(data as TestAttempt),
-              id: d.id,
-              createdAt: toIsoString(data.createdAt),
-              updatedAt: toIsoString(data.updatedAt),
-            };
-          });
+          const items = sortByDateDesc(
+            snap.docs.map((d) => {
+              const data = d.data();
+              return {
+                ...(data as TestAttempt),
+                id: d.id,
+                createdAt: toIsoString(data.createdAt),
+                updatedAt: toIsoString(data.updatedAt),
+              };
+            })
+          );
           safeWriteLocal(KEYS.TESTS, items);
           onUpdate(items);
         }
       },
-      () => undefined
+      (err) => {
+        reportFirestoreError(err, 'subscribeTests');
+      }
     );
-  } catch {
+  } catch (err) {
+    reportFirestoreError(err, 'subscribeTests:init');
     return () => {};
   }
 }
 
-export async function saveTestRecord(attempt: TestAttempt, uid?: string): Promise<TestAttempt[]> {
+export async function saveTestRecord(
+  attempt: TestAttempt,
+  uid?: string
+): Promise<TestAttempt[]> {
   const current = safeReadLocal<TestAttempt[]>(KEYS.TESTS, SEEDED_TESTS);
   const next = [attempt, ...current.filter((t) => t.id !== attempt.id)];
   safeWriteLocal(KEYS.TESTS, next);
 
-  if (uid) {
+  if (uid && uid.trim()) {
     const { db } = getFirebaseClient();
     if (db) {
       try {
-        const ref = doc(db, 'users', uid, 'tests', attempt.id);
-        const existing = await getDoc(ref);
-        const createdAt =
-          existing.exists() && existing.data()?.createdAt
-            ? existing.data().createdAt
-            : Timestamp.fromDate(new Date(attempt.createdAt));
-
-        await setDoc(ref, {
-          title: attempt.title.slice(0, 200),
-          mode: attempt.mode.slice(0, 50),
-          subject: attempt.subject.slice(0, 100),
-          topic: (attempt.topic || '').slice(0, 140),
-          status: attempt.status,
-          score: attempt.score,
-          maxScore: attempt.maxScore,
-          accuracy: attempt.accuracy,
-          correctCount: attempt.correctCount,
-          attemptedCount: attempt.attemptedCount,
-          totalQuestions: attempt.totalQuestions,
-          timeTakenSec: attempt.timeTakenSec,
-          dayNumber: Math.round(attempt.dayNumber),
-          questions: attempt.questions.slice(0, 65),
-          answers: attempt.answers,
-          questionTimes: attempt.questionTimes || {},
-          markedForReview: attempt.markedForReview.slice(0, 65),
-          mistakeTags: attempt.mistakeTags || {},
-          updatedAt: Timestamp.now(),
-          createdAt,
-        });
-      } catch {
-        // Local persistence intact
+        await setDoc(
+          doc(db, 'users', uid, 'tests', attempt.id),
+          {
+            title: attempt.title.slice(0, 200),
+            mode: attempt.mode.slice(0, 50),
+            subject: attempt.subject.slice(0, 100),
+            topic: (attempt.topic || '').slice(0, 160),
+            status: attempt.status,
+            score: attempt.score,
+            maxScore: attempt.maxScore,
+            accuracy: attempt.accuracy,
+            correctCount: attempt.correctCount,
+            attemptedCount: attempt.attemptedCount,
+            totalQuestions: attempt.totalQuestions,
+            timeTakenSec: attempt.timeTakenSec,
+            dayNumber: Math.round(attempt.dayNumber),
+            questions: attempt.questions.slice(0, 65),
+            answers: attempt.answers,
+            questionTimes: attempt.questionTimes || {},
+            markedForReview: attempt.markedForReview.slice(0, 65),
+            mistakeTags: attempt.mistakeTags || {},
+            updatedAt: Timestamp.now(),
+            createdAt: Timestamp.fromDate(new Date(attempt.createdAt)),
+          },
+          { merge: true }
+        );
+      } catch (err) {
+        reportFirestoreError(err, 'saveTestRecord');
       }
     }
   }
@@ -501,32 +551,36 @@ export async function saveTestRecord(attempt: TestAttempt, uid?: string): Promis
 }
 
 /* -------------------------------------------------------------------------- */
-/* 4. Question Bank (Auto-Saved AI Questions & Bookmarked PYQs)               */
+/* 4. Question Bank                                                           */
 /* -------------------------------------------------------------------------- */
 export async function loadQuestionBank(uid?: string): Promise<Question[]> {
-  const local = safeReadLocal<Question[]>(KEYS.QBANK, VERIFIED_PYQ_FALLBACK_PACK.slice(0, 6));
-  if (!uid) return local;
+  const local = safeReadLocal<Question[]>(
+    KEYS.QBANK,
+    VERIFIED_PYQ_FALLBACK_PACK.slice(0, 6)
+  );
+  if (!uid || !uid.trim()) return local;
 
   const { db } = getFirebaseClient();
   if (!db) return local;
 
   try {
-    const q = query(collection(db, 'users', uid, 'questionBank'), orderBy('createdAt', 'desc'));
-    const snap = await getDocs(q);
+    const snap = await getDocs(collection(db, 'users', uid, 'questionBank'));
     if (!snap.empty) {
-      const items = snap.docs.map((d) => {
-        const data = d.data();
-        return {
-          ...(data as Question),
-          id: d.id,
-          createdAt: toIsoString(data.createdAt),
-        };
-      });
+      const items = sortByDateDesc(
+        snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            ...(data as Question),
+            id: d.id,
+            createdAt: toIsoString(data.createdAt),
+          };
+        })
+      );
       safeWriteLocal(KEYS.QBANK, items);
       return items;
     }
-  } catch {
-    // Fallback
+  } catch (err) {
+    reportFirestoreError(err, 'loadQuestionBank');
   }
   return local;
 }
@@ -535,7 +589,10 @@ export async function saveQuestionsToBank(
   questions: Question[],
   uid?: string
 ): Promise<Question[]> {
-  const current = safeReadLocal<Question[]>(KEYS.QBANK, VERIFIED_PYQ_FALLBACK_PACK.slice(0, 6));
+  const current = safeReadLocal<Question[]>(
+    KEYS.QBANK,
+    VERIFIED_PYQ_FALLBACK_PACK.slice(0, 6)
+  );
   const map = new Map<string, Question>();
   [...questions, ...current].forEach((q) => {
     map.set(q.id, { ...q, createdAt: q.createdAt || new Date().toISOString() });
@@ -543,48 +600,43 @@ export async function saveQuestionsToBank(
   const merged = Array.from(map.values()).slice(0, 250);
   safeWriteLocal(KEYS.QBANK, merged);
 
-  if (uid) {
+  if (uid && uid.trim()) {
     const { db } = getFirebaseClient();
     if (db) {
       await Promise.all(
         questions.slice(0, 15).map(async (q) => {
           try {
-            const ref = doc(db, 'users', uid, 'questionBank', q.id);
-            const existing = await getDoc(ref);
-            const createdAt =
-              existing.exists() && existing.data()?.createdAt
-                ? existing.data().createdAt
-                : Timestamp.now();
-
             const payload: Record<string, unknown> = {
               id: q.id,
               type: q.type,
               subject: q.subject.slice(0, 100),
               topic: q.topic.slice(0, 160),
               marks: q.marks,
-              question: q.question.slice(0, 6000),
+              question: q.question.slice(0, 8000),
               correctAnswer: q.correctAnswer,
-              explanation: q.explanation.slice(0, 6000),
+              explanation: q.explanation.slice(0, 8000),
               wrongOptionReasons:
                 typeof q.wrongOptionReasons === 'string'
-                  ? q.wrongOptionReasons.slice(0, 3000)
+                  ? q.wrongOptionReasons.slice(0, 4000)
                   : q.wrongOptionReasons,
               gateTrap: q.gateTrap.slice(0, 2000),
               shortcutFormula: q.shortcutFormula.slice(0, 2000),
               source: q.source,
               bookmarked: Boolean(q.bookmarked),
-              createdAt,
+              createdAt: Timestamp.now(),
             };
             if (q.options) payload.options = q.options;
             if (q.natRange) payload.natRange = q.natRange;
-            if (q.mermaidCode) payload.mermaidCode = q.mermaidCode.slice(0, 3000);
+            if (q.mermaidCode) payload.mermaidCode = q.mermaidCode.slice(0, 4000);
             if (q.year) payload.year = q.year;
             if (q.paperSet) payload.paperSet = q.paperSet;
             if (q.questionNumber) payload.questionNumber = q.questionNumber;
 
-            await setDoc(ref, payload);
-          } catch {
-            // Keep silent
+            await setDoc(doc(db, 'users', uid, 'questionBank', q.id), payload, {
+              merge: true,
+            });
+          } catch (err) {
+            reportFirestoreError(err, 'saveQuestionsToBank');
           }
         })
       );
@@ -598,33 +650,34 @@ export async function saveQuestionsToBank(
 /* -------------------------------------------------------------------------- */
 export async function loadChatThreads(uid?: string): Promise<ChatThread[]> {
   const local = safeReadLocal<ChatThread[]>(KEYS.CHATS, []);
-  if (!uid) return local;
+  if (!uid || !uid.trim()) return local;
 
   const { db } = getFirebaseClient();
   if (!db) return local;
 
   try {
-    const q = query(collection(db, 'users', uid, 'chats'), orderBy('updatedAt', 'desc'));
-    const snap = await getDocs(q);
+    const snap = await getDocs(collection(db, 'users', uid, 'chats'));
     if (!snap.empty) {
-      const threads = snap.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          title: String(data.title || 'GATE Doubt'),
-          skillId: String(data.skillId || 'air10-academy'),
-          subject: String(data.subject || 'GATE CSE 2027'),
-          messageCount: Number(data.messageCount || 0),
-          lastMessagePreview: String(data.lastMessagePreview || ''),
-          createdAt: toIsoString(data.createdAt),
-          updatedAt: toIsoString(data.updatedAt),
-        };
-      });
+      const threads = sortByDateDesc(
+        snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            title: String(data.title || 'GATE Doubt'),
+            skillId: String(data.skillId || 'air10-academy'),
+            subject: String(data.subject || 'GATE CSE 2027'),
+            messageCount: Number(data.messageCount || 0),
+            lastMessagePreview: String(data.lastMessagePreview || ''),
+            createdAt: toIsoString(data.createdAt),
+            updatedAt: toIsoString(data.updatedAt),
+          };
+        })
+      );
       safeWriteLocal(KEYS.CHATS, threads);
       return threads;
     }
-  } catch {
-    // Fallback
+  } catch (err) {
+    reportFirestoreError(err, 'loadChatThreads');
   }
   return local;
 }
@@ -634,31 +687,31 @@ export async function loadChatMessages(
   uid?: string
 ): Promise<ChatMessage[]> {
   const local = safeReadLocal<ChatMessage[]>(`${KEYS.MESSAGES_PREFIX}${chatId}`, []);
-  if (!uid) return local;
+  if (!uid || !uid.trim()) return local;
 
   const { db } = getFirebaseClient();
   if (!db) return local;
 
   try {
-    const q = query(
-      collection(db, 'users', uid, 'chats', chatId, 'messages'),
-      orderBy('createdAt', 'asc')
+    const snap = await getDocs(
+      collection(db, 'users', uid, 'chats', chatId, 'messages')
     );
-    const snap = await getDocs(q);
     if (!snap.empty) {
-      const msgs = snap.docs.map((d) => {
-        const data = d.data();
-        return {
-          ...(data as ChatMessage),
-          id: d.id,
-          createdAt: toIsoString(data.createdAt),
-        };
-      });
+      const msgs = sortByDateAsc(
+        snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            ...(data as ChatMessage),
+            id: d.id,
+            createdAt: toIsoString(data.createdAt),
+          };
+        })
+      );
       safeWriteLocal(`${KEYS.MESSAGES_PREFIX}${chatId}`, msgs);
       return msgs;
     }
-  } catch {
-    // Fallback
+  } catch (err) {
+    reportFirestoreError(err, 'loadChatMessages');
   }
   return local;
 }
@@ -672,30 +725,29 @@ export async function persistChatTurn(params: {
   const { thread, newMessages, allMessages, uid } = params;
   safeWriteLocal(`${KEYS.MESSAGES_PREFIX}${thread.id}`, allMessages);
   const existingThreads = safeReadLocal<ChatThread[]>(KEYS.CHATS, []);
-  const nextThreads = [thread, ...existingThreads.filter((t) => t.id !== thread.id)].slice(
-    0,
-    30
-  );
+  const nextThreads = [
+    thread,
+    ...existingThreads.filter((t) => t.id !== thread.id),
+  ].slice(0, 30);
   safeWriteLocal(KEYS.CHATS, nextThreads);
 
-  if (uid) {
+  if (uid && uid.trim()) {
     const { db } = getFirebaseClient();
     if (db) {
       try {
-        const chatRef = doc(db, 'users', uid, 'chats', thread.id);
-        const snap = await getDoc(chatRef);
-        const createdAt =
-          snap.exists() && snap.data()?.createdAt ? snap.data().createdAt : Timestamp.now();
-
-        await setDoc(chatRef, {
-          title: thread.title.slice(0, 120),
-          skillId: thread.skillId.slice(0, 80),
-          subject: thread.subject.slice(0, 80),
-          messageCount: allMessages.length,
-          lastMessagePreview: thread.lastMessagePreview.slice(0, 200),
-          updatedAt: Timestamp.now(),
-          createdAt,
-        });
+        await setDoc(
+          doc(db, 'users', uid, 'chats', thread.id),
+          {
+            title: thread.title.slice(0, 120),
+            skillId: thread.skillId.slice(0, 80),
+            subject: thread.subject.slice(0, 80),
+            messageCount: allMessages.length,
+            lastMessagePreview: thread.lastMessagePreview.slice(0, 200),
+            updatedAt: Timestamp.now(),
+            createdAt: Timestamp.now(),
+          },
+          { merge: true }
+        );
 
         await Promise.all(
           newMessages.map(async (m) => {
@@ -704,22 +756,24 @@ export async function persistChatTurn(params: {
               content: (m.content || ' ').slice(0, 20000),
               createdAt: Timestamp.fromDate(new Date(m.createdAt)),
             };
-            if (m.trapAlert) payload.trapAlert = m.trapAlert.slice(0, 2500);
-            if (m.formulaBlock) payload.formulaBlock = m.formulaBlock.slice(0, 3000);
+            if (m.trapAlert) payload.trapAlert = m.trapAlert.slice(0, 3000);
+            if (m.formulaBlock) payload.formulaBlock = m.formulaBlock.slice(0, 4000);
             if (m.shortcutLabel) payload.shortcutLabel = m.shortcutLabel.slice(0, 200);
             if (m.syllabusTag) payload.syllabusTag = m.syllabusTag.slice(0, 120);
-            if (m.revisionNote) payload.revisionNote = m.revisionNote.slice(0, 2500);
-            if (m.mermaidCode) payload.mermaidCode = m.mermaidCode.slice(0, 3000);
+            if (m.revisionNote) payload.revisionNote = m.revisionNote.slice(0, 3000);
+            if (m.mermaidCode) payload.mermaidCode = m.mermaidCode.slice(0, 4000);
             if (m.skillName) payload.skillName = m.skillName.slice(0, 100);
-            // Keep base64 image out of Firestore doc if very large to avoid 1MB limit
             if (m.imageDataUrl && m.imageDataUrl.length < 180000) {
               payload.imageDataUrl = m.imageDataUrl;
             }
-            await setDoc(doc(db, 'users', uid, 'chats', thread.id, 'messages', m.id), payload);
+            await setDoc(
+              doc(db, 'users', uid, 'chats', thread.id, 'messages', m.id),
+              payload
+            );
           })
         );
-      } catch {
-        // Keep local copy safe
+      } catch (err) {
+        reportFirestoreError(err, 'persistChatTurn');
       }
     }
   }
@@ -731,33 +785,34 @@ export async function persistChatTurn(params: {
 /* -------------------------------------------------------------------------- */
 export async function loadNotes(uid?: string): Promise<SavedNote[]> {
   const local = safeReadLocal<SavedNote[]>(KEYS.NOTES, SEEDED_NOTES);
-  if (!uid) return local;
+  if (!uid || !uid.trim()) return local;
 
   const { db } = getFirebaseClient();
   if (!db) return local;
 
   try {
-    const q = query(collection(db, 'users', uid, 'notes'), orderBy('createdAt', 'desc'));
-    const snap = await getDocs(q);
+    const snap = await getDocs(collection(db, 'users', uid, 'notes'));
     if (!snap.empty) {
-      const notes = snap.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          title: String(data.title || 'Note'),
-          category: (data.category || 'Note') as SavedNote['category'],
-          subject: String(data.subject || 'General'),
-          topic: String(data.topic || 'Core'),
-          content: String(data.content || ''),
-          createdAt: toIsoString(data.createdAt),
-          updatedAt: toIsoString(data.updatedAt),
-        };
-      });
+      const notes = sortByDateDesc(
+        snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            title: String(data.title || 'Note'),
+            category: (data.category || 'Note') as SavedNote['category'],
+            subject: String(data.subject || 'General'),
+            topic: String(data.topic || 'Core'),
+            content: String(data.content || ''),
+            createdAt: toIsoString(data.createdAt),
+            updatedAt: toIsoString(data.updatedAt),
+          };
+        })
+      );
       safeWriteLocal(KEYS.NOTES, notes);
       return notes;
     }
-  } catch {
-    // Fallback
+  } catch (err) {
+    reportFirestoreError(err, 'loadNotes');
   }
   return local;
 }
@@ -767,21 +822,25 @@ export async function saveNote(note: SavedNote, uid?: string): Promise<SavedNote
   const next = [note, ...current.filter((n) => n.id !== note.id)];
   safeWriteLocal(KEYS.NOTES, next);
 
-  if (uid) {
+  if (uid && uid.trim()) {
     const { db } = getFirebaseClient();
     if (db) {
       try {
-        await setDoc(doc(db, 'users', uid, 'notes', note.id), {
-          title: note.title.slice(0, 160),
-          category: note.category,
-          subject: note.subject.slice(0, 100),
-          topic: note.topic.slice(0, 120),
-          content: note.content.slice(0, 15000),
-          createdAt: Timestamp.fromDate(new Date(note.createdAt)),
-          updatedAt: Timestamp.now(),
-        });
-      } catch {
-        // Safe local fallback
+        await setDoc(
+          doc(db, 'users', uid, 'notes', note.id),
+          {
+            title: note.title.slice(0, 160),
+            category: note.category,
+            subject: note.subject.slice(0, 100),
+            topic: note.topic.slice(0, 120),
+            content: note.content.slice(0, 15000),
+            createdAt: Timestamp.fromDate(new Date(note.createdAt)),
+            updatedAt: Timestamp.now(),
+          },
+          { merge: true }
+        );
+      } catch (err) {
+        reportFirestoreError(err, 'saveNote');
       }
     }
   }
@@ -793,13 +852,13 @@ export async function deleteNote(noteId: string, uid?: string): Promise<SavedNot
   const next = current.filter((n) => n.id !== noteId);
   safeWriteLocal(KEYS.NOTES, next);
 
-  if (uid) {
+  if (uid && uid.trim()) {
     const { db } = getFirebaseClient();
     if (db) {
       try {
         await deleteDoc(doc(db, 'users', uid, 'notes', noteId));
-      } catch {
-        // Ignore
+      } catch (err) {
+        reportFirestoreError(err, 'deleteNote');
       }
     }
   }
@@ -810,8 +869,10 @@ export async function deleteNote(noteId: string, uid?: string): Promise<SavedNot
 /* 7. Skills                                                                  */
 /* -------------------------------------------------------------------------- */
 export async function loadSkills(uid?: string): Promise<AISkill[]> {
-  const localCustom = safeReadLocal<AISkill[]>(KEYS.SKILLS, []).filter((s) => s.isCustom);
-  if (!uid) return [...DEFAULT_SKILLS, ...localCustom];
+  const localCustom = safeReadLocal<AISkill[]>(KEYS.SKILLS, []).filter(
+    (s) => s.isCustom
+  );
+  if (!uid || !uid.trim()) return [...DEFAULT_SKILLS, ...localCustom];
 
   const { db } = getFirebaseClient();
   if (!db) return [...DEFAULT_SKILLS, ...localCustom];
@@ -833,13 +894,16 @@ export async function loadSkills(uid?: string): Promise<AISkill[]> {
       safeWriteLocal(KEYS.SKILLS, custom);
       return [...DEFAULT_SKILLS, ...custom];
     }
-  } catch {
-    // Fallback
+  } catch (err) {
+    reportFirestoreError(err, 'loadSkills');
   }
   return [...DEFAULT_SKILLS, ...localCustom];
 }
 
-export async function saveCustomSkill(skill: AISkill, uid?: string): Promise<AISkill[]> {
+export async function saveCustomSkill(
+  skill: AISkill,
+  uid?: string
+): Promise<AISkill[]> {
   const newSkill: AISkill = { ...skill, isCustom: true };
   const currentCustom = safeReadLocal<AISkill[]>(KEYS.SKILLS, []).filter(
     (s) => s.isCustom && s.id !== newSkill.id
@@ -847,7 +911,7 @@ export async function saveCustomSkill(skill: AISkill, uid?: string): Promise<AIS
   const nextCustom = [...currentCustom, newSkill];
   safeWriteLocal(KEYS.SKILLS, nextCustom);
 
-  if (uid) {
+  if (uid && uid.trim()) {
     const { db } = getFirebaseClient();
     if (db) {
       try {
@@ -858,27 +922,30 @@ export async function saveCustomSkill(skill: AISkill, uid?: string): Promise<AIS
           colorTone: newSkill.colorTone,
           createdAt: Timestamp.now(),
         });
-      } catch {
-        // Safe local fallback
+      } catch (err) {
+        reportFirestoreError(err, 'saveCustomSkill');
       }
     }
   }
   return [...DEFAULT_SKILLS, ...nextCustom];
 }
 
-export async function deleteCustomSkill(skillId: string, uid?: string): Promise<AISkill[]> {
+export async function deleteCustomSkill(
+  skillId: string,
+  uid?: string
+): Promise<AISkill[]> {
   const nextCustom = safeReadLocal<AISkill[]>(KEYS.SKILLS, []).filter(
     (s) => s.isCustom && s.id !== skillId
   );
   safeWriteLocal(KEYS.SKILLS, nextCustom);
 
-  if (uid) {
+  if (uid && uid.trim()) {
     const { db } = getFirebaseClient();
     if (db) {
       try {
         await deleteDoc(doc(db, 'users', uid, 'skills', skillId));
-      } catch {
-        // Ignore
+      } catch (err) {
+        reportFirestoreError(err, 'deleteCustomSkill');
       }
     }
   }

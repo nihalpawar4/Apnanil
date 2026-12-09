@@ -53,7 +53,14 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
   const currentQ = attempt.questions[qIdx] || attempt.questions[0];
   const userAns = currentQ ? attempt.answers[currentQ.id] : undefined;
   const attempted = hasAttemptedQuestion(userAns);
-  const correct = currentQ ? isQuestionCorrect(currentQ, userAns) : false;
+  const keyPending =
+    currentQ &&
+    String(
+      Array.isArray(currentQ.correctAnswer)
+        ? currentQ.correctAnswer[0]
+        : currentQ.correctAnswer
+    ).startsWith('Verify on');
+  const correct = currentQ && !keyPending ? isQuestionCorrect(currentQ, userAns) : false;
 
   const wrongQuestions = attempt.questions.filter(
     (q) => !isQuestionCorrect(q, attempt.answers[q.id])
@@ -251,21 +258,31 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
 
               <span
                 className={`px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1 shrink-0 ${
-                  correct
-                    ? 'bg-[#E7F8EE] text-[#177A48]'
-                    : attempted
-                      ? 'bg-[#FCECF4] text-[#9F1764]'
-                      : 'bg-[#F4F5FA] text-[#84889C]'
+                  keyPending
+                    ? 'bg-[#EBF4FF] text-[#2648B8]'
+                    : correct
+                      ? 'bg-[#E7F8EE] text-[#177A48]'
+                      : attempted
+                        ? 'bg-[#FCECF4] text-[#9F1764]'
+                        : 'bg-[#F4F5FA] text-[#84889C]'
                 }`}
               >
-                {correct ? (
+                {keyPending ? (
+                  <Sparkles className="w-3.5 h-3.5" />
+                ) : correct ? (
                   <CheckCircle2 className="w-3.5 h-3.5" />
                 ) : attempted ? (
                   <XCircle className="w-3.5 h-3.5" />
                 ) : (
                   <MinusCircle className="w-3.5 h-3.5" />
                 )}
-                {correct ? 'Correct' : attempted ? 'Wrong' : 'Skipped'}
+                {keyPending
+                  ? 'Verify Key'
+                  : correct
+                    ? 'Correct'
+                    : attempted
+                      ? 'Wrong'
+                      : 'Skipped'}
               </span>
             </div>
 

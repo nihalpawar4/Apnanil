@@ -1,4 +1,4 @@
-import { initializeApp, getApps, FirebaseApp } from 'firebase/app';
+import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
 import {
   getAuth,
   GoogleAuthProvider,
@@ -11,7 +11,11 @@ import {
   Auth,
   User,
 } from 'firebase/auth';
-import { getFirestore, Firestore } from 'firebase/firestore';
+import {
+  initializeFirestore,
+  getFirestore,
+  Firestore,
+} from 'firebase/firestore';
 
 export const firebaseConfig = {
   apiKey:
@@ -45,24 +49,32 @@ export function getFirebaseClient(): {
 
   try {
     if (!appInstance) {
-      appInstance =
-        getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
+      appInstance = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
     }
     if (!authInstance) {
       authInstance = getAuth(appInstance);
     }
     if (!dbInstance) {
-      dbInstance = getFirestore(appInstance);
+      try {
+        // Auto-detect long-polling prevents WebChannel hang behind strict proxies/mobile networks
+        dbInstance = initializeFirestore(appInstance, {
+          experimentalAutoDetectLongPolling: true,
+        });
+      } catch {
+        // Fallback when already initialized (e.g. Fast Refresh / HMR)
+        dbInstance = getFirestore(appInstance);
+      }
     }
     return { app: appInstance, auth: authInstance, db: dbInstance };
-  } catch {
+  } catch (err) {
+    console.error('[Firebase Init Error]', err);
     return { app: null, auth: null, db: null };
   }
 }
 
 export async function signInWithGoogle(): Promise<User> {
   const { auth } = getFirebaseClient();
-  if (!auth) throw new Error('Firebase Auth unavailable on server.');
+  if (!auth) throw new Error('Firebase Auth unavailable.');
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
   const res = await signInWithPopup(auth, provider);
@@ -71,7 +83,7 @@ export async function signInWithGoogle(): Promise<User> {
 
 export async function signInWithEmail(email: string, password: string): Promise<User> {
   const { auth } = getFirebaseClient();
-  if (!auth) throw new Error('Firebase Auth unavailable on server.');
+  if (!auth) throw new Error('Firebase Auth unavailable.');
   const res = await signInWithEmailAndPassword(auth, email, password);
   return res.user;
 }
@@ -82,7 +94,7 @@ export async function signUpWithEmail(
   displayName: string
 ): Promise<User> {
   const { auth } = getFirebaseClient();
-  if (!auth) throw new Error('Firebase Auth unavailable on server.');
+  if (!auth) throw new Error('Firebase Auth unavailable.');
   const res = await createUserWithEmailAndPassword(auth, email, password);
   if (displayName.trim()) {
     await updateProfile(res.user, { displayName: displayName.trim() });

@@ -61,3 +61,76 @@
 .katex {
   font-size: 1em;
 }
+
+/* GateR HTML + MathJax / KaTeX mobile-safe typography */
+.math-html-prose p {
+  margin-bottom: 0.5rem;
+  line-height: 1.62;
+}
+
+.math-html-prose img {
+  max-width: 100% !important;
+  height: auto !important;
+  border-radius: 12px;
+  margin: 0.5rem auto;
+  display: block;
+}
+
+.math-html-prose table {
+  display: block;
+  width: 100% !important;
+  max-width: 100% !important;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 0.65rem 0;
+  font-size: 12.5px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.math-html-prose th,
+.math-html-prose td {
+  border: 1px solid rgba(14, 14, 18, 0.12);
+  padding: 6px 10px;
+}
+
+.math-html-prose pre {
+  max-width: 100%;
+  overflow-x: auto;
+  background-color: #f4f5fa;
+  border: 1px solid rgba(14, 14, 18, 0.06);
+  border-radius: 14px;
+  padding: 12px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  margin: 0.55rem 0;
+}
+
+.math-html-prose code {
+  background-color: #f4f5fa;
+  padding: 1px 5px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  word-break: break-word;
+}
+
+.math-html-prose pre code {
+  background: transparent;
+  padding: 0;
+  word-break: normal;
+}
+
+.math-html-prose ol,
+.math-html-prose ul {
+  padding-left: 1.35rem;
+  margin: 0.45rem 0;
+}
+
+.math-html-prose sup {
+  font-size: 0.75em;
+  vertical-align: super;
+}
+
+.math-html-prose sub {
+  font-size: 0.75em;
+  vertical-align: sub;
+}

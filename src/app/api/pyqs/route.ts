@@ -1,108 +1,39 @@
 import { NextRequest, NextResponse } from 'next/server';
+import fs from 'node:fs';
+import path from 'node:path';
 import { VERIFIED_PYQ_FALLBACK_PACK } from '@/data/verifiedPyqs';
 import { Question } from '@/types';
 
 export const runtime = 'nodejs';
 
-interface CachedPyqPayload {
-  questions: Question[];
-  syncedAt: string;
-  remoteCount: number;
-  sourceInfo: string;
-}
-
-let serverCache: { expiresAt: number; payload: CachedPyqPayload } | null = null;
-
-interface ExternalPyqEntry {
-  id?: string | number;
-  question?: string;
-  stem?: string;
-  options?: string[];
-  answer?: string | string[];
-  correctAnswer?: string | string[];
-  subject?: string;
-  topic?: string;
-  year?: number | string;
-  set?: string;
+interface RawGateRRecord {
+  id: string;
+  title: string;
+  year: number;
   paperSet?: string;
-  qno?: string | number;
-  marks?: number;
-  type?: string;
-  explanation?: string;
+  marks: 1 | 2;
+  type: 'MCQ' | 'MSQ' | 'NAT';
+  subject: string;
+  topicTags: string[];
+  stemHtml: string;
+  optionsHtml?: string[];
+  link: string;
 }
 
-const OPEN_SOURCE_PYQ_SOURCES = [
-  'https://raw.githubusercontent.com/arshanalikhan/gate-cse/main/data/pyqs.json',
-  'https://raw.githubusercontent.com/arshanalikhan/gate-cse/main/questions.json',
-];
+let cachedDataset: RawGateRRecord[] | null = null;
 
-function normalizeExternalEntry(entry: ExternalPyqEntry, idx: number): Question | null {
-  const questionText = (entry.question || entry.stem || '').trim();
-  const yearNum = Number(entry.year);
-  if (!questionText || Number.isNaN(yearNum) || yearNum < 1995 || yearNum > 2026) {
-    return null;
-  }
-
-  const rawAnswer = entry.correctAnswer ?? entry.answer;
-  if (rawAnswer === undefined || rawAnswer === null) return null;
-
-  const hasOptions = Array.isArray(entry.options) && entry.options.length >= 4;
-  const upperType = String(entry.type || (hasOptions ? 'MCQ' : 'NAT')).toUpperCase();
-  const type =
-    upperType === 'MSQ' || upperType === 'NAT' ? upperType : hasOptions ? 'MCQ' : 'NAT';
-
-  return {
-    id: `os-pyq-${yearNum}-${entry.id || idx}`,
-    type,
-    subject: entry.subject || 'Algorithms',
-    topic: entry.topic || 'Core GATE Concept',
-    marks: entry.marks === 1 ? 1 : 2,
-    question: questionText,
-    options: hasOptions ? entry.options!.slice(0, 4).map(String) : undefined,
-    correctAnswer:
-      type === 'MSQ'
-        ? Array.isArray(rawAnswer)
-          ? rawAnswer.map(String)
-          : [String(rawAnswer)]
-        : String(rawAnswer),
-    explanation:
-      entry.explanation ||
-      'Refer to official IIT GATE answer key and verify boundary conditions step-by-step.',
-    wrongOptionReasons: 'Eliminate options violating theorem preconditions or edge cases.',
-    gateTrap: 'Check units, quantifier order, and off-by-one counts carefully.',
-    shortcutFormula: 'Verify with minimal boundary test case first.',
-    source: 'VERIFIED_PYQ',
-    year: yearNum,
-    paperSet: entry.paperSet || entry.set || 'Official Paper',
-    questionNumber: entry.qno ? `Q${entry.qno}` : undefined,
-  };
-}
-
-async function fetchRemoteOpenSourcePyqs(): Promise<Question[]> {
-  for (const url of OPEN_SOURCE_PYQ_SOURCES) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 3500);
+function readLocalGateRDataset(): RawGateRRecord[] {
+  if (cachedDataset) return cachedDataset;
+  const filePath = path.join(process.cwd(), 'public', 'data', 'gater-pyqs.json');
+  if (fs.existsSync(filePath)) {
     try {
-      const res = await fetch(url, {
-        signal: controller.signal,
-        headers: { Accept: 'application/json' },
-      });
-      clearTimeout(timeout);
-      if (!res.ok) continue;
-      const data = await res.json();
-      const rows: ExternalPyqEntry[] = Array.isArray(data)
-        ? data
-        : Array.isArray(data?.questions)
-          ? data.questions
-          : [];
-      const normalized = rows
-        .map((item, idx) => normalizeExternalEntry(item, idx))
-        .filter((item): item is Question => item !== null);
-      if (normalized.length > 0) {
-        return normalized.slice(0, 120);
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as RawGateRRecord[];
+      if (Array.isArray(parsed)) {
+        cachedDataset = parsed;
+        return parsed;
       }
     } catch {
-      clearTimeout(timeout);
+      // Fall back cleanly
     }
   }
   return [];
@@ -110,60 +41,63 @@ async function fetchRemoteOpenSourcePyqs(): Promise<Question[]> {
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
-  const forceSync = searchParams.get('sync') === '1';
-  const subjectFilter = searchParams.get('subject');
-  const yearFilter = searchParams.get('year');
+  const subject = searchParams.get('subject');
+  const year = searchParams.get('year');
+  const marks = searchParams.get('marks');
+  const topic = searchParams.get('topic');
+  const q = searchParams.get('q')?.trim().toLowerCase() || '';
+  const limit = Math.min(100, Math.max(1, Number(searchParams.get('limit')) || 40));
 
-  const now = Date.now();
-  if (!forceSync && serverCache && serverCache.expiresAt > now) {
-    const filtered = filterPyqs(serverCache.payload.questions, subjectFilter, yearFilter);
-    return NextResponse.json({
-      ...serverCache.payload,
-      questions: filtered,
-    });
-  }
+  const gaterList = readLocalGateRDataset();
+  const converted: Question[] = gaterList.slice(0, 600).map((item) => ({
+    id: item.id,
+    type: item.type,
+    subject: item.subject,
+    topic: item.topicTags.join(', ') || item.subject,
+    marks: item.marks,
+    question: item.stemHtml,
+    options: item.optionsHtml,
+    correctAnswer: item.type === 'MSQ' ? ['See GateOverflow'] : 'See GateOverflow',
+    explanation: item.link
+      ? `GateOverflow Solution: ${item.link}`
+      : 'Ask ApnaNil AI for 8-Point PYQ Analysis.',
+    wrongOptionReasons: 'Refer to GateOverflow discussion or Ask ApnaNil AI.',
+    gateTrap: `${item.title} (${item.topicTags.join(', ') || item.subject})`,
+    shortcutFormula: item.topicTags[0] || item.subject,
+    source: 'VERIFIED_PYQ',
+    year: item.year,
+    paperSet: item.paperSet,
+    questionNumber: item.title.split('Question:')[1]?.trim(),
+  }));
 
-  const remotePyqs = await fetchRemoteOpenSourcePyqs();
-  const merged = [...VERIFIED_PYQ_FALLBACK_PACK, ...remotePyqs];
-
-  const payload: CachedPyqPayload = {
-    questions: merged,
-    syncedAt: new Date().toISOString(),
-    remoteCount: remotePyqs.length,
-    sourceInfo:
-      remotePyqs.length > 0
-        ? `Synced ${remotePyqs.length} remote open-source PYQs + ${VERIFIED_PYQ_FALLBACK_PACK.length} curated verified PYQs`
-        : `Curated Verified GATE CSE PYQ Pack (${VERIFIED_PYQ_FALLBACK_PACK.length} questions across all 12 subjects)`,
-  };
-
-  serverCache = {
-    expiresAt: now + 1000 * 60 * 60, // 1 hour server cache
-    payload,
-  };
-
-  return NextResponse.json({
-    ...payload,
-    questions: filterPyqs(merged, subjectFilter, yearFilter),
-  });
-}
-
-function filterPyqs(
-  list: Question[],
-  subject: string | null,
-  year: string | null
-): Question[] {
-  return list.filter((q) => {
+  const combined = [...VERIFIED_PYQ_FALLBACK_PACK, ...converted];
+  const filtered = combined.filter((item) => {
     if (
       subject &&
       subject !== 'ALL' &&
       subject !== 'All Subjects (Full Mock)' &&
-      q.subject.toLowerCase() !== subject.toLowerCase()
+      item.subject.toLowerCase() !== subject.toLowerCase()
     ) {
       return false;
     }
-    if (year && year !== 'ALL' && String(q.year || '') !== year) {
+    if (year && year !== 'ALL' && String(item.year || '') !== year) return false;
+    if (marks && marks !== 'ALL' && String(item.marks) !== marks) return false;
+    if (topic && topic !== 'ALL' && !item.topic.toLowerCase().includes(topic.toLowerCase())) {
+      return false;
+    }
+    if (q && !item.question.toLowerCase().includes(q) && !item.topic.toLowerCase().includes(q)) {
       return false;
     }
     return true;
+  });
+
+  return NextResponse.json({
+    totalDatasetCount: gaterList.length || VERIFIED_PYQ_FALLBACK_PACK.length,
+    filteredCount: filtered.length,
+    questions: filtered.slice(0, limit),
+    sourceInfo:
+      gaterList.length > 0
+        ? `Loaded ${gaterList.length.toLocaleString()} GateR / GateOverflow PYQs + ${VERIFIED_PYQ_FALLBACK_PACK.length} curated verified PYQs`
+        : `Curated Verified GATE CSE PYQ Pack (${VERIFIED_PYQ_FALLBACK_PACK.length} questions)`,
   });
 }

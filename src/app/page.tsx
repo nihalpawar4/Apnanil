@@ -19,7 +19,9 @@ import { subscribeAuthState, signOutUser } from '@/lib/firebase';
 import {
   DEFAULT_PROFILE,
   DEFAULT_WEEKLY_ACCURACY,
+  FirestoreSyncIssue,
   buildDefaultSyllabusMap,
+  clearFirestoreIssue,
   deleteCustomSkill,
   deleteNote,
   getGuestUser,
@@ -38,6 +40,7 @@ import {
   saveQuestionsToBank,
   saveTestRecord,
   setGuestUser,
+  subscribeFirestoreIssues,
   subscribeTests,
   updateSubtopicStage,
 } from '@/lib/storageService';
@@ -94,10 +97,16 @@ export default function ApnaNilPage() {
   const [totalBatches, setTotalBatches] = useState(1);
   const [reviewTestId, setReviewTestId] = useState<string | null>(null);
 
-  // Modals
+  // Modals & Firestore error state
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [personalizationOpen, setPersonalizationOpen] = useState(false);
   const [addSkillOpen, setAddSkillOpen] = useState(false);
+  const [firestoreIssue, setFirestoreIssue] = useState<FirestoreSyncIssue | null>(
+    null
+  );
+  const [testsSubTab, setTestsSubTab] = useState<'builder' | 'pyqs' | 'bank'>(
+    'pyqs'
+  );
 
   const abortRef = useRef<AbortController | null>(null);
 
@@ -106,11 +115,15 @@ export default function ApnaNilPage() {
       navigator.serviceWorker.register('/sw.js').catch(() => undefined);
     }
     setGuestState(getGuestUser());
-    const unsub = subscribeAuthState((u) => {
+    const unsubIssues = subscribeFirestoreIssues((issue) => setFirestoreIssue(issue));
+    const unsubAuth = subscribeAuthState((u) => {
       setFirebaseUser(u);
       setAuthReady(true);
     });
-    return unsub;
+    return () => {
+      unsubIssues();
+      unsubAuth();
+    };
   }, []);
 
   const isAuthenticated = Boolean(firebaseUser || guestUser);
@@ -411,6 +424,18 @@ export default function ApnaNilPage() {
       />
 
       <main className="max-w-[900px] mx-auto px-4 pt-[max(0.5rem,env(safe-area-inset-top))] min-w-0">
+        {firestoreIssue && (
+          <div className="mb-3 rounded-[18px] bg-[#FCECF4] border border-[#EA36A5]/30 px-4 py-2.5 flex items-center justify-between gap-3 text-[12px] text-[#9F1764] font-medium">
+            <span>{firestoreIssue.message}</span>
+            <button
+              type="button"
+              onClick={() => clearFirestoreIssue()}
+              className="px-2.5 py-1 rounded-full bg-white/80 text-[11px] font-bold shrink-0"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
         {activeReviewAttempt ? (
           <ReviewReportView
             attempt={activeReviewAttempt}
@@ -473,7 +498,8 @@ export default function ApnaNilPage() {
               else setActiveTab('tests');
             }}
             onAskTopicInAi={(prompt) => handleAskInAi(prompt, 'air10-academy')}
-            onStartSubjectTest={(subName) =>
+            onStartSubjectTest={(subName) => {
+              setTestsSubTab('builder');
               handleStartAiTest({
                 mode: 'Subject Test 25Q',
                 title: `${subName} Test (25Q)`,
@@ -482,8 +508,8 @@ export default function ApnaNilPage() {
                 questionCount: 25,
                 questionMix: ['MCQ', 'MSQ', 'NAT'],
                 durationMinutes: 60,
-              })
-            }
+              });
+            }}
           />
         ) : activeTab === 'ai' ? (
           <AiWorkspaceView
@@ -540,8 +566,24 @@ export default function ApnaNilPage() {
         ) : activeTab === 'tests' ? (
           <TestsHubView
             questionBank={questionBank}
+            initialSubTab={testsSubTab}
             onStartAiTest={handleStartAiTest}
             onStartPreloadedTest={handleStartPreloadedTest}
+            onAskPyqInAi={(pyq) => {
+              const prompt = `Provide a complete 8-Point PYQ Analysis for this official GATE question (${pyq.title} • ${pyq.subject}):\n\n${pyq.stemHtml}${
+                pyq.optionsHtml
+                  ? '\n\nOptions:\n' +
+                    pyq.optionsHtml
+                      .map((o, idx) => `${String.fromCharCode(65 + idx)}. ${o}`)
+                      .join('\n')
+                  : ''
+              }`;
+              handleAskInAi(prompt, 'pyq-deconstructor');
+            }}
+            onBookmarkPyq={async (q) => {
+              const updated = await saveQuestionsToBank([{ ...q, bookmarked: true }], uid);
+              setQuestionBank(updated);
+            }}
           />
         ) : (
           <VaultView
