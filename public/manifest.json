@@ -3,12 +3,18 @@
   "name": "ApnaNil — GATE CSE 2027 (AIR 10 Academy)",
   "short_name": "ApnaNil",
   "description": "50-Day GATE CSE 2027 (IIT Madras) preparation sprint PWA with AIR 10 Academy AI mentor, parallel mock tests, and official GATE scientific calculator.",
+  "lang": "en",
+  "dir": "ltr",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#FAF3F8",
   "theme_color": "#FAF3F8",
+  "prefer_related_applications": false,
+  "launch_handler": {
+    "client_mode": "focus-existing"
+  },
   "categories": ["education", "productivity"],
   "icons": [
     {
@@ -34,6 +40,47 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Ask ApnaNil AI",
+      "short_name": "ApnaNil AI",
+      "description": "Open the AIR 10 Academy GATE CSE 2027 AI Mentor",
+      "url": "/?tab=ai",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Create GATE Test",
+      "short_name": "Create Test",
+      "description": "Build a custom MCQ, MSQ, or NAT practice test",
+      "url": "/?tab=tests",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "GATE PYQ Bank",
+      "short_name": "PYQ Bank",
+      "description": "Practice verified GATE CSE previous year questions",
+      "url": "/?tab=pyqs",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }

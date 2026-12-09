@@ -123,8 +123,17 @@ export default function ApnaNilPage() {
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+    if (typeof window !== 'undefined') {
+      const tabParam = new URLSearchParams(window.location.search).get('tab');
+      if (tabParam === 'ai') {
+        setActiveTab('ai');
+      } else if (tabParam === 'tests') {
+        setTestsSubTab('builder');
+        setActiveTab('tests');
+      } else if (tabParam === 'pyqs') {
+        setTestsSubTab('pyqs');
+        setActiveTab('tests');
+      }
     }
     setGuestState(getGuestUser());
     const unsubIssues = subscribeFirestoreIssues((issue) => setFirestoreIssue(issue));

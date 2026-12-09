@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#FAF3F8" />
+    <title>ApnaNil — Offline</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        min-height: 100dvh;
+        font-family: -apple-system, BlinkMacSystemFont, "Plus Jakarta Sans", "Segoe UI", Roboto, sans-serif;
+        color: #2b2d38;
+        background: linear-gradient(165deg, #faf3f8 0%, #f5f0fb 48%, #eef1fc 100%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .card {
+        width: calc(100% - 32px);
+        max-width: 390px;
+        background: #ffffff;
+        border-radius: 28px;
+        border: 1px solid rgba(14, 14, 18, 0.05);
+        box-shadow: 0 8px 30px -6px rgba(14, 14, 18, 0.05), 0 2px 10px -2px rgba(14, 14, 18, 0.03);
+        padding: 28px 24px;
+        text-align: center;
+      }
+      .badge {
+        width: 60px;
+        height: 60px;
+        margin: 0 auto 16px;
+        border-radius: 9999px;
+        background: linear-gradient(135deg, #3a42f8 0%, #ea36a5 100%);
+        color: #ffffff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 800;
+        font-size: 20px;
+        letter-spacing: -0.02em;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 20px;
+        font-weight: 800;
+        color: #0e0e12;
+        letter-spacing: -0.02em;
+      }
+      p {
+        margin: 0 0 20px;
+        font-size: 13.5px;
+        line-height: 1.55;
+        color: #84889c;
+      }
+      .pill {
+        display: inline-block;
+        padding: 6px 12px;
+        border-radius: 9999px;
+        background: #ececfd;
+        color: #3a42f8;
+        font-size: 11.5px;
+        font-weight: 700;
+        margin-bottom: 16px;
+      }
+      button {
+        width: 100%;
+        height: 44px;
+        border: none;
+        border-radius: 9999px;
+        background: #0b0b0f;
+        color: #ffffff;
+        font-size: 13.5px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="badge">AN</div>
+      <div class="pill">GATE CSE 2027 • AIR 10 Sprint</div>
+      <h1>You&rsquo;re offline &mdash; reconnect to sync ApnaNil</h1>
+      <p>
+        Your progress, tests, and revision notes are safely queued on this device. Reconnect to the internet to sync cloud progress and run AI tools.
+      </p>
+      <button type="button" onclick="window.location.reload()">Try Reconnecting</button>
+    </main>
+  </body>
+</html>

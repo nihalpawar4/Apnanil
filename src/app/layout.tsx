@@ -44,6 +44,15 @@ export default function RootLayout({
     <html lang="en" className={plusJakarta.variable}>
       <body className="font-sans antialiased selection:bg-[#ECECFD] selection:text-[#0E0E12] overflow-x-hidden max-w-[100vw]">
         {children}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function() {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' });
+  });
+}`,
+          }}
+        />
       </body>
     </html>
   );
