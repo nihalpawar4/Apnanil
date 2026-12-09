@@ -15,6 +15,7 @@
     "@types/dompurify": "^3.0.5",
     "dompurify": "^3.5.1",
     "firebase": "^10.14.1",
+    "firebase-admin": "^13.10.0",
     "framer-motion": "^11.15.0",
     "katex": "^0.16.11",
     "lucide-react": "^0.469.0",

@@ -20,10 +20,12 @@ yarn-debug.log*
 yarn-error.log*
 firebase-debug.log*
 
-# Local env files
+# Local env & Firebase service accounts (NEVER commit secrets)
 .env
 .env.local
 .env*.local
+*firebase-adminsdk*.json
+service-account*.json
 
 # TypeScript
 *.tsbuildinfo

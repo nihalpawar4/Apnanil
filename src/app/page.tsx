@@ -18,6 +18,7 @@ import {
   UserProfile,
 } from '@/types';
 import { subscribeAuthState, signOutUser } from '@/lib/firebase';
+import { resetCloudSyncStatus } from '@/lib/dbClient';
 import {
   DEFAULT_PROFILE,
   DEFAULT_WEEKLY_ACCURACY,
@@ -199,6 +200,7 @@ export default function ApnaNilPage() {
 
   const handleSignOut = async () => {
     if (firebaseUser) await signOutUser();
+    resetCloudSyncStatus();
     setGuestUser(null);
     setGuestState(null);
     setActiveTab('home');

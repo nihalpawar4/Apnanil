@@ -11,11 +11,6 @@ import {
   Auth,
   User,
 } from 'firebase/auth';
-import {
-  initializeFirestore,
-  getFirestore,
-  Firestore,
-} from 'firebase/firestore';
 
 export const firebaseConfig = {
   apiKey:
@@ -36,15 +31,18 @@ export const firebaseConfig = {
 
 let appInstance: FirebaseApp | null = null;
 let authInstance: Auth | null = null;
-let dbInstance: Firestore | null = null;
 
+/**
+ * Browser-only Firebase Auth initializer locked to project apna-nil.
+ * Client Firestore is intentionally excluded; all Firestore operations
+ * execute through the Firebase Admin /api/db route.
+ */
 export function getFirebaseClient(): {
   app: FirebaseApp | null;
   auth: Auth | null;
-  db: Firestore | null;
 } {
   if (typeof window === 'undefined') {
-    return { app: null, auth: null, db: null };
+    return { app: null, auth: null };
   }
 
   try {
@@ -54,21 +52,10 @@ export function getFirebaseClient(): {
     if (!authInstance) {
       authInstance = getAuth(appInstance);
     }
-    if (!dbInstance) {
-      try {
-        // Auto-detect long-polling prevents WebChannel hang behind strict proxies/mobile networks
-        dbInstance = initializeFirestore(appInstance, {
-          experimentalAutoDetectLongPolling: true,
-        });
-      } catch {
-        // Fallback when already initialized (e.g. Fast Refresh / HMR)
-        dbInstance = getFirestore(appInstance);
-      }
-    }
-    return { app: appInstance, auth: authInstance, db: dbInstance };
+    return { app: appInstance, auth: authInstance };
   } catch (err) {
-    console.error('[Firebase Init Error]', err);
-    return { app: null, auth: null, db: null };
+    console.error('[Firebase Auth Init Error]', err);
+    return { app: null, auth: null };
   }
 }
 
