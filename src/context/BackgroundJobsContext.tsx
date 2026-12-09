@@ -1,0 +1,1480 @@
+'use client';
+
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import { User } from 'firebase/auth';
+import {
+  AISkill,
+  AppTab,
+  BackgroundJob,
+  ChatMessage,
+  ChatThread,
+  MasteryStage,
+  MistakeCategory,
+  PendingAiQuestion,
+  PyqSolution,
+  Question,
+  SavedNote,
+  TestAttempt,
+  TestConfig,
+  UserProfile,
+} from '@/types';
+import { subscribeAuthState, signOutUser } from '@/lib/firebase';
+import { resetCloudSyncStatus } from '@/lib/dbClient';
+import {
+  FirestoreSyncIssue,
+  buildDefaultSyllabusMap,
+  clearFirestoreIssue,
+  createZeroProfile,
+  deleteCustomSkill,
+  deleteJob,
+  deleteNote,
+  deleteTestRecord,
+  loadChatMessages,
+  loadChatThreads,
+  loadJobs,
+  loadNotes,
+  loadProfile,
+  loadPyqSolutions,
+  loadQuestionBank,
+  loadSkills,
+  loadSyllabusMastery,
+  loadTests,
+  persistChatTurn,
+  recordUserActivity,
+  resetAllUserProgress,
+  saveCustomSkill,
+  saveJob,
+  saveNote,
+  saveProfile,
+  savePyqSolution,
+  saveQuestionsToBank,
+  saveTestRecord,
+  subscribeFirestoreIssues,
+  subscribeTests,
+  updateSubtopicStage,
+} from '@/lib/storageService';
+import { GateRPyqItem } from '@/lib/pyqLoader';
+import { runParallelTestGeneration } from '@/lib/testRunner';
+import { evaluateTestAttempt, isKeyPendingQuestion } from '@/lib/scoring';
+import { DEFAULT_SKILLS } from '@/data/defaultSkills';
+
+export interface StreamingThreadState {
+  sending: boolean;
+  streamingContent: string;
+  errorMsg: string | null;
+}
+
+export interface ReadyJobToast {
+  jobId: string;
+  type: BackgroundJob['type'];
+  title: string;
+  resultId?: string;
+  targetTab: AppTab;
+}
+
+interface BackgroundJobsContextValue {
+  firebaseUser: User | null;
+  authLoading: boolean;
+  dataLoading: boolean;
+  uid?: string;
+
+  profile: UserProfile;
+  syllabusMap: Record<string, Record<string, MasteryStage>>;
+  tests: TestAttempt[];
+  questionBank: Question[];
+  notes: SavedNote[];
+  skills: AISkill[];
+  pyqSolutions: Record<string, PyqSolution>;
+  threads: ChatThread[];
+  activeThreadId: string;
+  chatMessages: ChatMessage[];
+  firestoreIssue: FirestoreSyncIssue | null;
+
+  jobs: BackgroundJob[];
+  evaluatingTestIds: Set<string>;
+  streamingByThread: Record<string, StreamingThreadState>;
+  readyToast: ReadyJobToast | null;
+  dismissReadyToast: () => void;
+
+  // Exam state preserved globally
+  examConfig: TestConfig | null;
+  examTestId: string | null;
+  examQuestions: Question[];
+  setExamConfig: React.Dispatch<React.SetStateAction<TestConfig | null>>;
+  setExamTestId: React.Dispatch<React.SetStateAction<string | null>>;
+  setExamQuestions: React.Dispatch<React.SetStateAction<Question[]>>;
+
+  // Actions
+  handleSignOut: () => Promise<void>;
+  updateUserProfile: (next: UserProfile) => Promise<void>;
+  markActivity: (solvedPyqId?: string) => Promise<void>;
+  updateStage: (
+    subjectId: string,
+    subjectName: string,
+    topic: string,
+    stage: MasteryStage
+  ) => Promise<void>;
+  saveAndUpdateNote: (note: SavedNote) => Promise<void>;
+  removeNote: (noteId: string) => Promise<void>;
+  addSkill: (skill: AISkill) => Promise<void>;
+  removeSkill: (skillId: string) => Promise<void>;
+  bookmarkQuestion: (q: Question) => Promise<void>;
+  selectThread: (threadId: string) => Promise<void>;
+  createNewThread: () => string;
+  solveSinglePyq: (params: {
+    id: string;
+    title: string;
+    subject: string;
+    year?: number;
+    type: string;
+    marks: number;
+    question: string;
+    options?: string[];
+    link?: string;
+    forceRegenerate?: boolean;
+    timeoutMs?: number;
+  }) => Promise<PyqSolution | null>;
+  solvePyqFromTab: (
+    pyq: GateRPyqItem,
+    forceRegenerate?: boolean
+  ) => Promise<PyqSolution | null>;
+
+  // Persistent Background Jobs
+  startTestGenerationJob: (
+    config: TestConfig,
+    options?: {
+      openArena?: boolean;
+      resumeAttempt?: TestAttempt;
+      existingJobId?: string;
+    }
+  ) => Promise<string>;
+  startPreloadedTest: (config: TestConfig, qs: Question[]) => Promise<string>;
+  resumeInProgressAttempt: (attempt: TestAttempt) => void;
+  discardTestAttempt: (testId: string) => Promise<void>;
+  saveInProgressExam: (params: {
+    answers: Record<string, string | string[]>;
+    questionTimes: Record<string, number>;
+    markedForReview: string[];
+    currentIndex: number;
+    remainingSec: number;
+    timeTakenSec: number;
+    silent?: boolean;
+  }) => Promise<void>;
+  submitExamAttempt: (params: {
+    answers: Record<string, string | string[]>;
+    questionTimes: Record<string, number>;
+    markedForReview: string[];
+    timeTakenSec: number;
+  }) => Promise<{ evaluated: TestAttempt; hasPending: boolean } | null>;
+  startPyqEvaluationJob: (
+    attempt: TestAttempt,
+    initialCache?: Record<string, PyqSolution>,
+    existingJobId?: string
+  ) => Promise<void>;
+  tagTestMistake: (
+    testId: string,
+    qId: string,
+    category: MistakeCategory
+  ) => Promise<void>;
+  sendAiChatMessage: (params: {
+    userText: string;
+    images?: string[];
+    activeSkill: AISkill | null;
+    threadId?: string;
+    baseMessages?: ChatMessage[];
+    sourceLabel?: string;
+    subjectOverride?: string;
+    isAutoQuestion?: boolean;
+    activateThread?: boolean;
+  }) => Promise<void>;
+  resetAllProgress: () => Promise<void>;
+  clearPendingQuestionRef?: PendingAiQuestion | null;
+}
+
+const BackgroundJobsContext = createContext<BackgroundJobsContextValue | null>(
+  null
+);
+
+export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = ({
+  children,
+}) => {
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [dataLoading, setDataLoading] = useState(false);
+
+  const [profile, setProfile] = useState<UserProfile>(() => createZeroProfile());
+  const [syllabusMap, setSyllabusMap] = useState<
+    Record<string, Record<string, MasteryStage>>
+  >(() => buildDefaultSyllabusMap());
+  const [tests, setTests] = useState<TestAttempt[]>([]);
+  const [questionBank, setQuestionBank] = useState<Question[]>([]);
+  const [notes, setNotes] = useState<SavedNote[]>([]);
+  const [skills, setSkills] = useState<AISkill[]>(DEFAULT_SKILLS);
+  const [pyqSolutions, setPyqSolutions] = useState<Record<string, PyqSolution>>(
+    {}
+  );
+  const [threads, setThreads] = useState<ChatThread[]>([]);
+  const [activeThreadId, setActiveThreadId] = useState<string>(
+    () => `chat-${Date.now()}`
+  );
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [firestoreIssue, setFirestoreIssue] =
+    useState<FirestoreSyncIssue | null>(null);
+
+  const [jobs, setJobs] = useState<BackgroundJob[]>([]);
+  const [evaluatingTestIds, setEvaluatingTestIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [streamingByThread, setStreamingByThread] = useState<
+    Record<string, StreamingThreadState>
+  >({});
+  const [readyToast, setReadyToast] = useState<ReadyJobToast | null>(null);
+
+  // Active exam state preserved at root level across tab/AI switches
+  const [examConfig, setExamConfig] = useState<TestConfig | null>(null);
+  const [examTestId, setExamTestId] = useState<string | null>(null);
+  const [examQuestions, setExamQuestions] = useState<Question[]>([]);
+
+  const uid = firebaseUser?.uid;
+  const uidRef = useRef<string | undefined>(uid);
+  const profileRef = useRef<UserProfile>(profile);
+  const testsRef = useRef<TestAttempt[]>(tests);
+  const pyqSolutionsRef = useRef<Record<string, PyqSolution>>(pyqSolutions);
+  const activeThreadIdRef = useRef<string>(activeThreadId);
+  const chatMessagesRef = useRef<ChatMessage[]>(chatMessages);
+  const threadsRef = useRef<ChatThread[]>(threads);
+  const activeEvalIdsRef = useRef<Set<string>>(new Set());
+  const activeGenIdsRef = useRef<Set<string>>(new Set());
+  const examConfigRef = useRef<TestConfig | null>(examConfig);
+  const examTestIdRef = useRef<string | null>(examTestId);
+  const examQuestionsRef = useRef<Question[]>(examQuestions);
+
+  uidRef.current = uid;
+  profileRef.current = profile;
+  testsRef.current = tests;
+  pyqSolutionsRef.current = pyqSolutions;
+  activeThreadIdRef.current = activeThreadId;
+  chatMessagesRef.current = chatMessages;
+  threadsRef.current = threads;
+  examConfigRef.current = examConfig;
+  examTestIdRef.current = examTestId;
+  examQuestionsRef.current = examQuestions;
+
+  useEffect(() => {
+    const unsubIssues = subscribeFirestoreIssues((issue) =>
+      setFirestoreIssue(issue)
+    );
+    const unsubAuth = subscribeAuthState((u) => {
+      setFirebaseUser(u);
+      setAuthLoading(false);
+    });
+    return () => {
+      unsubIssues();
+      unsubAuth();
+    };
+  }, []);
+
+  const showCompletionToast = useCallback((toast: ReadyJobToast) => {
+    setReadyToast(toast);
+    window.setTimeout(() => {
+      setReadyToast((prev) => (prev?.jobId === toast.jobId ? null : prev));
+    }, 9000);
+  }, []);
+
+  const upsertJob = useCallback(async (job: BackgroundJob) => {
+    setJobs((prev) =>
+      [job, ...prev.filter((j) => j.id !== job.id)].slice(0, 20)
+    );
+    const saved = await saveJob(job, uidRef.current);
+    setJobs(saved);
+  }, []);
+
+  const updateUserProfile = useCallback(async (next: UserProfile) => {
+    profileRef.current = next;
+    setProfile(next);
+    await saveProfile(next, uidRef.current);
+  }, []);
+
+  const markActivity = useCallback(async (solvedPyqId?: string) => {
+    const next = await recordUserActivity(
+      profileRef.current,
+      uidRef.current,
+      solvedPyqId
+    );
+    profileRef.current = next;
+    setProfile(next);
+  }, []);
+
+  const solveSinglePyq = useCallback(
+    async (params: {
+      id: string;
+      title: string;
+      subject: string;
+      year?: number;
+      type: string;
+      marks: number;
+      question: string;
+      options?: string[];
+      link?: string;
+      forceRegenerate?: boolean;
+      timeoutMs?: number;
+    }): Promise<PyqSolution | null> => {
+      const existing = pyqSolutionsRef.current[params.id];
+      if (existing && !params.forceRegenerate) return existing;
+
+      const controller = new AbortController();
+      const timeoutHandle = window.setTimeout(
+        () => controller.abort(),
+        params.timeoutMs ?? 25000
+      );
+
+      try {
+        const res = await fetch('/api/ai/solve-pyq', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            pyqId: params.id,
+            title: params.title,
+            subject: params.subject,
+            year: params.year,
+            type: params.type,
+            marks: params.marks,
+            question: params.question,
+            options: params.options,
+            link: params.link,
+          }),
+          signal: controller.signal,
+        });
+
+        const data = (await res.json()) as {
+          solution?: PyqSolution;
+          error?: string;
+        };
+        if (!res.ok || !data.solution) {
+          throw new Error(data.error || `HTTP ${res.status}`);
+        }
+
+        const updated = await savePyqSolution(data.solution, uidRef.current);
+        pyqSolutionsRef.current = updated;
+        setPyqSolutions(updated);
+        return data.solution;
+      } finally {
+        window.clearTimeout(timeoutHandle);
+      }
+    },
+    []
+  );
+
+  const solvePyqFromTab = useCallback(
+    async (
+      pyq: GateRPyqItem,
+      forceRegenerate = false
+    ): Promise<PyqSolution | null> => {
+      const sol = await solveSinglePyq({
+        id: pyq.id,
+        title: pyq.title,
+        subject: pyq.subject,
+        year: pyq.year,
+        type: pyq.type,
+        marks: pyq.marks,
+        question: pyq.stemHtml,
+        options: pyq.optionsHtml,
+        link: pyq.link,
+        forceRegenerate,
+      });
+      if (sol) {
+        await markActivity(pyq.id);
+      }
+      return sol;
+    },
+    [solveSinglePyq, markActivity]
+  );
+
+  const applyPyqSolutionToQuestion = (
+    q: Question,
+    sol: PyqSolution
+  ): Question => {
+    const normalizedAns =
+      q.type === 'MSQ'
+        ? sol.finalAnswer
+            .split(',')
+            .map((s) => s.trim().toUpperCase())
+            .filter(Boolean)
+        : sol.finalAnswer.trim();
+
+    return {
+      ...q,
+      correctAnswer: normalizedAns || q.correctAnswer,
+      explanation: sol.stepByStepSolution,
+      wrongOptionReasons: sol.wrongOptionReasons,
+      gateTrap: sol.gateTrapAlert,
+      shortcutFormula: sol.shortcutTrickAndFormula,
+    };
+  };
+
+  /* ---------------------------------------------------------------------- */
+  /* Persistent Background Job 1: PYQ Evaluation                            */
+  /* ---------------------------------------------------------------------- */
+  const startPyqEvaluationJob = useCallback(
+    async (
+      attempt: TestAttempt,
+      initialCache?: Record<string, PyqSolution>,
+      existingJobId?: string
+    ) => {
+      if (activeEvalIdsRef.current.has(attempt.id)) return;
+      activeEvalIdsRef.current.add(attempt.id);
+      setEvaluatingTestIds(new Set(activeEvalIdsRef.current));
+
+      const jobId = existingJobId || `job-eval-${attempt.id}`;
+      const cacheLookup = initialCache || pyqSolutionsRef.current;
+      const workingQuestions = [...attempt.questions];
+      const evaluatedSet = new Set<string>(attempt.evaluatedQuestionIds || []);
+
+      workingQuestions.forEach((q, idx) => {
+        if (!isKeyPendingQuestion(q)) {
+          evaluatedSet.add(q.id);
+          return;
+        }
+        const cached = cacheLookup[q.id] || pyqSolutionsRef.current[q.id];
+        if (cached) {
+          workingQuestions[idx] = applyPyqSolutionToQuestion(q, cached);
+          evaluatedSet.add(q.id);
+        }
+      });
+
+      const queue = workingQuestions
+        .map((q, idx) => ({ q, idx }))
+        .filter(({ q }) => !evaluatedSet.has(q.id));
+
+      const totalCount = workingQuestions.length;
+      const createdAt = new Date().toISOString();
+
+      await upsertJob({
+        id: jobId,
+        type: 'pyq_evaluation',
+        title: `Checking PYQ Result`,
+        status: 'running',
+        completedCount: evaluatedSet.size,
+        totalCount,
+        progressPercent:
+          totalCount > 0 ? Math.round((evaluatedSet.size / totalCount) * 100) : 0,
+        resultId: attempt.id,
+        targetTab: 'tests',
+        createdAt,
+        updatedAt: createdAt,
+      });
+
+      let persistChain = Promise.resolve();
+      const enqueuePersist = (allDone: boolean) => {
+        persistChain = persistChain.then(async () => {
+          const pct =
+            totalCount > 0
+              ? Math.min(100, Math.round((evaluatedSet.size / totalCount) * 100))
+              : 100;
+          const evaluated = evaluateTestAttempt({
+            id: attempt.id,
+            title: attempt.title,
+            mode: attempt.mode,
+            subject: attempt.subject,
+            topic: attempt.topic,
+            dayNumber: attempt.dayNumber,
+            timeTakenSec: attempt.timeTakenSec,
+            questions: [...workingQuestions],
+            answers: attempt.answers,
+            questionTimes: attempt.questionTimes,
+            markedForReview: attempt.markedForReview,
+            mistakeTags: attempt.mistakeTags,
+            evaluationStatus: allDone ? 'completed' : 'evaluating',
+            evaluatedCount: evaluatedSet.size,
+            totalToEvaluate: totalCount,
+            evaluatedQuestionIds: Array.from(evaluatedSet),
+            createdAt: attempt.createdAt,
+          });
+          const nextTests = await saveTestRecord(evaluated, uidRef.current);
+          setTests(nextTests);
+
+          await upsertJob({
+            id: jobId,
+            type: 'pyq_evaluation',
+            title: `Checking PYQ Result`,
+            status: allDone ? 'completed' : 'running',
+            completedCount: evaluatedSet.size,
+            totalCount,
+            progressPercent: allDone ? 100 : pct,
+            resultId: attempt.id,
+            targetTab: 'tests',
+            createdAt,
+            updatedAt: new Date().toISOString(),
+          });
+        });
+        return persistChain;
+      };
+
+      const solveOneWithRetry = async (
+        q: Question
+      ): Promise<PyqSolution | null> => {
+        for (let pass = 0; pass < 2; pass++) {
+          try {
+            const sol = await solveSinglePyq({
+              id: q.id,
+              title: `GATE ${q.year || ''} ${q.questionNumber || ''}`.trim(),
+              subject: q.subject,
+              year: q.year,
+              type: q.type,
+              marks: q.marks,
+              question: q.question,
+              options: q.options,
+              link: q.gateOverflowLink,
+              timeoutMs: 25000,
+            });
+            if (sol) return sol;
+          } catch {
+            // retry once
+          }
+        }
+        return null;
+      };
+
+      try {
+        if (queue.length > 0) {
+          const worker = async () => {
+            while (queue.length > 0) {
+              const item = queue.shift();
+              if (!item) break;
+              const sol = await solveOneWithRetry(item.q);
+              if (sol) {
+                workingQuestions[item.idx] = applyPyqSolutionToQuestion(
+                  item.q,
+                  sol
+                );
+              } else {
+                workingQuestions[item.idx] = {
+                  ...item.q,
+                  correctAnswer: 'Verify on GateOverflow',
+                  explanation:
+                    item.q.explanation ||
+                    'Background check timed out — tap **GateOverflow Discussion ↗** below to verify.',
+                };
+              }
+              evaluatedSet.add(item.q.id);
+              await enqueuePersist(false);
+            }
+          };
+
+          await Promise.all(
+            Array.from({ length: Math.min(3, queue.length) }, worker)
+          );
+        }
+
+        await enqueuePersist(true);
+        showCompletionToast({
+          jobId,
+          type: 'pyq_evaluation',
+          title: `${attempt.title} Ready!`,
+          resultId: attempt.id,
+          targetTab: 'tests',
+        });
+      } finally {
+        activeEvalIdsRef.current.delete(attempt.id);
+        setEvaluatingTestIds(new Set(activeEvalIdsRef.current));
+      }
+    },
+    [showCompletionToast, solveSinglePyq, upsertJob]
+  );
+
+  /* ---------------------------------------------------------------------- */
+  /* Persistent Background Job 2: Test Generation (Survives Tab & Reload)   */
+  /* ---------------------------------------------------------------------- */
+  const startTestGenerationJob = useCallback(
+    async (
+      config: TestConfig,
+      options?: {
+        openArena?: boolean;
+        resumeAttempt?: TestAttempt;
+        existingJobId?: string;
+      }
+    ): Promise<string> => {
+      const testId = options?.resumeAttempt?.id || `test-${Date.now()}`;
+      if (activeGenIdsRef.current.has(testId)) return testId;
+      activeGenIdsRef.current.add(testId);
+
+      const jobId = options?.existingJobId || `job-gen-${testId}`;
+      const existingQuestions = options?.resumeAttempt?.questions || [];
+      const totalCount = config.questionCount;
+      const createdAt = options?.resumeAttempt?.createdAt || new Date().toISOString();
+
+      if (options?.openArena !== false) {
+        setExamTestId(testId);
+        setExamConfig(config);
+        setExamQuestions(existingQuestions);
+      }
+
+      await upsertJob({
+        id: jobId,
+        type: 'test_generation',
+        title: `Creating ${config.title}`,
+        status: 'running',
+        completedCount: existingQuestions.length,
+        totalCount,
+        progressPercent:
+          totalCount > 0
+            ? Math.min(99, Math.round((existingQuestions.length / totalCount) * 100))
+            : 0,
+        resultId: testId,
+        targetTab: 'tests',
+        payload: { testConfig: config, testId },
+        createdAt,
+        updatedAt: new Date().toISOString(),
+      });
+
+      try {
+        const finalQuestions = await runParallelTestGeneration({
+          testConfig: config,
+          testId,
+          existingQuestions,
+          callbacks: {
+            onBatchReady: async (allSoFar, doneCount, total, latestBatch) => {
+              if (examTestIdRef.current === testId) {
+                setExamQuestions(allSoFar);
+              }
+              if (latestBatch.length > 0) {
+                const updatedBank = await saveQuestionsToBank(
+                  latestBatch,
+                  uidRef.current
+                );
+                setQuestionBank(updatedBank);
+              }
+
+              const inProgressAttempt: TestAttempt = {
+                id: testId,
+                title: config.title,
+                mode: config.mode,
+                subject: config.subject,
+                topic: config.topic,
+                status: 'in_progress',
+                score: 0,
+                maxScore: allSoFar.reduce((s, q) => s + q.marks, 0) || total * 2,
+                accuracy: 0,
+                correctCount: 0,
+                attemptedCount: 0,
+                totalQuestions: allSoFar.length,
+                timeTakenSec: options?.resumeAttempt?.timeTakenSec || 0,
+                dayNumber: profileRef.current.sprintDay,
+                questions: allSoFar,
+                answers: options?.resumeAttempt?.answers || {},
+                questionTimes: options?.resumeAttempt?.questionTimes || {},
+                markedForReview: options?.resumeAttempt?.markedForReview || [],
+                mistakeTags: options?.resumeAttempt?.mistakeTags || {},
+                currentIndex: options?.resumeAttempt?.currentIndex || 0,
+                remainingSec:
+                  options?.resumeAttempt?.remainingSec ??
+                  Math.max(60, config.durationMinutes * 60),
+                evaluationStatus: 'completed',
+                createdAt,
+                updatedAt: new Date().toISOString(),
+              };
+
+              const updatedTests = await saveTestRecord(
+                inProgressAttempt,
+                uidRef.current
+              );
+              setTests(updatedTests);
+
+              const pct =
+                total > 0 ? Math.min(100, Math.round((doneCount / total) * 100)) : 100;
+              const finished = doneCount >= total;
+              await upsertJob({
+                id: jobId,
+                type: 'test_generation',
+                title: `Creating ${config.title}`,
+                status: finished ? 'completed' : 'running',
+                completedCount: doneCount,
+                totalCount: total,
+                progressPercent: finished ? 100 : pct,
+                resultId: testId,
+                targetTab: 'tests',
+                payload: { testConfig: config, testId },
+                createdAt,
+                updatedAt: new Date().toISOString(),
+              });
+            },
+            onError: async (msg) => {
+              await upsertJob({
+                id: jobId,
+                type: 'test_generation',
+                title: `Creating ${config.title}`,
+                status: 'failed',
+                completedCount: existingQuestions.length,
+                totalCount,
+                progressPercent: 0,
+                resultId: testId,
+                targetTab: 'tests',
+                error: msg,
+                createdAt,
+                updatedAt: new Date().toISOString(),
+              });
+            },
+          },
+        });
+
+        if (finalQuestions.length > 0) {
+          await upsertJob({
+            id: jobId,
+            type: 'test_generation',
+            title: `Creating ${config.title}`,
+            status: 'completed',
+            completedCount: finalQuestions.length,
+            totalCount: finalQuestions.length,
+            progressPercent: 100,
+            resultId: testId,
+            targetTab: 'tests',
+            payload: { testConfig: config, testId },
+            createdAt,
+            updatedAt: new Date().toISOString(),
+          });
+
+          if (examTestIdRef.current !== testId || !examConfigRef.current) {
+            showCompletionToast({
+              jobId,
+              type: 'test_generation',
+              title: `${config.title} Ready!`,
+              resultId: testId,
+              targetTab: 'tests',
+            });
+          }
+        }
+      } finally {
+        activeGenIdsRef.current.delete(testId);
+      }
+
+      return testId;
+    },
+    [showCompletionToast, upsertJob]
+  );
+
+  /* ---------------------------------------------------------------------- */
+  /* Persistent Background Job 3: Streaming AI Chat                         */
+  /* ---------------------------------------------------------------------- */
+  const sendAiChatMessage = useCallback(
+    async (params: {
+      userText: string;
+      images?: string[];
+      activeSkill: AISkill | null;
+      threadId?: string;
+      baseMessages?: ChatMessage[];
+      sourceLabel?: string;
+      subjectOverride?: string;
+      isAutoQuestion?: boolean;
+      activateThread?: boolean;
+    }) => {
+      const targetThreadId = params.threadId || activeThreadIdRef.current;
+      const baseMessages = params.baseMessages ?? chatMessagesRef.current;
+      const attached = (params.images || []).slice(0, 15);
+      const text = params.userText.trim();
+      if (!text && attached.length === 0) return;
+
+      if (params.activateThread) {
+        setActiveThreadId(targetThreadId);
+        activeThreadIdRef.current = targetThreadId;
+      }
+
+      const userMsg: ChatMessage = {
+        id: `u-${Date.now()}`,
+        role: 'user',
+        content:
+          text ||
+          `Analyze ${attached.length === 1 ? 'this GATE CSE image' : `these ${attached.length} GATE CSE images`}.`,
+        imageDataUrl: attached[0],
+        imageDataUrls: attached.length > 0 ? attached : undefined,
+        sourceLabel: params.sourceLabel,
+        isAutoQuestion: params.isAutoQuestion,
+        createdAt: new Date().toISOString(),
+      };
+
+      const nextAll = [...baseMessages, userMsg];
+      if (activeThreadIdRef.current === targetThreadId || params.activateThread) {
+        setChatMessages(nextAll);
+      }
+
+      const existingThread = threadsRef.current.find((t) => t.id === targetThreadId);
+      const currentThread: ChatThread = {
+        id: targetThreadId,
+        title: params.sourceLabel
+          ? params.sourceLabel
+          : baseMessages.length === 0
+            ? userMsg.content.slice(0, 48)
+            : existingThread?.title || userMsg.content.slice(0, 48),
+        skillId: params.activeSkill?.id || 'air10-academy',
+        subject: params.subjectOverride || profileRef.current.focusSubject,
+        messageCount: nextAll.length,
+        lastMessagePreview: userMsg.content.slice(0, 120),
+        createdAt: existingThread?.createdAt || new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      const updatedThreads1 = await persistChatTurn({
+        thread: currentThread,
+        newMessages: [userMsg],
+        allMessages: nextAll,
+        uid: uidRef.current,
+      });
+      setThreads(updatedThreads1);
+
+      setStreamingByThread((prev) => ({
+        ...prev,
+        [targetThreadId]: { sending: true, streamingContent: '', errorMsg: null },
+      }));
+
+      const jobId = `job-ai-${Date.now()}`;
+      const jobCreated = new Date().toISOString();
+      await upsertJob({
+        id: jobId,
+        type: 'ai_chat',
+        title: 'ApnaNil AI Writing...',
+        status: 'running',
+        completedCount: 0,
+        totalCount: 1,
+        progressPercent: 15,
+        resultId: targetThreadId,
+        targetTab: 'ai',
+        createdAt: jobCreated,
+        updatedAt: jobCreated,
+      });
+
+      try {
+        const res = await fetch('/api/ai/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            history: nextAll,
+            userText: userMsg.content,
+            images: attached,
+            activeSkill: params.activeSkill,
+            profile: profileRef.current,
+          }),
+        });
+
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({}));
+          throw new Error(errJson.error || `HTTP ${res.status}`);
+        }
+        if (!res.body) throw new Error('Empty streaming body');
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let sseBuf = '';
+        let rawStream = '';
+        let finalParsed: {
+          content?: string;
+          trapAlert?: string;
+          formulaBlock?: string;
+          shortcutLabel?: string;
+          syllabusTag?: string;
+          revisionNote?: string;
+          mermaidCode?: string;
+        } | null = null;
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          sseBuf += decoder.decode(value, { stream: true });
+          const events = sseBuf.split('\n\n');
+          sseBuf = events.pop() || '';
+
+          for (const evt of events) {
+            const line = evt.trim();
+            if (!line.startsWith('data:')) continue;
+            try {
+              const payload = JSON.parse(line.slice(5).trim());
+              if (payload.error) throw new Error(payload.error);
+              if (payload.delta) {
+                rawStream += payload.delta;
+                setStreamingByThread((prev) => ({
+                  ...prev,
+                  [targetThreadId]: {
+                    sending: true,
+                    streamingContent: rawStream,
+                    errorMsg: null,
+                  },
+                }));
+              }
+              if (payload.done && payload.parsed) {
+                finalParsed = payload.parsed;
+              }
+            } catch {
+              // ignore malformed partial SSE chunk
+            }
+          }
+        }
+
+        const botMsg: ChatMessage = {
+          id: `a-${Date.now()}`,
+          role: 'assistant',
+          content: finalParsed?.content || rawStream || 'Response ready.',
+          trapAlert: finalParsed?.trapAlert,
+          formulaBlock: finalParsed?.formulaBlock,
+          shortcutLabel: finalParsed?.shortcutLabel,
+          syllabusTag: finalParsed?.syllabusTag,
+          revisionNote: finalParsed?.revisionNote,
+          mermaidCode: finalParsed?.mermaidCode,
+          skillName: params.activeSkill?.name,
+          createdAt: new Date().toISOString(),
+        };
+
+        const finalAll = [...nextAll, botMsg];
+        if (activeThreadIdRef.current === targetThreadId) {
+          setChatMessages(finalAll);
+        }
+
+        const updatedThreads2 = await persistChatTurn({
+          thread: {
+            ...currentThread,
+            messageCount: finalAll.length,
+            lastMessagePreview: (botMsg.trapAlert || botMsg.content).slice(0, 120),
+            updatedAt: new Date().toISOString(),
+          },
+          newMessages: [botMsg],
+          allMessages: finalAll,
+          uid: uidRef.current,
+        });
+        setThreads(updatedThreads2);
+
+        setStreamingByThread((prev) => ({
+          ...prev,
+          [targetThreadId]: { sending: false, streamingContent: '', errorMsg: null },
+        }));
+
+        await upsertJob({
+          id: jobId,
+          type: 'ai_chat',
+          title: 'ApnaNil AI Reply Ready',
+          status: 'completed',
+          completedCount: 1,
+          totalCount: 1,
+          progressPercent: 100,
+          resultId: targetThreadId,
+          targetTab: 'ai',
+          createdAt: jobCreated,
+          updatedAt: new Date().toISOString(),
+        });
+
+        await markActivity();
+
+        showCompletionToast({
+          jobId,
+          type: 'ai_chat',
+          title: 'AI Reply Ready!',
+          resultId: targetThreadId,
+          targetTab: 'ai',
+        });
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : 'Unable to connect to SubQ route.';
+        setStreamingByThread((prev) => ({
+          ...prev,
+          [targetThreadId]: { sending: false, streamingContent: '', errorMsg: msg },
+        }));
+        await upsertJob({
+          id: jobId,
+          type: 'ai_chat',
+          title: 'ApnaNil AI Reply Failed',
+          status: 'failed',
+          completedCount: 0,
+          totalCount: 1,
+          progressPercent: 0,
+          resultId: targetThreadId,
+          targetTab: 'ai',
+          error: msg,
+          createdAt: jobCreated,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    },
+    [markActivity, showCompletionToast, upsertJob]
+  );
+
+  /* ---------------------------------------------------------------------- */
+  /* Load User Data & Resume Interrupted Background Jobs on Login/Reload    */
+  /* ---------------------------------------------------------------------- */
+  useEffect(() => {
+    if (!firebaseUser) {
+      setProfile(createZeroProfile());
+      setSyllabusMap(buildDefaultSyllabusMap());
+      setTests([]);
+      setQuestionBank([]);
+      setNotes([]);
+      setSkills(DEFAULT_SKILLS);
+      setPyqSolutions({});
+      setThreads([]);
+      setChatMessages([]);
+      setJobs([]);
+      return;
+    }
+
+    let active = true;
+    const currentUid = firebaseUser.uid;
+    setDataLoading(true);
+
+    (async () => {
+      try {
+        const [p, syl, t, qb, n, sk, ch, pyqSols, loadedJobs] =
+          await Promise.all([
+            loadProfile(currentUid),
+            loadSyllabusMastery(currentUid),
+            loadTests(currentUid),
+            loadQuestionBank(currentUid),
+            loadNotes(currentUid),
+            loadSkills(currentUid),
+            loadChatThreads(currentUid),
+            loadPyqSolutions(currentUid),
+            loadJobs(currentUid),
+          ]);
+        if (!active) return;
+
+        const hydratedProfile: UserProfile = {
+          ...p,
+          displayName: firebaseUser.displayName || p.displayName,
+          email: firebaseUser.email || p.email,
+          userPhotoUrl: p.userPhotoUrl || firebaseUser.photoURL || undefined,
+        };
+        setProfile(hydratedProfile);
+        profileRef.current = hydratedProfile;
+        setSyllabusMap(syl);
+        setTests(t);
+        setQuestionBank(qb);
+        setNotes(n);
+        setSkills(sk);
+        setThreads(ch);
+        setPyqSolutions(pyqSols);
+        pyqSolutionsRef.current = pyqSols;
+        setJobs(loadedJobs);
+
+        if (ch.length > 0) {
+          setActiveThreadId(ch[0].id);
+          activeThreadIdRef.current = ch[0].id;
+          const msgs = await loadChatMessages(ch[0].id, currentUid);
+          if (active) setChatMessages(msgs);
+        }
+
+        // Recover interrupted PYQ evaluations
+        const pendingEvals = t.filter(
+          (item) => item.evaluationStatus === 'evaluating'
+        );
+        pendingEvals.forEach((item) => {
+          const matchingJob = loadedJobs.find(
+            (j) =>
+              j.type === 'pyq_evaluation' &&
+              j.resultId === item.id &&
+              j.status === 'running'
+          );
+          void startPyqEvaluationJob(item, pyqSols, matchingJob?.id);
+        });
+
+        // Recover interrupted Test Generation jobs or clear orphaned AI chat jobs
+        for (const job of loadedJobs) {
+          if (job.status !== 'running') continue;
+          if (job.type === 'test_generation' && job.payload?.testConfig) {
+            const cfg = job.payload.testConfig as TestConfig;
+            const targetTestId = String(job.payload.testId || job.resultId || '');
+            const existingAttempt = t.find((x) => x.id === targetTestId);
+            if (!existingAttempt || existingAttempt.questions.length < cfg.questionCount) {
+              void startTestGenerationJob(cfg, {
+                openArena: false,
+                resumeAttempt: existingAttempt,
+                existingJobId: job.id,
+              });
+            } else {
+              await upsertJob({
+                ...job,
+                status: 'completed',
+                completedCount: existingAttempt.questions.length,
+                totalCount: cfg.questionCount,
+                progressPercent: 100,
+                updatedAt: new Date().toISOString(),
+              });
+            }
+          } else if (job.type === 'ai_chat') {
+            await deleteJob(job.id, currentUid);
+          }
+        }
+      } finally {
+        if (active) setDataLoading(false);
+      }
+    })();
+
+    const unsubTests = subscribeTests(currentUid, (liveTests) => {
+      if (
+        active &&
+        activeEvalIdsRef.current.size === 0 &&
+        activeGenIdsRef.current.size === 0
+      ) {
+        setTests(liveTests);
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubTests();
+    };
+  }, [firebaseUser, startPyqEvaluationJob, startTestGenerationJob, upsertJob]);
+
+  const startPreloadedTest = useCallback(
+    async (config: TestConfig, qs: Question[]): Promise<string> => {
+      const testId = `test-${Date.now()}`;
+      const indexed = qs.map((q, idx) => ({
+        ...q,
+        questionNumber: String(idx + 1),
+      }));
+      setExamTestId(testId);
+      setExamConfig(config);
+      setExamQuestions(indexed);
+
+      const attempt: TestAttempt = {
+        id: testId,
+        title: config.title,
+        mode: config.mode,
+        subject: config.subject,
+        topic: config.topic,
+        status: 'in_progress',
+        score: 0,
+        maxScore: indexed.reduce((s, q) => s + q.marks, 0) || 10,
+        accuracy: 0,
+        correctCount: 0,
+        attemptedCount: 0,
+        totalQuestions: indexed.length,
+        timeTakenSec: 0,
+        dayNumber: profileRef.current.sprintDay,
+        questions: indexed,
+        answers: {},
+        questionTimes: {},
+        markedForReview: [],
+        mistakeTags: {},
+        currentIndex: 0,
+        remainingSec: Math.max(60, config.durationMinutes * 60),
+        evaluationStatus: 'completed',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      const [updatedTests, updatedBank] = await Promise.all([
+        saveTestRecord(attempt, uidRef.current),
+        saveQuestionsToBank(indexed, uidRef.current),
+      ]);
+      setTests(updatedTests);
+      setQuestionBank(updatedBank);
+      return testId;
+    },
+    []
+  );
+
+  const resumeInProgressAttempt = useCallback((attempt: TestAttempt) => {
+    setExamTestId(attempt.id);
+    setExamQuestions(attempt.questions);
+    setExamConfig({
+      mode: attempt.mode,
+      title: attempt.title,
+      subject: attempt.subject,
+      topic: attempt.topic || 'Resumed Test',
+      questionCount: attempt.questions.length,
+      questionMix: ['MCQ', 'MSQ', 'NAT'],
+      durationMinutes: Math.max(
+        1,
+        Math.ceil((attempt.remainingSec ?? attempt.questions.length * 180) / 60)
+      ),
+    });
+  }, []);
+
+  const discardTestAttempt = useCallback(async (testId: string) => {
+    const next = await deleteTestRecord(testId, uidRef.current);
+    setTests(next);
+  }, []);
+
+  const saveInProgressExam = useCallback(
+    async (params: {
+      answers: Record<string, string | string[]>;
+      questionTimes: Record<string, number>;
+      markedForReview: string[];
+      currentIndex: number;
+      remainingSec: number;
+      timeTakenSec: number;
+      silent?: boolean;
+    }) => {
+      const cfg = examConfigRef.current;
+      const testId = examTestIdRef.current;
+      const qs = examQuestionsRef.current;
+      if (!cfg || !testId || qs.length === 0) return;
+
+      const existing = testsRef.current.find((t) => t.id === testId);
+      const attempt: TestAttempt = {
+        id: testId,
+        title: cfg.title,
+        mode: cfg.mode,
+        subject: cfg.subject,
+        topic: cfg.topic,
+        status: 'in_progress',
+        score: 0,
+        maxScore: qs.reduce((s, q) => s + q.marks, 0) || 10,
+        accuracy: 0,
+        correctCount: 0,
+        attemptedCount: Object.keys(params.answers).length,
+        totalQuestions: qs.length,
+        timeTakenSec: params.timeTakenSec,
+        dayNumber: profileRef.current.sprintDay,
+        questions: qs,
+        answers: params.answers,
+        questionTimes: params.questionTimes,
+        markedForReview: params.markedForReview,
+        mistakeTags: existing?.mistakeTags || {},
+        currentIndex: params.currentIndex,
+        remainingSec: params.remainingSec,
+        evaluationStatus: 'completed',
+        createdAt: existing?.createdAt || new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      const nextTests = await saveTestRecord(attempt, uidRef.current);
+      setTests(nextTests);
+      if (!params.silent) {
+        setExamConfig(null);
+        setExamTestId(null);
+        setExamQuestions([]);
+      }
+    },
+    []
+  );
+
+  const submitExamAttempt = useCallback(
+    async (params: {
+      answers: Record<string, string | string[]>;
+      questionTimes: Record<string, number>;
+      markedForReview: string[];
+      timeTakenSec: number;
+    }) => {
+      const cfg = examConfigRef.current;
+      if (!cfg) return null;
+
+      const testId = examTestIdRef.current || `test-${Date.now()}`;
+      const qs = examQuestionsRef.current;
+      const resolvedQuestions = qs.map((q) => {
+        if (!isKeyPendingQuestion(q)) return q;
+        const cached = pyqSolutionsRef.current[q.id];
+        return cached ? applyPyqSolutionToQuestion(q, cached) : q;
+      });
+
+      const resolvedIds = resolvedQuestions
+        .filter((q) => !isKeyPendingQuestion(q))
+        .map((q) => q.id);
+      const hasPending = resolvedIds.length < resolvedQuestions.length;
+
+      const evaluated = evaluateTestAttempt({
+        id: testId,
+        title: cfg.title,
+        mode: cfg.mode,
+        subject: cfg.subject,
+        topic: cfg.topic,
+        dayNumber: profileRef.current.sprintDay,
+        timeTakenSec: params.timeTakenSec,
+        questions: resolvedQuestions,
+        answers: params.answers,
+        questionTimes: params.questionTimes,
+        markedForReview: params.markedForReview,
+        evaluationStatus: hasPending ? 'evaluating' : 'completed',
+        evaluatedCount: resolvedIds.length,
+        totalToEvaluate: resolvedQuestions.length,
+        evaluatedQuestionIds: resolvedIds,
+      });
+
+      const updatedTests = await saveTestRecord(evaluated, uidRef.current);
+      setTests(updatedTests);
+      setExamConfig(null);
+      setExamTestId(null);
+      setExamQuestions([]);
+
+      await markActivity();
+      if (hasPending) {
+        void startPyqEvaluationJob(evaluated);
+      }
+
+      return { evaluated, hasPending };
+    },
+    [markActivity, startPyqEvaluationJob]
+  );
+
+  const tagTestMistake = useCallback(
+    async (testId: string, qId: string, category: MistakeCategory) => {
+      const target = testsRef.current.find((t) => t.id === testId);
+      if (!target) return;
+      const updatedAttempt: TestAttempt = {
+        ...target,
+        mistakeTags: { ...(target.mistakeTags || {}), [qId]: category },
+        updatedAt: new Date().toISOString(),
+      };
+      const nextTests = await saveTestRecord(updatedAttempt, uidRef.current);
+      setTests(nextTests);
+
+      const taggedQuestion = target.questions.find((q) => q.id === qId);
+      if (
+        taggedQuestion &&
+        (category === 'Conceptual' || category === 'Calculation') &&
+        !profileRef.current.weakSubjects.includes(taggedQuestion.subject)
+      ) {
+        await updateUserProfile({
+          ...profileRef.current,
+          weakSubjects: [
+            taggedQuestion.subject,
+            ...profileRef.current.weakSubjects,
+          ].slice(0, 12),
+        });
+      }
+    },
+    [updateUserProfile]
+  );
+
+  const handleSignOut = useCallback(async () => {
+    await signOutUser();
+    resetCloudSyncStatus();
+    setExamConfig(null);
+    setExamTestId(null);
+    setExamQuestions([]);
+    setReadyToast(null);
+  }, []);
+
+  const resetAllProgress = useCallback(async () => {
+    if (!uidRef.current) return;
+    const { profile: zeroProf, syllabusMap: zeroSyl } =
+      await resetAllUserProgress(uidRef.current, {
+        displayName:
+          firebaseUser?.displayName || profileRef.current.displayName,
+        email: firebaseUser?.email || profileRef.current.email,
+        avatarUrl: profileRef.current.avatarUrl,
+        userPhotoUrl: profileRef.current.userPhotoUrl,
+      });
+    setProfile(zeroProf);
+    profileRef.current = zeroProf;
+    setSyllabusMap(zeroSyl);
+    setTests([]);
+    setQuestionBank([]);
+    setNotes([]);
+    setPyqSolutions({});
+    pyqSolutionsRef.current = {};
+    setThreads([]);
+    setChatMessages([]);
+    setJobs([]);
+    setExamConfig(null);
+    setExamTestId(null);
+    setExamQuestions([]);
+  }, [firebaseUser]);
+
+  return (
+    <BackgroundJobsContext.Provider
+      value={{
+        firebaseUser,
+        authLoading,
+        dataLoading,
+        uid,
+        profile,
+        syllabusMap,
+        tests,
+        questionBank,
+        notes,
+        skills,
+        pyqSolutions,
+        threads,
+        activeThreadId,
+        chatMessages,
+        firestoreIssue,
+        jobs,
+        evaluatingTestIds,
+        streamingByThread,
+        readyToast,
+        dismissReadyToast: () => setReadyToast(null),
+        examConfig,
+        examTestId,
+        examQuestions,
+        setExamConfig,
+        setExamTestId,
+        setExamQuestions,
+        handleSignOut,
+        updateUserProfile,
+        markActivity,
+        updateStage: async (subId, subName, topic, stage) => {
+          const next = await updateSubtopicStage(
+            subId,
+            subName,
+            topic,
+            stage,
+            syllabusMap,
+            uidRef.current
+          );
+          setSyllabusMap(next);
+          await markActivity();
+        },
+        saveAndUpdateNote: async (note) => {
+          const next = await saveNote(note, uidRef.current);
+          setNotes(next);
+          await markActivity();
+        },
+        removeNote: async (noteId) => {
+          const next = await deleteNote(noteId, uidRef.current);
+          setNotes(next);
+        },
+        addSkill: async (skill) => {
+          const next = await saveCustomSkill(skill, uidRef.current);
+          setSkills(next);
+        },
+        removeSkill: async (skillId) => {
+          const next = await deleteCustomSkill(skillId, uidRef.current);
+          setSkills(next);
+        },
+        bookmarkQuestion: async (q) => {
+          const updated = await saveQuestionsToBank([q], uidRef.current);
+          setQuestionBank(updated);
+        },
+        selectThread: async (id) => {
+          setActiveThreadId(id);
+          activeThreadIdRef.current = id;
+          const msgs = await loadChatMessages(id, uidRef.current);
+          setChatMessages(msgs);
+        },
+        createNewThread: () => {
+          const id = `chat-${Date.now()}`;
+          setActiveThreadId(id);
+          activeThreadIdRef.current = id;
+          setChatMessages([]);
+          return id;
+        },
+        solveSinglePyq,
+        solvePyqFromTab,
+        startTestGenerationJob,
+        startPreloadedTest,
+        resumeInProgressAttempt,
+        discardTestAttempt,
+        saveInProgressExam,
+        submitExamAttempt,
+        startPyqEvaluationJob,
+        tagTestMistake,
+        sendAiChatMessage,
+        resetAllProgress,
+      }}
+    >
+      {children}
+    </BackgroundJobsContext.Provider>
+  );
+};
+
+export function useBackgroundJobs(): BackgroundJobsContextValue {
+  const ctx = useContext(BackgroundJobsContext);
+  if (!ctx) {
+    throw new Error(
+      'useBackgroundJobs must be used inside BackgroundJobsProvider'
+    );
+  }
+  return ctx;
+}

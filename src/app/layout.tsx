@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { Plus_Jakarta_Sans } from 'next/font/google';
 import 'katex/dist/katex.min.css';
 import './globals.css';
+import { BackgroundJobsProvider } from '@/context/BackgroundJobsContext';
 
 const plusJakarta = Plus_Jakarta_Sans({
   subsets: ['latin'],
@@ -21,7 +22,10 @@ export const metadata: Metadata = {
     title: 'ApnaNil GATE',
   },
   icons: {
-    icon: '/icons/icon-192.png',
+    icon: [
+      { url: '/favicon.svg', type: 'image/svg+xml' },
+      { url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+    ],
     apple: '/icons/icon-192.png',
   },
 };
@@ -42,8 +46,8 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={plusJakarta.variable}>
-      <body className="font-sans antialiased selection:bg-[#ECECFD] selection:text-[#0E0E12] overflow-x-hidden max-w-[100vw]">
-        {children}
+      <body className="font-sans antialiased selection:bg-[#ECECFD] selection:text-[#0E0E12] min-h-dvh overflow-x-clip">
+        <BackgroundJobsProvider>{children}</BackgroundJobsProvider>
         <script
           dangerouslySetInnerHTML={{
             __html: `if ('serviceWorker' in navigator) {

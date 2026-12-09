@@ -2,14 +2,8 @@
 
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import {
-  ArrowRight,
-  Mail,
-  Lock,
-  User as UserIcon,
-  X,
-} from 'lucide-react';
-import { ApnaNilAvatar } from './ApnaNilAvatar';
+import { ArrowRight, Mail, Lock, User as UserIcon, X } from 'lucide-react';
+import { ApnaNilLogo } from './ApnaNilLogo';
 import { AndroidApkSection } from './AndroidApkSection';
 import {
   signInWithEmail,
@@ -21,12 +15,10 @@ import {
   isRunningStandalone,
 } from '@/lib/pwaInstall';
 
-interface LoginViewProps {
-  onGuestContinue: (name: string) => void;
-}
-
-export const LoginView: React.FC<LoginViewProps> = ({ onGuestContinue }) => {
-  const [mode, setMode] = useState<'google' | 'email-signin' | 'email-signup'>('google');
+export const LoginView: React.FC = () => {
+  const [mode, setMode] = useState<'google' | 'email-signin' | 'email-signup'>(
+    'google'
+  );
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -54,7 +46,11 @@ export const LoginView: React.FC<LoginViewProps> = ({ onGuestContinue }) => {
     try {
       await signInWithGoogle();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Google sign-in failed.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Google sign-in failed. Please try again.'
+      );
     } finally {
       setLoading(false);
     }
@@ -82,32 +78,31 @@ export const LoginView: React.FC<LoginViewProps> = ({ onGuestContinue }) => {
   };
 
   return (
-    <div className="min-h-dvh app-bg flex items-center justify-center px-4 py-6">
+    <div className="min-h-dvh app-bg flex flex-col justify-center px-5 py-10 overflow-y-auto">
       <motion.div
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.25 }}
-        className="w-full max-w-[420px] mx-auto space-y-3.5"
+        className="w-full max-w-[420px] mx-auto space-y-4"
       >
         {/* Top Brand Header */}
         <div className="flex flex-col items-center text-center">
-          <div className="p-1.5 rounded-full bg-white shadow-soft mb-2.5">
-            <ApnaNilAvatar size={72} />
+          <div className="mb-3">
+            <ApnaNilLogo size={72} />
           </div>
           <h1 className="text-[28px] font-extrabold tracking-tight text-[#0E0E12] leading-tight">
             ApnaNil
           </h1>
           <p className="text-[13px] font-medium text-[#84889C] mt-0.5">
-            GATE CSE 2027 • 50-Day AIR 10 Sprint
+            GATE CSE 2027 • AIR 10 Academy
           </p>
 
-          {/* 3 Compact Pastel Feature Pills */}
           <div className="flex items-center justify-center gap-1.5 flex-wrap mt-3">
             <span className="px-3 py-1 rounded-full bg-[#FCECF4] text-[#0E0E12] text-[11px] font-bold">
               All 12 Subjects &amp; PYQs
             </span>
             <span className="px-3 py-1 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[11px] font-bold">
-              Fast MCQ • MSQ • NAT Tests
+              MCQ • MSQ • NAT Engine
             </span>
             <span className="px-3 py-1 rounded-full bg-[#EBF4FF] text-[#2648B8] text-[11px] font-bold">
               AIR 10 AI Mentor
@@ -115,21 +110,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ onGuestContinue }) => {
           </div>
         </div>
 
-        {/* Direct App Install / Download Card (Hidden inside standalone APK/PWA) */}
-        {!standalone && (
-          <div className="swiss-card p-4">
-            <AndroidApkSection
-              deferredPrompt={deferredPrompt}
-              onPromptUsed={() => setDeferredPrompt(null)}
-              onShowGuide={() => setInstallGuideOpen(true)}
-            />
-          </div>
-        )}
-
-        {/* Instant Firebase Login Section */}
-        <div className="swiss-card p-5 space-y-3">
+        {/* Strict Firebase Auth Card */}
+        <div className="swiss-card p-5 space-y-3.5 shadow-sm">
           {error && (
-            <div className="rounded-[16px] bg-[#FCECF4] border border-[#EA36A5]/25 px-3.5 py-2 text-[12px] font-medium text-[#9F1764]">
+            <div className="rounded-[16px] bg-[#FCECF4] border border-[#EA36A5]/25 px-3.5 py-2.5 text-[12px] font-medium text-[#9F1764]">
               {error}
             </div>
           )}
@@ -138,9 +122,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ onGuestContinue }) => {
             type="button"
             disabled={loading}
             onClick={handleGoogle}
-            className="w-full h-11 rounded-full bg-white border border-black/[0.08] shadow-sm hover:bg-[#F4F5FA] active:scale-[0.99] transition-all flex items-center justify-center gap-2.5 text-[13.5px] font-semibold text-[#0E0E12]"
+            className="w-full h-11 rounded-full bg-[#0B0B0F] text-white shadow-sm hover:opacity-95 active:scale-[0.99] transition-all flex items-center justify-center gap-2.5 text-[13.5px] font-semibold disabled:opacity-60"
           >
-            <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+            <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
               <path
                 fill="#4285F4"
                 d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
@@ -158,28 +142,40 @@ export const LoginView: React.FC<LoginViewProps> = ({ onGuestContinue }) => {
                 d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
               />
             </svg>
-            Continue with Google
+            {loading && mode === 'google' ? 'Signing in...' : 'Continue with Google'}
           </button>
 
+          <div className="flex items-center gap-2.5 text-[11px] text-[#84889C]">
+            <div className="flex-1 h-px bg-black/[0.06]" />
+            <span>or use email</span>
+            <div className="flex-1 h-px bg-black/[0.06]" />
+          </div>
+
           {mode === 'google' ? (
-            <div className="flex items-center justify-between pt-0.5 text-[12px]">
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => setMode('email-signin')}
-                className="font-semibold text-[#3A42F8] hover:underline"
+                onClick={() => {
+                  setError(null);
+                  setMode('email-signin');
+                }}
+                className="h-10 rounded-full bg-[#F4F5FA] hover:bg-[#ECECFD] text-[12.5px] font-semibold text-[#0E0E12]"
               >
-                Use Email &amp; Password
+                Email Sign In
               </button>
               <button
                 type="button"
-                onClick={() => onGuestContinue('AIR 10 Aspirant')}
-                className="font-semibold text-[#84889C] hover:text-[#0E0E12]"
+                onClick={() => {
+                  setError(null);
+                  setMode('email-signup');
+                }}
+                className="h-10 rounded-full bg-[#ECECFD] text-[12.5px] font-semibold text-[#3A42F8]"
               >
-                Offline Mode
+                Create Account
               </button>
             </div>
           ) : (
-            <form onSubmit={handleEmailAuth} className="space-y-2.5 pt-1">
+            <form onSubmit={handleEmailAuth} className="space-y-2.5">
               {mode === 'email-signup' && (
                 <div className="relative">
                   <UserIcon className="w-4 h-4 text-[#84889C] absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -233,24 +229,41 @@ export const LoginView: React.FC<LoginViewProps> = ({ onGuestContinue }) => {
               <div className="flex items-center justify-between text-[11.5px] pt-0.5">
                 <button
                   type="button"
-                  onClick={() =>
-                    setMode(mode === 'email-signin' ? 'email-signup' : 'email-signin')
-                  }
+                  onClick={() => {
+                    setError(null);
+                    setMode(
+                      mode === 'email-signin' ? 'email-signup' : 'email-signin'
+                    );
+                  }}
                   className="font-semibold text-[#3A42F8]"
                 >
                   {mode === 'email-signin' ? 'Create account' : 'Back to Sign In'}
                 </button>
                 <button
                   type="button"
-                  onClick={() => onGuestContinue(name.trim() || 'AIR 10 Aspirant')}
+                  onClick={() => {
+                    setError(null);
+                    setMode('google');
+                  }}
                   className="text-[#84889C]"
                 >
-                  Offline Mode
+                  Google Sign-In
                 </button>
               </div>
             </form>
           )}
         </div>
+
+        {/* Direct App Install / Download Card (Hidden inside standalone APK/PWA) */}
+        {!standalone && (
+          <div className="swiss-card p-4">
+            <AndroidApkSection
+              deferredPrompt={deferredPrompt}
+              onPromptUsed={() => setDeferredPrompt(null)}
+              onShowGuide={() => setInstallGuideOpen(true)}
+            />
+          </div>
+        )}
       </motion.div>
 
       {/* 1-Step Add to Home Screen Guide Modal */}
@@ -268,7 +281,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onGuestContinue }) => {
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 30, opacity: 0 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[380px] bg-white rounded-[28px] p-5 shadow-floating space-y-3"
+              className="w-full max-w-[380px] max-h-[85dvh] overflow-y-auto bg-white rounded-[28px] p-5 shadow-floating space-y-3"
             >
               <div className="flex items-center justify-between">
                 <h3 className="text-[17px] font-bold text-[#0E0E12]">
@@ -287,10 +300,12 @@ export const LoginView: React.FC<LoginViewProps> = ({ onGuestContinue }) => {
               </p>
               <ul className="text-[12.5px] text-[#2B2D38] space-y-1.5 bg-[#F4F5FA] rounded-[18px] p-3.5">
                 <li>
-                  <strong>Android Chrome:</strong> Tap browser menu (3 dots) → <strong>Install app</strong> / <strong>Add to Home screen</strong>.
+                  <strong>Android Chrome:</strong> Tap browser menu (3 dots) →{' '}
+                  <strong>Install app</strong> / <strong>Add to Home screen</strong>.
                 </li>
                 <li>
-                  <strong>iPhone Safari:</strong> Tap Share → <strong>Add to Home Screen</strong>.
+                  <strong>iPhone Safari:</strong> Tap Share →{' '}
+                  <strong>Add to Home Screen</strong>.
                 </li>
               </ul>
               <button

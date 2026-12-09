@@ -8,9 +8,9 @@ export interface CuratedAvatarOption {
 export const CURATED_AVATARS: CuratedAvatarOption[] = [
   {
     id: 'monogram-an',
-    label: 'AN Emblem',
+    label: 'ApnaNil Crest',
     url: 'monogram:AN',
-    subtitle: 'Default Scholar Mark',
+    subtitle: 'Peak & Star Mark',
   },
   {
     id: 'notion-mentor',

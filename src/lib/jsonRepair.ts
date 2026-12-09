@@ -150,3 +150,94 @@ export function sanitizeAndParseJson<T>(raw: string): T {
     return JSON.parse(fallback) as T;
   }
 }
+
+/**
+ * Robustly extracts a JSON array of objects from messy LLM output:
+ * handles [...], {"questions": [...]}, single {...}, or trailing text.
+ */
+export function sanitizeAndParseQuestionArray<T extends object>(raw: string): T[] {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return [];
+
+  const unwrap = (val: unknown): T[] => {
+    if (Array.isArray(val)) return val.filter((x) => typeof x === 'object' && x !== null) as T[];
+    if (val && typeof val === 'object') {
+      const obj = val as Record<string, unknown>;
+      if (Array.isArray(obj.questions)) return obj.questions as T[];
+      if (Array.isArray(obj.items)) return obj.items as T[];
+      if (typeof obj.question === 'string') return [obj as T];
+    }
+    return [];
+  };
+
+  try {
+    const parsed = sanitizeAndParseJson<unknown>(trimmed);
+    const arr = unwrap(parsed);
+    if (arr.length > 0) return arr;
+  } catch {
+    // Try balanced bracket scan for [...] array ignoring trailing text
+  }
+
+  const startIdx = trimmed.indexOf('[');
+  if (startIdx !== -1) {
+    let depth = 0;
+    let inStr = false;
+    for (let i = startIdx; i < trimmed.length; i++) {
+      const ch = trimmed[i];
+      if (ch === '"' && trimmed[i - 1] !== '\\') {
+        inStr = !inStr;
+        continue;
+      }
+      if (inStr) continue;
+      if (ch === '[') depth++;
+      else if (ch === ']') {
+        depth--;
+        if (depth === 0) {
+          try {
+            const slice = trimmed.slice(startIdx, i + 1);
+            const parsedSlice = sanitizeAndParseJson<unknown>(slice);
+            const arr = unwrap(parsedSlice);
+            if (arr.length > 0) return arr;
+          } catch {
+            // Try recovering individual {...} objects below
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  // Fallback: salvage valid complete {...} question objects individually
+  const salvaged: T[] = [];
+  let objStart = -1;
+  let objDepth = 0;
+  let inStr = false;
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (ch === '"' && trimmed[i - 1] !== '\\') {
+      inStr = !inStr;
+      continue;
+    }
+    if (inStr) continue;
+    if (ch === '{') {
+      if (objDepth === 0) objStart = i;
+      objDepth++;
+    } else if (ch === '}' && objDepth > 0) {
+      objDepth--;
+      if (objDepth === 0 && objStart !== -1) {
+        const chunk = trimmed.slice(objStart, i + 1);
+        try {
+          const parsedObj = sanitizeAndParseJson<Record<string, unknown>>(chunk);
+          if (typeof parsedObj?.question === 'string') {
+            salvaged.push(parsedObj as T);
+          }
+        } catch {
+          // Skip broken object chunk
+        }
+        objStart = -1;
+      }
+    }
+  }
+
+  return salvaged;
+}

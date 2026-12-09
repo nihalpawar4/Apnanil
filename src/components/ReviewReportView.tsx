@@ -125,7 +125,7 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
   };
 
   return (
-    <div className="pb-28 md:pb-10 space-y-4 max-w-full min-w-0">
+    <div className="pb-[calc(6.5rem+env(safe-area-inset-bottom))] md:pb-10 space-y-4 max-w-full min-w-0">
       <header className="flex items-center justify-between pt-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
@@ -280,7 +280,7 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
       </div>
 
       {currentQ && (
-        <div className="space-y-3 min-w-0">
+        <div key={currentQ.id} className="space-y-3 min-w-0">
           {/* 1. Question + Answer Comparison + Step-by-Step KaTeX Solution */}
           <div className="swiss-card p-5 space-y-3.5">
             <div className="flex items-center justify-between gap-2 flex-wrap">

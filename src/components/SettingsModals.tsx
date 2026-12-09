@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, SlidersHorizontal, Plus, LogOut, Settings, Image as ImageIcon, Cloud, HardDrive, Smartphone } from 'lucide-react';
+import { X, SlidersHorizontal, Plus, LogOut, Settings, Image as ImageIcon, Cloud, HardDrive, Smartphone, Trash2, AlertTriangle, Loader2 } from 'lucide-react';
 import { AISkill, SkillColorTone, UserProfile } from '@/types';
 import {
   CloudSyncStatus,
@@ -16,8 +16,19 @@ import {
 } from '@/lib/pwaInstall';
 import { AndroidApkSection } from './AndroidApkSection';
 
+function useModalBodyLock(open: boolean) {
+  useEffect(() => {
+    if (!open || typeof document === 'undefined') return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [open]);
+}
+
 /* -------------------------------------------------------------------------- */
-/* Clean Settings Modal (Personalization, Language, Diagrams, APK, Account)   */
+/* Clean Settings Modal (Personalization, Language, Diagrams, APK, Reset)     */
 /* -------------------------------------------------------------------------- */
 interface SettingsModalProps {
   open: boolean;
@@ -27,6 +38,7 @@ interface SettingsModalProps {
   onUpdateProfile: (next: UserProfile) => void;
   onOpenPersonalization: () => void;
   onOpenAvatarPicker: () => void;
+  onResetProgress?: () => Promise<void>;
   onSignOut: () => void;
 }
 
@@ -38,15 +50,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onUpdateProfile,
   onOpenPersonalization,
   onOpenAvatarPicker,
+  onResetProgress,
   onSignOut,
 }) => {
   const [standalone, setStandalone] = useState(false);
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>(() =>
     getCloudSyncStatus()
   );
+
+  useModalBodyLock(open);
 
   useEffect(() => {
     setStandalone(isRunningStandalone());
@@ -77,7 +94,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 40, opacity: 0 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[430px] bg-white rounded-t-[30px] sm:rounded-[28px] p-5 pb-7 shadow-floating space-y-4 max-h-[90dvh] overflow-y-auto"
+            className="w-full max-w-[430px] bg-white rounded-t-[30px] sm:rounded-[28px] p-5 pb-7 shadow-floating space-y-4 max-h-[85dvh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -266,6 +283,57 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   Package ID: {ANDROID_PACKAGE_ID}
                 </span>
               </div>
+
+              {/* Reset All Progress to Zero */}
+              {onResetProgress && (
+                <div className="rounded-[18px] bg-[#FCECF4]/75 border border-[#EA36A5]/20 p-3.5 space-y-2">
+                  {!resetConfirmOpen ? (
+                    <button
+                      type="button"
+                      onClick={() => setResetConfirmOpen(true)}
+                      className="w-full h-10 rounded-full bg-white text-[#9F1764] text-[12.5px] font-bold flex items-center justify-center gap-1.5 border border-[#EA36A5]/20"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Reset All Progress to Zero
+                    </button>
+                  ) : (
+                    <div className="space-y-2">
+                      <p className="text-[12px] font-semibold text-[#9F1764] flex items-start gap-1.5">
+                        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                        Wipe all tests, streaks, notes, syllabus progress, and local cache back to 0?
+                      </p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={resetting}
+                          onClick={() => setResetConfirmOpen(false)}
+                          className="h-9 rounded-full bg-white text-[#2B2D38] text-[12px] font-semibold"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={resetting}
+                          onClick={async () => {
+                            setResetting(true);
+                            try {
+                              await onResetProgress();
+                              setResetConfirmOpen(false);
+                              onClose();
+                            } finally {
+                              setResetting(false);
+                            }
+                          }}
+                          className="h-9 rounded-full bg-[#9F1764] text-white text-[12px] font-bold flex items-center justify-center gap-1.5"
+                        >
+                          {resetting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                          Confirm Reset
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <button
@@ -308,6 +376,8 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
   const [sprintDay, setSprintDay] = useState(profile.sprintDay);
   const [dailyGoalHours, setDailyGoalHours] = useState(profile.dailyGoalHours);
 
+  useModalBodyLock(open);
+
   useEffect(() => {
     setTargetRank(profile.targetRank);
     setFocusSubject(profile.focusSubject);
@@ -331,7 +401,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 40, opacity: 0 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[430px] bg-white rounded-t-[30px] sm:rounded-[28px] p-5 pb-7 shadow-floating space-y-4 max-h-[90dvh] overflow-y-auto"
+            className="w-full max-w-[430px] bg-white rounded-t-[30px] sm:rounded-[28px] p-5 pb-7 shadow-floating space-y-4 max-h-[85dvh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -477,6 +547,7 @@ export const AddSkillModal: React.FC<AddSkillModalProps> = ({
   const [description, setDescription] = useState('');
   const [prompt, setPrompt] = useState('');
   const [tone, setTone] = useState<SkillColorTone>('ice');
+  useModalBodyLock(open);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -510,7 +581,7 @@ export const AddSkillModal: React.FC<AddSkillModalProps> = ({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 40, opacity: 0 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[430px] bg-white rounded-t-[30px] sm:rounded-[28px] p-5 pb-7 shadow-floating"
+            className="w-full max-w-[430px] bg-white rounded-t-[30px] sm:rounded-[28px] p-5 pb-7 shadow-floating max-h-[85dvh] overflow-y-auto"
           >
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">

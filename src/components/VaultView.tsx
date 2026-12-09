@@ -53,12 +53,13 @@ export const VaultView: React.FC<VaultViewProps> = ({
     'ALL'
   );
 
+  const submittedTests = tests.filter((t) => t.status !== 'in_progress');
   const filteredBank = questionBank.filter((q) =>
     bankFilter === 'ALL' ? true : q.source === bankFilter
   );
 
   return (
-    <div className="pb-28 md:pb-10 space-y-4">
+    <div className="pb-[calc(6.5rem+env(safe-area-inset-bottom))] md:pb-10 space-y-4">
       <header className="pt-2">
         <h1 className="text-[22px] font-extrabold tracking-tight text-[#0E0E12]">
           Revision Vault
@@ -70,7 +71,7 @@ export const VaultView: React.FC<VaultViewProps> = ({
 
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
         {[
-          { id: 'history', label: `History (${tests.length})` },
+          { id: 'history', label: `History (${submittedTests.length})` },
           { id: 'bank', label: `Question Bank (${questionBank.length})` },
           { id: 'notes', label: `Notes & Traps (${notes.length})` },
           { id: 'skills', label: `Skills (${skills.length})` },
@@ -92,7 +93,12 @@ export const VaultView: React.FC<VaultViewProps> = ({
 
       {section === 'history' && (
         <div className="space-y-2.5">
-          {tests.map((attempt) => {
+          {submittedTests.length === 0 ? (
+            <div className="swiss-card p-6 text-center text-[13px] text-[#84889C]">
+              No completed tests yet. Submit a mock or timed PYQ test to see your review history here.
+            </div>
+          ) : (
+            submittedTests.map((attempt) => {
             const isEvaluating = attempt.evaluationStatus === 'evaluating';
             const isActivelyRunning = Boolean(evaluatingTestIds?.has(attempt.id));
             const evalDone = attempt.evaluatedCount ?? 0;
@@ -163,7 +169,8 @@ export const VaultView: React.FC<VaultViewProps> = ({
                 </div>
               </div>
             );
-          })}
+          })
+          )}
         </div>
       )}
 
@@ -193,7 +200,12 @@ export const VaultView: React.FC<VaultViewProps> = ({
           </div>
 
           <div className="space-y-2.5">
-            {filteredBank.map((q) => (
+            {filteredBank.length === 0 ? (
+              <div className="swiss-card p-6 text-center text-[13px] text-[#84889C]">
+                Your question bank is empty. Bookmark PYQs or generate custom tests to save questions here automatically.
+              </div>
+            ) : (
+              filteredBank.map((q) => (
               <div key={q.id} className="swiss-card p-4 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span
@@ -234,14 +246,20 @@ export const VaultView: React.FC<VaultViewProps> = ({
                   </button>
                 </div>
               </div>
-            ))}
+            ))
+            )}
           </div>
         </div>
       )}
 
       {section === 'notes' && (
         <div className="space-y-2.5">
-          {notes.map((n) => (
+          {notes.length === 0 ? (
+            <div className="swiss-card p-6 text-center text-[13px] text-[#84889C]">
+              No saved notes or trap cards yet. Save notes directly from ApnaNil AI or solved PYQs.
+            </div>
+          ) : (
+            notes.map((n) => (
             <div key={n.id} className="swiss-card p-4 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
@@ -278,7 +296,8 @@ export const VaultView: React.FC<VaultViewProps> = ({
 
               <MathMarkdown content={n.content} className="text-[13px]" />
             </div>
-          ))}
+          ))
+          )}
         </div>
       )}
 

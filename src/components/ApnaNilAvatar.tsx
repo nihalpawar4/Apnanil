@@ -2,11 +2,12 @@
 
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
+import { ApnaNilLogo } from './ApnaNilLogo';
 
 interface ApnaNilAvatarProps {
   src?: string;
   fallbackLabel?: string;
-  size?: 36 | 44 | 72;
+  size?: 32 | 36 | 44 | 72;
   state?: 'idle' | 'thinking' | 'trap-alert';
   onClick?: () => void;
   className?: string;
@@ -14,7 +15,7 @@ interface ApnaNilAvatarProps {
 
 export const ApnaNilAvatar: React.FC<ApnaNilAvatarProps> = ({
   src,
-  fallbackLabel = 'AN',
+  fallbackLabel,
   size = 44,
   state = 'idle',
   onClick,
@@ -33,14 +34,8 @@ export const ApnaNilAvatar: React.FC<ApnaNilAvatarProps> = ({
         ? 'ring-2 ring-[#3A42F8]'
         : 'ring-2 ring-white';
 
-  const isMonogramAn = !src || src === 'monogram:AN' || imgFailed;
+  const useCustomEmblem = !src || src === 'monogram:AN' || src === 'emblem:apnanil' || imgFailed;
   const isMonogramIitm = src === 'monogram:IITM' && !imgFailed;
-  const fontSize =
-    size >= 72
-      ? 'text-[22px]'
-      : size >= 44
-        ? 'text-[13.5px]'
-        : 'text-[11px]';
 
   const content = isMonogramIitm ? (
     <div
@@ -50,16 +45,14 @@ export const ApnaNilAvatar: React.FC<ApnaNilAvatarProps> = ({
     >
       IITM
     </div>
-  ) : isMonogramAn ? (
-    <div
-      className={`w-full h-full hero-gradient text-white font-extrabold tracking-tight flex items-center justify-center select-none ${fontSize}`}
-    >
-      {fallbackLabel.slice(0, 2).toUpperCase()}
+  ) : useCustomEmblem ? (
+    <div className="w-full h-full flex items-center justify-center bg-[#FAF3F8]">
+      <ApnaNilLogo size={size} />
     </div>
   ) : (
     <img
       src={src}
-      alt="Profile avatar"
+      alt={fallbackLabel || 'Profile avatar'}
       width={size}
       height={size}
       onError={() => setImgFailed(true)}
@@ -79,17 +72,17 @@ export const ApnaNilAvatar: React.FC<ApnaNilAvatarProps> = ({
         onClick={onClick}
         aria-label="Customize avatar"
         animate={
-          state === 'idle'
-            ? { scale: 1 }
-            : state === 'thinking'
-              ? { scale: [1, 1.045, 1] }
-              : { scale: [1, 1.06, 1] }
+          state === 'thinking'
+            ? { scale: [1, 1.05, 1] }
+            : state === 'trap-alert'
+              ? { scale: [1, 1.07, 1] }
+              : { scale: 1 }
         }
-        transition={
-          state === 'idle'
-            ? { duration: 0.2 }
-            : { duration: 1.5, repeat: Infinity, ease: 'easeInOut' }
-        }
+        transition={{
+          duration: state === 'idle' ? 0.25 : 1.5,
+          repeat: state === 'idle' ? 0 : Infinity,
+          ease: 'easeInOut',
+        }}
         style={{ width: size, height: size }}
         className={wrapperClass}
       >
@@ -101,17 +94,17 @@ export const ApnaNilAvatar: React.FC<ApnaNilAvatarProps> = ({
   return (
     <motion.div
       animate={
-        state === 'idle'
-          ? { scale: 1 }
-          : state === 'thinking'
-            ? { scale: [1, 1.045, 1] }
-            : { scale: [1, 1.06, 1] }
+        state === 'thinking'
+          ? { scale: [1, 1.04, 1] }
+          : state === 'trap-alert'
+            ? { scale: [1, 1.06, 1] }
+            : { scale: 1 }
       }
-      transition={
-        state === 'idle'
-          ? { duration: 0.2 }
-          : { duration: 1.5, repeat: Infinity, ease: 'easeInOut' }
-      }
+      transition={{
+        duration: state === 'idle' ? 0.25 : 1.6,
+        repeat: state === 'idle' ? 0 : Infinity,
+        ease: 'easeInOut',
+      }}
       style={{ width: size, height: size }}
       className={wrapperClass}
     >

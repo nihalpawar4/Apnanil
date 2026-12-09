@@ -14,18 +14,21 @@ import {
 import {
   MASTERY_STAGES,
   MasteryStage,
+  PyqSolution,
   TestAttempt,
   UserProfile,
 } from '@/types';
 import { GATE_CSE_2027_SUBJECTS, GateSubject } from '@/data/gateSyllabus';
+import { ApnaNilLogo } from './ApnaNilLogo';
 import { ApnaNilAvatar } from './ApnaNilAvatar';
 import { SparklineChart } from './SparklineChart';
-import { isQuestionCorrect } from '@/lib/scoring';
+import { isKeyPendingQuestion, isQuestionCorrect } from '@/lib/scoring';
 
 interface HomeViewProps {
   profile: UserProfile;
   googlePhotoUrl?: string | null;
   tests: TestAttempt[];
+  pyqSolutions: Record<string, PyqSolution>;
   syllabusMap: Record<string, Record<string, MasteryStage>>;
   weeklyAccuracy: Array<{ day: string; accuracy: number }>;
   onUpdateStage: (
@@ -58,6 +61,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   profile,
   googlePhotoUrl,
   tests,
+  pyqSolutions,
   syllabusMap,
   weeklyAccuracy,
   onUpdateStage,
@@ -74,17 +78,29 @@ export const HomeView: React.FC<HomeViewProps> = ({
   );
   const [pillTab, setPillTab] = useState<'sprint' | 'checklist'>('sprint');
 
+  const completedTests = tests.filter((t) => t.status === 'completed');
   const avgAccuracy =
-    tests.length > 0
-      ? Math.round(tests.reduce((acc, t) => acc + t.accuracy, 0) / tests.length)
-      : 84;
+    completedTests.length > 0
+      ? Math.round(
+          completedTests.reduce((acc, t) => acc + t.accuracy, 0) /
+            completedTests.length
+        )
+      : null;
 
-  const wrongBankCount = tests.reduce(
+  const wrongBankCount = completedTests.reduce(
     (sum, t) =>
       sum +
-      t.questions.filter((q) => !isQuestionCorrect(q, t.answers[q.id])).length,
+      t.questions.filter(
+        (q) => !isKeyPendingQuestion(q) && !isQuestionCorrect(q, t.answers[q.id])
+      ).length,
     0
   );
+
+  const solvedPyqSet = new Set<string>([
+    ...(profile.solvedPyqIds || []),
+    ...Object.keys(pyqSolutions || {}),
+  ]);
+  const solvedPyqsCount = solvedPyqSet.size;
 
   const totalSubtopics = GATE_CSE_2027_SUBJECTS.reduce(
     (acc, s) => acc + s.topics.length,
@@ -100,6 +116,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
     );
   }, 0);
 
+  const syllabusPct =
+    totalSubtopics > 0 ? Math.round((masteredCount / totalSubtopics) * 100) : 0;
+
   const cycleStage = (
     sub: GateSubject,
     topic: string,
@@ -111,28 +130,33 @@ export const HomeView: React.FC<HomeViewProps> = ({
   };
 
   return (
-    <div className="pb-28 md:pb-10 space-y-4">
+    <div className="pb-[calc(6.5rem+env(safe-area-inset-bottom))] md:pb-10 space-y-4">
       {/* Top Bar */}
       <header className="flex items-center justify-between pt-2 pb-1 gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <ApnaNilAvatar
-            src={profile.userPhotoUrl || googlePhotoUrl || profile.avatarUrl}
-            fallbackLabel={
-              (profile.displayName || 'AN')
-                .split(/\s+/)
-                .map((w) => w[0])
-                .join('')
-                .slice(0, 2) || 'AN'
-            }
-            size={44}
-            onClick={onOpenAvatarPicker}
-          />
+          {profile.userPhotoUrl || googlePhotoUrl ? (
+            <ApnaNilAvatar
+              src={profile.userPhotoUrl || googlePhotoUrl || undefined}
+              fallbackLabel={profile.displayName}
+              size={44}
+              onClick={onOpenAvatarPicker}
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenAvatarPicker}
+              aria-label="Customize avatar"
+              className="active:scale-95 transition-transform shrink-0"
+            >
+              <ApnaNilLogo size={40} />
+            </button>
+          )}
           <div className="min-w-0">
             <h1 className="text-[20px] sm:text-[22px] font-extrabold tracking-tight text-[#0E0E12] leading-tight truncate">
               ApnaNil: GATE 2027
             </h1>
             <p className="text-[12px] text-[#84889C] font-medium truncate">
-              {profile.targetRank} • {masteredCount}/{totalSubtopics} subtopics ready
+              {profile.targetRank} • {syllabusPct}% ({masteredCount}/{totalSubtopics}) ready
             </p>
           </div>
         </div>
@@ -141,11 +165,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
           type="button"
           onClick={onOpenSettings}
           aria-label="Open Settings"
-          className="h-10 pl-3 pr-2 rounded-full bg-white border border-black/[0.05] shadow-pill flex items-center gap-2 active:scale-95 transition-transform"
+          className="h-10 pl-3 pr-2 rounded-full bg-white border border-black/[0.05] shadow-pill flex items-center gap-2 active:scale-95 transition-transform shrink-0"
         >
           <LayoutGrid className="w-4 h-4 text-[#2B2D38]" strokeWidth={1.75} />
           <span className="min-w-[24px] h-6 px-1.5 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[12px] font-bold flex items-center justify-center tabular-nums">
-            {tests.length}
+            {completedTests.length}
           </span>
         </button>
       </header>
@@ -187,7 +211,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           onClick={onOpenPersonalization}
           className="h-9 px-3.5 rounded-full bg-white text-[#2B2D38] border border-black/[0.05] text-[12.5px] font-semibold shrink-0 hover:bg-[#F4F5FA]"
         >
-          {profile.dailyGoalHours}h/day Goal
+          {profile.focusSubject}
         </button>
       </div>
 
@@ -195,7 +219,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           {/* Left / Top Bento + Actions */}
           <div className="lg:col-span-6 space-y-4">
-            {/* 2x2 Pastel Bento Cards */}
+            {/* 2x2 Pastel Bento Cards (100% Real-Time Data Only) */}
             <div className="swiss-card p-3.5">
               <div className="grid grid-cols-2 gap-3">
                 <div className="bento-tile bg-[#FCECF4] p-3.5">
@@ -203,7 +227,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <p className="text-[22px] font-extrabold tracking-tight text-[#0E0E12] mt-1 tabular-nums">
                     {profile.sprintDay} / 50
                   </p>
-                  <p className="text-[11px] text-[#84889C] mt-1">Sprint challenge</p>
+                  <p className="text-[11px] text-[#84889C] mt-1">Sprint tracker</p>
                 </div>
 
                 <div className="bento-tile bg-[#ECECFD] p-3.5">
@@ -211,9 +235,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     Accuracy
                   </p>
                   <p className="text-[22px] font-extrabold tracking-tight text-[#0E0E12] mt-1 tabular-nums">
-                    {avgAccuracy}%
+                    {avgAccuracy !== null ? `${avgAccuracy}%` : '—'}
                   </p>
-                  <p className="text-[11px] text-[#84889C] mt-1">Practice score</p>
+                  <p className="text-[11px] text-[#84889C] mt-1 tabular-nums">
+                    {completedTests.length} tests attempted
+                  </p>
                 </div>
 
                 <div className="bento-tile bg-[#EBF4FF] p-3.5">
@@ -223,22 +249,22 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <p className="text-[22px] font-extrabold tracking-tight text-[#0E0E12] mt-1 tabular-nums">
                     {profile.streakCount}
                   </p>
-                  <p className="text-[11px] text-[#84889C] mt-1">Daily streak</p>
+                  <p className="text-[11px] text-[#84889C] mt-1">
+                    {profile.streakCount > 0 ? 'Active streak' : 'Start today'}
+                  </p>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={onOpenPersonalization}
-                  className="bento-tile bg-[#F4F5FA] p-3.5 text-left active:scale-[0.98] transition-transform"
-                >
+                <div className="bento-tile bg-[#F4F5FA] p-3.5">
                   <p className="text-[12px] font-semibold text-[#2B2D38]">
-                    Today&apos;s Focus
+                    Solved PYQs
                   </p>
-                  <p className="text-[17px] font-extrabold tracking-tight text-[#0E0E12] mt-1.5 truncate">
-                    {profile.focusSubject}
+                  <p className="text-[22px] font-extrabold tracking-tight text-[#0E0E12] mt-1 tabular-nums">
+                    {solvedPyqsCount}
                   </p>
-                  <p className="text-[11px] text-[#84889C] mt-1">Tap to adjust</p>
-                </button>
+                  <p className="text-[11px] text-[#84889C] mt-1">
+                    Verified archive
+                  </p>
+                </div>
               </div>
             </div>
 
@@ -246,7 +272,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <button
               type="button"
               onClick={onLaunchDailyTest}
-              className="w-full rounded-[26px] bg-[#0B0B0F] text-white p-4.5 p-5 text-left flex items-end justify-between active:scale-[0.99] transition-transform shadow-soft"
+              className="w-full rounded-[26px] bg-[#0B0B0F] text-white p-5 text-left flex items-end justify-between active:scale-[0.99] transition-transform shadow-soft"
             >
               <div>
                 <p className="text-[11.5px] font-medium text-white/65">
@@ -256,11 +282,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   Launch Daily GATE Test
                 </p>
                 <p className="text-[11.5px] text-white/65 mt-1">
-                  {profile.focusSubject} • 5Q parallel streaming
+                  {profile.weakSubjects[0] || profile.focusSubject || 'Operating Systems'} • 5Q fast CBT
                 </p>
               </div>
               <span className="w-9 h-9 rounded-full bg-[#FCECF4] text-[#0E0E12] text-[12px] font-extrabold flex items-center justify-center tabular-nums shrink-0">
-                25
+                5Q
               </span>
             </button>
 
@@ -279,7 +305,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </p>
                 <p className="text-[11.5px] text-[#84889C] mt-1 flex items-center gap-1.5">
                   <RotateCcw className="w-3.5 h-3.5 text-[#3A42F8]" />
-                  {wrongBankCount} flagged mistakes ready for retake
+                  {wrongBankCount > 0
+                    ? `${wrongBankCount} flagged mistakes ready for retake`
+                    : 'No mistakes logged yet — solve PYQs or a test'}
                 </p>
               </div>
               <span className="w-9 h-9 rounded-full bg-white text-[#0E0E12] text-[12px] font-extrabold flex items-center justify-center tabular-nums shrink-0 shadow-sm">
@@ -291,12 +319,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
           {/* Right / Bottom Accuracy Timeline + Quick Mastery Preview */}
           <div className="lg:col-span-6 space-y-4">
             <div className="swiss-card p-5 space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <h2 className="text-[19px] font-extrabold tracking-tight text-[#0E0E12]">
                   Accuracy Timeline
                 </h2>
                 <span className="text-[11.5px] font-semibold text-[#84889C]">
-                  Mon–Sun
+                  {completedTests.length > 0 ? 'Real Mon–Sun' : '0 tests yet'}
                 </span>
               </div>
               <SparklineChart data={weeklyAccuracy} />
@@ -316,7 +344,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setPillTab('checklist')}
-                  className="px-3 py-1 rounded-full bg-[#F4F5FA] text-[11.5px] font-bold text-[#3A42F8]"
+                  className="px-3 py-1 rounded-full bg-[#F4F5FA] text-[11.5px] font-bold text-[#3A42F8] shrink-0"
                 >
                   All 12
                 </button>

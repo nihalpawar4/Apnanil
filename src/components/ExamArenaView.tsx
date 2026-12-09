@@ -15,6 +15,9 @@ import {
   Loader2,
   Eraser,
   MessageSquare,
+  PauseCircle,
+  Play,
+  Send,
 } from 'lucide-react';
 import { Question, TestConfig } from '@/types';
 import {
@@ -46,6 +49,8 @@ interface ExamArenaViewProps {
   totalBatches: number;
   initialSnapshot?: ExamArenaSnapshot | null;
   onExit: () => void;
+  onSaveAndExit: (snapshot: ExamArenaSnapshot) => Promise<void> | void;
+  onAutoSaveSnapshot?: (snapshot: ExamArenaSnapshot) => void;
   onAskApnaNilQuestion?: (
     question: Question,
     index: number,
@@ -69,6 +74,8 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
   totalBatches,
   initialSnapshot,
   onExit,
+  onSaveAndExit,
+  onAutoSaveSnapshot,
   onAskApnaNilQuestion,
   onSubmitTest,
 }) => {
@@ -90,16 +97,27 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [calcOpen, setCalcOpen] = useState(false);
   const [summaryModalOpen, setSummaryModalOpen] = useState(false);
+  const [exitModalOpen, setExitModalOpen] = useState(false);
+  const [savingExit, setSavingExit] = useState(false);
 
   const isUntimed = Boolean(config.untimed);
   const totalSec = Math.max(60, config.durationMinutes * 60);
   const [remainingSec, setRemainingSec] = useState(
-    initialSnapshot?.remainingSec ?? totalSec
+    initialSnapshot?.remainingSec && initialSnapshot.remainingSec > 0
+      ? initialSnapshot.remainingSec
+      : totalSec
   );
   const [elapsedUntimedSec, setElapsedUntimedSec] = useState(
     initialSnapshot?.elapsedUntimedSec ?? 0
   );
   const qStartRef = useRef<number>(Date.now());
+  const hasInteractedRef = useRef(false);
+
+  useEffect(() => {
+    if (questions.length > 0 && currentIndex >= questions.length) {
+      setCurrentIndex(questions.length - 1);
+    }
+  }, [questions.length, currentIndex]);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -111,6 +129,65 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
     }, 1000);
     return () => window.clearInterval(id);
   }, [isUntimed]);
+
+  const latestSnapshotRef = useRef<ExamArenaSnapshot>({
+    currentIndex,
+    visitedIds,
+    answers,
+    markedIds,
+    questionTimes,
+    remainingSec,
+    elapsedUntimedSec,
+  });
+
+  useEffect(() => {
+    latestSnapshotRef.current = {
+      currentIndex,
+      visitedIds,
+      answers,
+      markedIds,
+      questionTimes,
+      remainingSec,
+      elapsedUntimedSec,
+    };
+  }, [
+    currentIndex,
+    visitedIds,
+    answers,
+    markedIds,
+    questionTimes,
+    remainingSec,
+    elapsedUntimedSec,
+  ]);
+
+  // Auto-save every 15 seconds & on visibilitychange
+  useEffect(() => {
+    if (!onAutoSaveSnapshot || questions.length === 0) return;
+    const interval = window.setInterval(() => {
+      onAutoSaveSnapshot(latestSnapshotRef.current);
+    }, 15000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        onAutoSaveSnapshot(latestSnapshotRef.current);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [onAutoSaveSnapshot, questions.length]);
+
+  // Auto-save when answers change after interaction
+  useEffect(() => {
+    if (!hasInteractedRef.current || !onAutoSaveSnapshot || questions.length === 0) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      onAutoSaveSnapshot(latestSnapshotRef.current);
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [answers, markedIds, onAutoSaveSnapshot, questions.length]);
 
   const currentQ = questions[currentIndex];
 
@@ -157,14 +234,23 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
   if (!currentQ) {
     return (
       <div className="min-h-dvh app-bg flex flex-col items-center justify-center px-4 text-center">
-        <div className="swiss-card p-6 max-w-[360px] w-full flex flex-col items-center">
-          <Loader2 className="w-8 h-8 animate-spin text-[#3A42F8] mb-3" />
-          <h2 className="text-[17px] font-bold text-[#0E0E12]">
-            Preparing GATE CBT Arena
-          </h2>
-          <p className="text-[12.5px] text-[#84889C] mt-1">
-            Fetching Batch 1 (Q1–Q5) in parallel...
-          </p>
+        <div className="swiss-card p-6 max-w-[360px] w-full flex flex-col items-center space-y-3">
+          <Loader2 className="w-8 h-8 animate-spin text-[#3A42F8]" />
+          <div>
+            <h2 className="text-[17px] font-bold text-[#0E0E12]">
+              Preparing GATE CBT Arena
+            </h2>
+            <p className="text-[12.5px] text-[#84889C] mt-1">
+              Generating unique non-repeating Batch 1 questions...
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onExit}
+            className="h-10 px-4 rounded-full bg-[#F4F5FA] text-[12.5px] font-bold text-[#2B2D38]"
+          >
+            Run in Background
+          </button>
         </div>
       </div>
     );
@@ -177,11 +263,18 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
     : Math.max(1, totalSec - remainingSec);
 
   const handleClearResponse = () => {
+    hasInteractedRef.current = true;
     setAnswers((prev) => {
       const next = { ...prev };
       delete next[currentQ.id];
       return next;
     });
+  };
+
+  const handlePrev = () => {
+    if (currentIndex <= 0) return;
+    recordTimeForCurrent();
+    setCurrentIndex((i) => Math.max(0, i - 1));
   };
 
   const handleMarkAndNext = () => {
@@ -206,6 +299,7 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
   };
 
   const handleNatKey = (key: string) => {
+    hasInteractedRef.current = true;
     const cur = typeof currentAns === 'string' ? currentAns : '';
     let next = cur;
     if (key === 'CLEAR') next = '';
@@ -247,15 +341,15 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
   );
 
   return (
-    <div className="min-h-dvh app-bg pb-28">
+    <div className="min-h-dvh app-bg pb-[calc(6.5rem+env(safe-area-inset-bottom))]">
       <div className="max-w-[760px] mx-auto px-4 pt-[max(0.75rem,env(safe-area-inset-top))] space-y-3">
         {/* Exam Header */}
         <header className="flex items-center justify-between gap-2 py-1">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
-              onClick={onExit}
-              aria-label="Exit test"
+              onClick={() => setExitModalOpen(true)}
+              aria-label="Pause or Exit test"
               className="w-10 h-10 rounded-full bg-white border border-black/[0.06] shadow-pill flex items-center justify-center text-[#0E0E12] shrink-0"
             >
               <ChevronLeft className="w-5 h-5" />
@@ -304,7 +398,7 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
         {/* Question Meta Strip */}
         <div className="flex items-center gap-2 flex-wrap">
           <span className="px-3 py-1 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[12px] font-bold tabular-nums">
-            Q {currentIndex + 1} / {totalTargetCount}
+            Q {currentIndex + 1} / {Math.max(questions.length, totalTargetCount)}
           </span>
           <span className="px-3 py-1 rounded-full bg-[#E7F8EE] text-[#177A48] text-[12px] font-bold tabular-nums">
             {markingLabel}
@@ -352,9 +446,10 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
                   <button
                     key={letter}
                     type="button"
-                    onClick={() =>
-                      setAnswers((prev) => ({ ...prev, [currentQ.id]: letter }))
-                    }
+                    onClick={() => {
+                      hasInteractedRef.current = true;
+                      setAnswers((prev) => ({ ...prev, [currentQ.id]: letter }));
+                    }}
                     className={`w-full p-3.5 rounded-[18px] border text-left flex items-start gap-3 transition-colors ${
                       selected
                         ? 'bg-[#ECECFD] border-[#3A42F8]/35'
@@ -398,6 +493,7 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
                     key={letter}
                     type="button"
                     onClick={() => {
+                      hasInteractedRef.current = true;
                       const next = selected
                         ? selectedList.filter((l) => l !== letter)
                         : [...selectedList, letter];
@@ -545,43 +641,57 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
 
       {/* Official Sticky Bottom Control Bar */}
       <div className="fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-black/[0.05] px-3 py-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))]">
-        <div className="max-w-[760px] mx-auto flex items-center gap-2">
+        <div className="max-w-[760px] mx-auto flex items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={handlePrev}
+            disabled={currentIndex <= 0}
+            title="Previous Question"
+            className="h-11 px-2.5 sm:px-3 rounded-full bg-[#F4F5FA] text-[12px] font-semibold text-[#2B2D38] flex items-center gap-1 shrink-0 disabled:opacity-40"
+          >
+            <ChevronLeft className="w-4 h-4" />
+            <span className="hidden sm:inline">Prev</span>
+          </button>
+
           <button
             type="button"
             onClick={handleClearResponse}
             title="Clear Response"
-            className="h-11 px-3 rounded-full bg-[#F4F5FA] text-[12px] font-semibold text-[#2B2D38] flex items-center gap-1 shrink-0"
+            className="h-11 px-2.5 sm:px-3 rounded-full bg-[#F4F5FA] text-[12px] font-semibold text-[#2B2D38] flex items-center gap-1 shrink-0"
           >
             <Eraser className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Clear Response</span>
+            <span className="hidden sm:inline">Clear</span>
           </button>
 
           <button
             type="button"
             onClick={handleMarkAndNext}
-            className={`h-11 px-3.5 rounded-full text-[12px] font-semibold flex items-center gap-1.5 shrink-0 border ${
+            title="Mark for Review & Next"
+            className={`h-11 px-3 rounded-full text-[12px] font-semibold flex items-center gap-1 shrink-0 border ${
               isMarked
                 ? 'bg-[#ECECFD] text-[#3A42F8] border-[#3A42F8]/25'
                 : 'bg-[#F4F5FA] text-[#2B2D38] border-transparent'
             }`}
           >
             <Bookmark className="w-3.5 h-3.5" />
-            <span>Mark &amp; Next</span>
+            <span className="hidden sm:inline">Mark</span>
           </button>
 
           <button
             type="button"
             onClick={handleSaveAndNext}
-            className="flex-1 h-11 px-4 rounded-full bg-[#0B0B0F] text-white text-[13px] font-semibold flex items-center justify-center gap-1.5 active:scale-[0.99]"
+            className="flex-1 h-11 px-3.5 sm:px-4 rounded-full bg-[#0B0B0F] text-white text-[13px] font-semibold flex items-center justify-center gap-1.5 active:scale-[0.99] min-w-0"
           >
-            <span>Save &amp; Next</span>
-            <ArrowRight className="w-4 h-4" />
+            <span className="truncate">
+              {currentIndex >= questions.length - 1 ? 'Review & Finish' : 'Save & Next'}
+            </span>
+            <ArrowRight className="w-4 h-4 shrink-0" />
           </button>
 
           <button
             type="button"
             onClick={() => setSummaryModalOpen(true)}
-            className="h-11 px-3.5 rounded-full bg-[#FCECF4] text-[#9F1764] text-[12px] font-bold shrink-0"
+            className="h-11 px-3 sm:px-3.5 rounded-full bg-[#FCECF4] text-[#9F1764] text-[12px] font-bold shrink-0"
           >
             Submit
           </button>
@@ -617,6 +727,18 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
                 >
                   <X className="w-4 h-4" />
                 </button>
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap mb-3 text-[11px] font-bold">
+                <span className="px-2.5 py-1 rounded-full bg-[#0B0B0F] text-white tabular-nums">
+                  Answered: {answeredOnly + answeredAndMarked}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-[#ECECFD] text-[#3A42F8] tabular-nums">
+                  Marked: {markedOnly + answeredAndMarked}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-[#F4F5FA] text-[#84889C] tabular-nums">
+                  Unvisited: {notVisited}
+                </span>
               </div>
 
               <div className="grid grid-cols-5 gap-2 mb-5">
@@ -750,6 +872,109 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
 
       {/* Official GATE Scientific Calculator */}
       <GateCalculatorModal open={calcOpen} onClose={() => setCalcOpen(false)} />
+
+      {/* 3-Option Pause / Exit Confirmation Modal */}
+      <AnimatePresence>
+        {exitModalOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px] flex items-center justify-center p-4"
+            onClick={() => !savingExit && setExitModalOpen(false)}
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[390px] bg-white rounded-[28px] p-5 shadow-floating space-y-4 max-h-[85dvh] overflow-y-auto"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-[18px] font-bold text-[#0E0E12]">
+                  Pause or Finish Test?
+                </h3>
+                <button
+                  type="button"
+                  disabled={savingExit}
+                  onClick={() => setExitModalOpen(false)}
+                  className="w-8 h-8 rounded-full bg-[#F4F5FA] flex items-center justify-center"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <p className="text-[13px] text-[#84889C] leading-relaxed">
+                Your answers and remaining time are saved so you can resume right
+                where you stopped in the <strong className="text-[#0E0E12]">Tests</strong>{' '}
+                tab.
+              </p>
+
+              <div className="space-y-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={savingExit}
+                  onClick={async () => {
+                    setSavingExit(true);
+                    const updatedTimes = recordTimeForCurrent();
+                    try {
+                      await onSaveAndExit({
+                        currentIndex,
+                        visitedIds,
+                        answers,
+                        markedIds,
+                        questionTimes: updatedTimes,
+                        remainingSec,
+                        elapsedUntimedSec,
+                      });
+                    } finally {
+                      setSavingExit(false);
+                      setExitModalOpen(false);
+                    }
+                  }}
+                  className="w-full h-11 rounded-full bg-[#0B0B0F] text-white text-[13.5px] font-semibold flex items-center justify-center gap-2 disabled:opacity-60"
+                >
+                  {savingExit ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <PauseCircle className="w-4 h-4" />
+                  )}
+                  Save &amp; Exit (Resume Later)
+                </button>
+
+                <button
+                  type="button"
+                  disabled={savingExit}
+                  onClick={() => {
+                    const updatedTimes = recordTimeForCurrent();
+                    setExitModalOpen(false);
+                    onSubmitTest({
+                      answers,
+                      questionTimes: updatedTimes,
+                      markedForReview: markedIds,
+                      timeTakenSec: elapsedSec,
+                    });
+                  }}
+                  className="w-full h-11 rounded-full bg-[#FCECF4] text-[#9F1764] text-[13.5px] font-bold flex items-center justify-center gap-2"
+                >
+                  <Send className="w-4 h-4" />
+                  Submit Test Now
+                </button>
+
+                <button
+                  type="button"
+                  disabled={savingExit}
+                  onClick={() => setExitModalOpen(false)}
+                  className="w-full h-11 rounded-full bg-[#F4F5FA] text-[#0E0E12] text-[13.5px] font-semibold flex items-center justify-center gap-2"
+                >
+                  <Play className="w-4 h-4" />
+                  Continue Test
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

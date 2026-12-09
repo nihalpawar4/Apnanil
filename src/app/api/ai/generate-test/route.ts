@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { GATE_CSE_2027_SUBJECTS } from '@/data/gateSyllabus';
 import { VERIFIED_PYQ_FALLBACK_PACK } from '@/data/verifiedPyqs';
-import { sanitizeAndParseJson } from '@/lib/jsonRepair';
+import { sanitizeAndParseQuestionArray } from '@/lib/jsonRepair';
+import {
+  createUniqueQuestionId,
+  isDuplicateQuestionStem,
+} from '@/lib/questionDedupe';
 import { Question, QuestionType, TestDifficulty } from '@/types';
 
 export const runtime = 'nodejs';
@@ -16,6 +20,9 @@ interface GenerateBatchBody {
   mix: QuestionType[];
   batchIndex: number;
   batchSize: number;
+  testId?: string;
+  startNumber?: number;
+  avoidStems?: string[];
 }
 
 interface RawAiQuestion {
@@ -44,8 +51,8 @@ function normalizeAiQuestion(
   raw: RawAiQuestion,
   fallbackSubject: string,
   fallbackTopic: string,
-  batchIndex: number,
-  idx: number
+  testId: string,
+  zeroBasedIndex: number
 ): Question {
   const rawType = String(raw.type || 'MCQ').toUpperCase();
   const type: QuestionType =
@@ -75,20 +82,23 @@ function normalizeAiQuestion(
       : undefined;
 
   return {
-    id: `ai-${Date.now()}-b${batchIndex}-q${idx + 1}`,
+    id: createUniqueQuestionId(testId, zeroBasedIndex),
+    questionNumber: String(zeroBasedIndex + 1),
     type,
     subject: raw.subject || fallbackSubject,
     topic: raw.topic || fallbackTopic,
     marks,
-    question: String(raw.question || 'Evaluate the GATE CSE problem carefully.'),
+    question: String(raw.question || '').trim(),
     options: cleanOptions,
     correctAnswer,
     natRange,
-    explanation: String(raw.explanation || 'Step-by-step mathematical derivation.'),
+    explanation: String(
+      raw.explanation || 'Apply first-principles GATE CSE derivation cleanly.'
+    ),
     wrongOptionReasons:
       raw.wrongOptionReasons ||
-      'Verify boundary conditions, quantifier scope, and units carefully.',
-    gateTrap: String(raw.gateTrap || 'Verify boundary conditions and units first.'),
+      'Verify boundary conditions, quantifier scope, and units.',
+    gateTrap: String(raw.gateTrap || 'Verify units and boundary constraints.'),
     shortcutFormula: String(
       raw.shortcutFormula || 'Check standard theorem preconditions.'
     ),
@@ -98,52 +108,108 @@ function normalizeAiQuestion(
   };
 }
 
-function buildOfflinePracticeBatch(
+/**
+ * Strictly non-cloning unique fallback selector used ONLY when SUBQ_API_KEY is absent.
+ * Never clones/repeats questions[0] or reuses stems already in usedStems.
+ */
+function buildStrictUniqueFallback(
   subject: string,
   mix: QuestionType[],
-  batchIndex: number,
-  batchSize: number,
+  needed: number,
+  usedStems: string[],
+  testId: string,
+  startZeroIndex: number,
   customTopic?: string
 ): Question[] {
   const bySubject =
     subject === 'All Subjects (Full Mock)'
       ? VERIFIED_PYQ_FALLBACK_PACK
-      : VERIFIED_PYQ_FALLBACK_PACK.filter(
-          (q) => q.subject.toLowerCase() === subject.toLowerCase()
-        );
-  const pool = (bySubject.length > 0 ? bySubject : VERIFIED_PYQ_FALLBACK_PACK).filter(
-    (q) => mix.includes(q.type)
-  );
-  const effective = pool.length > 0 ? pool : VERIFIED_PYQ_FALLBACK_PACK;
+      : [
+          ...VERIFIED_PYQ_FALLBACK_PACK.filter(
+            (q) => q.subject.toLowerCase() === subject.toLowerCase()
+          ),
+          ...VERIFIED_PYQ_FALLBACK_PACK.filter(
+            (q) => q.subject.toLowerCase() !== subject.toLowerCase()
+          ),
+        ];
 
-  return Array.from({ length: batchSize }, (_, i) => {
-    const base = effective[(batchIndex * 5 + i) % effective.length];
-    return {
+  const mixFiltered = bySubject.filter((q) => mix.includes(q.type));
+  const pool = [...mixFiltered, ...bySubject.filter((q) => !mix.includes(q.type))];
+
+  const out: Question[] = [];
+  for (const base of pool) {
+    if (out.length >= needed) break;
+    if (isDuplicateQuestionStem(base.question, usedStems, 0.65)) continue;
+
+    usedStems.push(base.question);
+    const idx = startZeroIndex + out.length;
+    out.push({
       ...base,
-      id: `practice-${Date.now()}-b${batchIndex}-q${i + 1}`,
+      id: createUniqueQuestionId(testId, idx),
+      questionNumber: String(idx + 1),
       topic: customTopic?.trim() ? `${customTopic.trim()} (${base.topic})` : base.topic,
       source: 'APNANIL_AI',
       year: undefined,
       paperSet: undefined,
-      questionNumber: undefined,
       gateOverflowLink: undefined,
-    };
-  });
+      createdAt: new Date().toISOString(),
+    });
+  }
+  return out;
 }
 
 function describeDifficulty(difficulty: TestDifficulty): string {
   switch (difficulty) {
     case 'Fundamentals':
-      return 'Level 1 Fundamentals: crystal-clear conceptual checks and direct single-concept numericals.';
+      return 'Level 1 Fundamentals: clear conceptual checks and direct numericals.';
     case 'GATE Standard':
-      return 'Level 2 GATE Standard: authentic IIT Madras GATE CSE exam difficulty with typical trap distractors.';
+      return 'Level 2 GATE Standard: authentic IIT Madras GATE CSE exam difficulty.';
     case 'Hard / Tricky':
-      return 'Level 3 Hard / Tricky: multi-concept synthesis, subtle edge cases, and high-trap MSQ/NAT items.';
+      return 'Level 3 Hard / Tricky: multi-concept synthesis and subtle edge cases.';
     case 'IIT Tough (AIR 1–10)':
-      return 'Level 4 IIT Tough (AIR 1–10): elite rank-decider problems requiring deep first-principles reasoning.';
+      return 'Level 4 IIT Tough (AIR 1–10): elite rank-decider problems.';
     default:
-      return 'Mixed: balanced real GATE CSE paper difficulty across 1-mark and 2-mark questions.';
+      return 'Mixed: balanced 1-mark and 2-mark GATE CSE distribution.';
   }
+}
+
+function buildSlotAngles(
+  subject: string,
+  selectedTopics: string[],
+  customTopic: string,
+  topicFallback: string,
+  batchIndex: number,
+  needed: number
+): string[] {
+  const subObj = GATE_CSE_2027_SUBJECTS.find((s) => s.name === subject);
+  const allSubjectPool =
+    subject === 'All Subjects (Full Mock)'
+      ? GATE_CSE_2027_SUBJECTS.flatMap((s) =>
+          s.topics.slice(0, 2).map((t) => `${s.name}: ${t}`)
+        )
+      : subObj?.topics || [topicFallback];
+
+  const baseAngles =
+    selectedTopics.length > 0
+      ? selectedTopics
+      : customTopic.trim()
+        ? [
+            `${customTopic.trim()} — Core Definition & Intuition`,
+            `${customTopic.trim()} — Edge Case / Boundary Analysis`,
+            `${customTopic.trim()} — Quantitative Calculation`,
+            `${customTopic.trim()} — Multi-Concept Tradeoff`,
+            `${customTopic.trim()} — Common Examiner Trap`,
+          ]
+        : allSubjectPool;
+
+  const angles: string[] = [];
+  for (let i = 0; i < needed; i++) {
+    const idx = (batchIndex * 5 + i) % baseAngles.length;
+    angles.push(
+      `Q${i + 1} Angle: Focus on "${baseAngles[idx]}" with distinct scenario #${batchIndex * 5 + i + 1}`
+    );
+  }
+  return angles;
 }
 
 export async function POST(req: NextRequest) {
@@ -159,32 +225,41 @@ export async function POST(req: NextRequest) {
       mix = ['MCQ', 'MSQ', 'NAT'],
       batchIndex = 0,
       batchSize = 5,
+      testId = `t${Date.now()}`,
+      startNumber = batchIndex * 5 + 1,
+      avoidStems = [],
     } = body;
 
-    // Exact requested count per batch, strictly <= 5
     const exactCount = Math.min(5, Math.max(1, Number(batchSize) || 1));
-
     const apiKey = (process.env.SUBQ_API_KEY || '').trim();
     const baseUrl = (process.env.SUBQ_BASE_URL || 'https://api.subq.ai/v1').trim();
     const model = (process.env.SUBQ_MODEL || 'subq-savant-1.4').trim();
 
+    const usedStems = [...(Array.isArray(avoidStems) ? avoidStems : [])];
+
     if (!apiKey) {
-      return NextResponse.json({
-        questions: buildOfflinePracticeBatch(
-          subject,
-          mix,
-          batchIndex,
-          exactCount,
-          customTopic
-        ),
-        fallback: true,
-      });
+      const offlineUnique = buildStrictUniqueFallback(
+        subject,
+        mix,
+        exactCount,
+        usedStems,
+        testId,
+        startNumber - 1,
+        customTopic
+      );
+      if (offlineUnique.length === 0) {
+        return NextResponse.json(
+          { error: 'SUBQ_API_KEY missing and unique offline pack exhausted.' },
+          { status: 503 }
+        );
+      }
+      return NextResponse.json({ questions: offlineUnique, fallback: true });
     }
 
     const subObj = GATE_CSE_2027_SUBJECTS.find((s) => s.name === subject);
     const syllabusScope = subObj
       ? subObj.topics.join(', ')
-      : GATE_CSE_2027_SUBJECTS.map((s) => `${s.name} (${s.weightage})`).join('; ');
+      : GATE_CSE_2027_SUBJECTS.map((s) => `${s.name}`).join(', ');
 
     const focusedTopics = [
       ...(selectedTopics || []),
@@ -193,42 +268,63 @@ export async function POST(req: NextRequest) {
     const topicInstruction =
       focusedTopics.length > 0 ? focusedTopics.join('; ') : topic;
 
-    const systemPrompt = `You are an IIT Madras GATE CSE 2027 question setter.
-Generate ONLY a valid JSON array of EXACTLY ${exactCount} original GATE CSE practice question(s).
-NEVER generate more or fewer than ${exactCount} item(s).
-NEVER invent PYQ years or paper numbers; every item is original ApnaNil AI practice.
-Escape all JSON backslashes cleanly (e.g. "\\\\frac{a}{b}", "\\\\theta", "\\\\Sigma", "\\\\log", "\\\\times").
-Strict JSON schema per item:
+    const endpoint = normalizeEndpoint(baseUrl);
+    const accepted: Question[] = [];
+
+    // Exact-count deduplication + top-up loop (max 3 tries)
+    for (let pass = 0; pass < 3 && accepted.length < exactCount; pass++) {
+      const needed = exactCount - accepted.length;
+      const slotAngles = buildSlotAngles(
+        subject,
+        selectedTopics,
+        customTopic,
+        topic,
+        batchIndex + pass,
+        needed
+      );
+
+      // Lean fast JSON schema for quicker SubQ latency while keeping quality sharp
+      const systemPrompt = `You are an IIT Madras GATE CSE 2027 question setter.
+Return ONLY a valid JSON array of EXACTLY ${needed} distinct original GATE CSE question(s).
+STRICT DIVERSITY RULE: Every question MUST test a DIFFERENT concept, DIFFERENT scenario, and DIFFERENT numerical values. NEVER clone, repeat, or slightly rephrase any question.
+NEVER invent PYQ years/numbers. Escape all JSON backslashes cleanly ("\\\\frac", "\\\\theta", "\\\\Sigma", "\\\\log", "\\\\times").
+Schema per object:
 {
-  "id": "string",
   "type": "MCQ" | "MSQ" | "NAT",
   "subject": "string",
   "topic": "string",
   "marks": 1 | 2,
-  "question": "Markdown + KaTeX ($...$, $$...$$) problem statement",
-  "options": ["Option A text", "Option B text", "Option C text", "Option D text"] (omit for NAT),
+  "question": "Crisp Markdown + KaTeX ($...$, $$...$$) problem statement",
+  "options": ["A text", "B text", "C text", "D text"] (omit for NAT),
   "correctAnswer": "A" | ["A","C"] | "42.5",
   "natRange": {"min": 42.4, "max": 42.6} (only for NAT),
-  "explanation": "Complete step-by-step KaTeX derivation",
-  "wrongOptionReasons": {"A": "Why A is wrong/correct", "B": "Why B fails", "C": "Why C fails", "D": "Why D fails"} (or common NAT error explanation string for NAT),
-  "gateTrap": "1-2 sentence GATE examiner trap warning",
-  "shortcutFormula": "Faster solving trick + when the shortcut is safe vs dangerous",
+  "explanation": "Concise 2-line KaTeX solution",
+  "wrongOptionReasons": {"A": "Brief note", "B": "Brief note", "C": "Brief note", "D": "Brief note"} (or brief NAT note),
+  "gateTrap": "1-sentence GATE trap warning",
+  "shortcutFormula": "Core formula + quick check",
   "source": "APNANIL_AI"
 }`;
 
-    const userPrompt = `Batch #${batchIndex + 1} — Generate EXACTLY ${exactCount} question(s).
+      const avoidBlock =
+        usedStems.length > 0
+          ? `\n\nALREADY USED — DO NOT REPEAT OR REPHRASE:\n${usedStems
+              .slice(-20)
+              .map((s, idx) => `${idx + 1}. ${s.replace(/\s+/g, ' ').slice(0, 140)}`)
+              .join('\n')}`
+          : '';
+
+      const userPrompt = `Pass #${pass + 1} (Batch #${batchIndex + 1}) — Generate EXACTLY ${needed} UNIQUE question(s).
 Mode: ${mode}
 Subject: ${subject}
 Topic Scope: ${topicInstruction}
-Difficulty Level: ${describeDifficulty(difficulty)}
+Difficulty: ${describeDifficulty(difficulty)}
 Allowed Formats: ${mix.join(', ')}
-IIT Madras Syllabus Scope: ${syllabusScope}`;
+Distinct Slot Assignments:\n${slotAngles.join('\n')}
+Syllabus: ${syllabusScope}${avoidBlock}`;
 
-    const endpoint = normalizeEndpoint(baseUrl);
-
-    for (let attempt = 0; attempt < 3; attempt++) {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 24000);
+      const timeout = setTimeout(() => controller.abort(), 28000);
+
       try {
         // SubQ reasoning model requirement: omit temperature, top_p, frequency_penalty, presence_penalty
         const response = await fetch(endpoint, {
@@ -249,7 +345,7 @@ IIT Madras Syllabus Scope: ${syllabusScope}`;
         clearTimeout(timeout);
 
         if (response.status === 429 || response.status >= 500) {
-          await new Promise((r) => setTimeout(r, 500 * Math.pow(2, attempt)));
+          await new Promise((r) => setTimeout(r, 450 * Math.pow(2, pass)));
           continue;
         }
         if (!response.ok) {
@@ -258,42 +354,50 @@ IIT Madras Syllabus Scope: ${syllabusScope}`;
         }
 
         const json = await response.json();
-        const raw = json?.choices?.[0]?.message?.content || '';
-        const parsed = sanitizeAndParseJson<RawAiQuestion[]>(raw);
-        if (!Array.isArray(parsed) || parsed.length === 0) {
-          throw new Error('Malformed JSON array');
-        }
+        const rawContent = json?.choices?.[0]?.message?.content || '';
+        const parsed = sanitizeAndParseQuestionArray<RawAiQuestion>(rawContent);
 
-        const normalized = parsed
-          .slice(0, exactCount)
-          .map((item, idx) =>
+        for (const item of parsed) {
+          if (accepted.length >= exactCount) break;
+          const candidateStem = String(item.question || '').trim();
+          if (!candidateStem || candidateStem.length < 15) continue;
+          if (isDuplicateQuestionStem(candidateStem, usedStems, 0.65)) continue;
+
+          usedStems.push(candidateStem);
+          const zeroIdx = startNumber - 1 + accepted.length;
+          accepted.push(
             normalizeAiQuestion(
               item,
               subject,
               customTopic?.trim() || selectedTopics?.[0] || topic,
-              batchIndex,
-              idx
+              testId,
+              zeroIdx
             )
           );
-
-        return NextResponse.json({ questions: normalized, fallback: false });
+        }
       } catch {
         clearTimeout(timeout);
-        if (attempt < 2) {
-          await new Promise((r) => setTimeout(r, 450 * Math.pow(2, attempt)));
+        if (pass < 2) {
+          await new Promise((r) => setTimeout(r, 400 * Math.pow(2, pass)));
         }
       }
     }
 
+    if (accepted.length === 0) {
+      return NextResponse.json(
+        {
+          error:
+            'SubQ could not generate unique non-duplicate questions right now. Please retry.',
+        },
+        { status: 502 }
+      );
+    }
+
     return NextResponse.json({
-      questions: buildOfflinePracticeBatch(
-        subject,
-        mix,
-        batchIndex,
-        exactCount,
-        customTopic
-      ),
-      fallback: true,
+      questions: accepted.slice(0, exactCount),
+      requestedCount: exactCount,
+      generatedCount: Math.min(accepted.length, exactCount),
+      fallback: false,
     });
   } catch (err) {
     return NextResponse.json(

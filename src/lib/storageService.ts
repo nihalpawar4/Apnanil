@@ -1,5 +1,6 @@
 import {
   AISkill,
+  BackgroundJob,
   ChatMessage,
   ChatThread,
   MasteryStage,
@@ -12,7 +13,6 @@ import {
 } from '@/types';
 import { DEFAULT_SKILLS } from '@/data/defaultSkills';
 import { GATE_CSE_2027_SUBJECTS } from '@/data/gateSyllabus';
-import { VERIFIED_PYQ_FALLBACK_PACK } from '@/data/verifiedPyqs';
 import {
   dbDeleteDoc,
   dbGetDoc,
@@ -30,7 +30,7 @@ const KEYS = {
   NOTES: 'apnanil_v2_notes',
   SKILLS: 'apnanil_v2_skills',
   PYQ_SOLUTIONS: 'apnanil_v2_pyq_solutions',
-  GUEST: 'apnanil_v2_guest',
+  JOBS: 'apnanil_v2_jobs',
 };
 
 export interface FirestoreSyncIssue {
@@ -66,124 +66,107 @@ function reportFirestoreError(err: unknown, context: string): void {
   issueListeners.forEach((cb) => cb({ code, message: friendly, context }));
 }
 
-export const DEFAULT_PROFILE: UserProfile = {
-  displayName: 'GATE Aspirant',
-  email: '',
-  sprintStartDate: new Date(Date.now() - 17 * 86400000).toISOString().slice(0, 10),
-  sprintDay: 18,
-  streakCount: 14,
-  dailyGoalHours: 6,
-  targetRank: 'AIR 1–10 (90+ / 100)',
-  language: 'English',
-  weakSubjects: ['Operating Systems', 'Algorithms'],
-  responseMode: 'AIR 10 Professor',
-  diagramMode: 'Visual Diagrams ON',
-  focusSubject: 'OS & Algo',
-  lastActiveDate: new Date().toISOString().slice(0, 10),
-};
+export function getTodayIsoDate(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
 
-export const DEFAULT_WEEKLY_ACCURACY = [
-  { day: 'Mon', accuracy: 62 },
-  { day: 'Tue', accuracy: 74 },
-  { day: 'Wed', accuracy: 68 },
-  { day: 'Thu', accuracy: 65 },
-  { day: 'Fri', accuracy: 79 },
-  { day: 'Sat', accuracy: 81 },
-  { day: 'Sun', accuracy: 84 },
-];
+export function createZeroProfile(overrides?: Partial<UserProfile>): UserProfile {
+  const today = getTodayIsoDate();
+  return {
+    displayName: 'GATE Aspirant',
+    email: '',
+    sprintStartDate: today,
+    sprintDay: 1,
+    streakCount: 0,
+    dailyGoalHours: 4,
+    targetRank: 'AIR 1–10 (90+ / 100)',
+    language: 'English',
+    weakSubjects: [],
+    responseMode: 'AIR 10 Professor',
+    diagramMode: 'Visual Diagrams ON',
+    focusSubject: 'Choose Focus',
+    lastActiveDate: '',
+    activityDates: [],
+    solvedPyqIds: [],
+    ...overrides,
+  };
+}
 
-export const SEEDED_TESTS: TestAttempt[] = [
-  {
-    id: 'seed-os-pyq-mock',
-    title: 'OS Verified PYQ Sprint',
-    mode: 'Verified PYQ Test',
-    subject: 'Operating Systems',
-    topic: 'Paging & TLB EMAT',
-    status: 'completed',
-    score: 24.5,
-    maxScore: 30,
-    accuracy: 84,
-    correctCount: 13,
-    attemptedCount: 15,
-    totalQuestions: 15,
-    timeTakenSec: 1840,
-    dayNumber: 18,
-    questions: [
-      VERIFIED_PYQ_FALLBACK_PACK[0],
-      VERIFIED_PYQ_FALLBACK_PACK[1],
-      VERIFIED_PYQ_FALLBACK_PACK[2],
-    ],
-    answers: {
-      [VERIFIED_PYQ_FALLBACK_PACK[0].id]: '122',
-      [VERIFIED_PYQ_FALLBACK_PACK[1].id]: 'B',
-      [VERIFIED_PYQ_FALLBACK_PACK[2].id]: '32',
-    },
-    questionTimes: {},
-    markedForReview: [VERIFIED_PYQ_FALLBACK_PACK[2].id],
-    mistakeTags: { [VERIFIED_PYQ_FALLBACK_PACK[2].id]: 'Conceptual' },
-    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 5).toISOString(),
-  },
-  {
-    id: 'seed-algo-toc-drill',
-    title: 'Algo & TOC Mixed Drill',
-    mode: 'Topic Drill 15Q',
-    subject: 'Algorithms',
-    topic: 'Master Theorem & Undecidability',
-    status: 'completed',
-    score: 18.67,
-    maxScore: 24,
-    accuracy: 78,
-    correctCount: 10,
-    attemptedCount: 12,
-    totalQuestions: 12,
-    timeTakenSec: 1420,
-    dayNumber: 17,
-    questions: [
-      VERIFIED_PYQ_FALLBACK_PACK[1],
-      VERIFIED_PYQ_FALLBACK_PACK[3],
-      VERIFIED_PYQ_FALLBACK_PACK[4],
-    ],
-    answers: {
-      [VERIFIED_PYQ_FALLBACK_PACK[1].id]: 'B',
-      [VERIFIED_PYQ_FALLBACK_PACK[3].id]: ['A', 'B', 'C'],
-      [VERIFIED_PYQ_FALLBACK_PACK[4].id]: '2960',
-    },
-    questionTimes: {},
-    markedForReview: [],
-    mistakeTags: { [VERIFIED_PYQ_FALLBACK_PACK[4].id]: 'Calculation' },
-    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 28).toISOString(),
-  },
-];
-
-export const SEEDED_NOTES: SavedNote[] = [
-  {
-    id: 'note-tlb-emat',
-    title: 'TLB + Demand Paging EMAT Unit Guard',
-    category: 'Trap',
-    subject: 'Operating Systems',
-    topic: 'Memory Management',
-    content:
-      'Always convert $t_{\\text{pf}}$ from milliseconds to nanoseconds ($1\\text{ ms} = 10^6\\text{ ns}$) and verify sequential vs parallel TLB lookup before computing $\\text{EMAT}$.',
-    createdAt: new Date(Date.now() - 86400000).toISOString(),
-    updatedAt: new Date(Date.now() - 86400000).toISOString(),
-  },
-  {
-    id: 'note-master-ext',
-    title: 'Extended Master Theorem Case 2',
-    category: 'Formula',
-    subject: 'Algorithms',
-    topic: 'Recurrences',
-    content:
-      'When $f(n) = \\Theta\\left(n^{\\log_b a} \\log^k n\\right)$ with $k \\ge 0$, the tight bound is $T(n) = \\Theta\\left(n^{\\log_b a} \\log^{k+1} n\\right)$.',
-    createdAt: new Date(Date.now() - 172800000).toISOString(),
-    updatedAt: new Date(Date.now() - 172800000).toISOString(),
-  },
-];
+export const DEFAULT_PROFILE: UserProfile = createZeroProfile();
 
 export function computeSprintDay(startDateStr: string): number {
   const ms = Date.parse(startDateStr);
-  if (Number.isNaN(ms)) return 18;
+  if (Number.isNaN(ms)) return 1;
   return Math.max(1, Math.min(50, Math.floor((Date.now() - ms) / 86400000) + 1));
+}
+
+/**
+ * Computes consecutive daily study streak strictly from real activity YYYY-MM-DD dates.
+ * Returns 0 when activityDates is empty or neither today nor yesterday has activity.
+ */
+export function computeConsecutiveStreak(activityDates?: string[]): number {
+  if (!Array.isArray(activityDates) || activityDates.length === 0) return 0;
+  const unique = Array.from(new Set(activityDates.filter(Boolean))).sort().reverse();
+  if (unique.length === 0) return 0;
+
+  const today = getTodayIsoDate();
+  const yesterdayDate = new Date(Date.now() - 86400000);
+  const yesterday = `${yesterdayDate.getFullYear()}-${String(
+    yesterdayDate.getMonth() + 1
+  ).padStart(2, '0')}-${String(yesterdayDate.getDate()).padStart(2, '0')}`;
+
+  if (unique[0] !== today && unique[0] !== yesterday) {
+    return 0;
+  }
+
+  let streak = 1;
+  let curMs = Date.parse(`${unique[0]}T00:00:00`);
+  for (let i = 1; i < unique.length; i++) {
+    const nextMs = Date.parse(`${unique[i]}T00:00:00`);
+    const diffDays = Math.round((curMs - nextMs) / 86400000);
+    if (diffDays === 1) {
+      streak++;
+      curMs = nextMs;
+    } else if (diffDays > 1) {
+      break;
+    }
+  }
+  return streak;
+}
+
+/**
+ * Computes real Mon-Sun accuracy timeline solely from completed tests in the current week.
+ */
+export function computeWeeklyAccuracy(
+  tests: TestAttempt[]
+): Array<{ day: string; accuracy: number }> {
+  const labels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const buckets: number[][] = [[], [], [], [], [], [], []];
+
+  const completed = tests.filter((t) => t.status === 'completed');
+  const now = Date.now();
+  const sevenDaysAgo = now - 7 * 86400000;
+
+  for (const t of completed) {
+    const ts = Date.parse(t.createdAt || '');
+    if (Number.isNaN(ts) || ts < sevenDaysAgo) continue;
+    const jsDay = new Date(ts).getDay(); // 0=Sun..6=Sat
+    const monIdx = jsDay === 0 ? 6 : jsDay - 1;
+    buckets[monIdx].push(Number(t.accuracy) || 0);
+  }
+
+  return labels.map((day, idx) => {
+    const vals = buckets[idx];
+    const avg =
+      vals.length > 0
+        ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length)
+        : 0;
+    return { day, accuracy: avg };
+  });
 }
 
 function safeReadLocal<T>(key: string, fallback: T): T {
@@ -238,21 +221,6 @@ function sortByDateAsc<T extends { createdAt?: string }>(items: T[]): T[] {
   });
 }
 
-export function getGuestUser(): { displayName: string; email: string } | null {
-  return safeReadLocal<{ displayName: string; email: string } | null>(
-    KEYS.GUEST,
-    null
-  );
-}
-
-export function setGuestUser(
-  session: { displayName: string; email: string } | null
-): void {
-  if (typeof window === 'undefined') return;
-  if (!session) localStorage.removeItem(KEYS.GUEST);
-  else safeWriteLocal(KEYS.GUEST, session);
-}
-
 export function buildDefaultSyllabusMap(): Record<
   string,
   Record<string, MasteryStage>
@@ -260,8 +228,8 @@ export function buildDefaultSyllabusMap(): Record<
   const map: Record<string, Record<string, MasteryStage>> = {};
   for (const sub of GATE_CSE_2027_SUBJECTS) {
     const topics: Record<string, MasteryStage> = {};
-    sub.topics.forEach((t, idx) => {
-      topics[t] = idx === 0 ? 'PYQs' : idx === 1 ? 'Theory' : 'Not Started';
+    sub.topics.forEach((t) => {
+      topics[t] = 'Not Started';
     });
     map[sub.id] = topics;
   }
@@ -269,16 +237,20 @@ export function buildDefaultSyllabusMap(): Record<
 }
 
 /* -------------------------------------------------------------------------- */
-/* 1. Profile                                                                 */
+/* 1. Profile & Real Activity Tracking                                        */
 /* -------------------------------------------------------------------------- */
 export async function loadProfile(uid?: string): Promise<UserProfile> {
-  const local = safeReadLocal<UserProfile>(KEYS.PROFILE, DEFAULT_PROFILE);
+  const zero = createZeroProfile();
+  const local = safeReadLocal<UserProfile>(KEYS.PROFILE, zero);
+  const localDates = Array.isArray(local.activityDates) ? local.activityDates : [];
   const hydratedLocal: UserProfile = {
-    ...DEFAULT_PROFILE,
+    ...zero,
     ...local,
-    sprintDay: computeSprintDay(
-      local.sprintStartDate || DEFAULT_PROFILE.sprintStartDate
-    ),
+    sprintDay: computeSprintDay(local.sprintStartDate || zero.sprintStartDate),
+    streakCount:
+      localDates.length > 0 ? computeConsecutiveStreak(localDates) : 0,
+    activityDates: localDates,
+    solvedPyqIds: Array.isArray(local.solvedPyqIds) ? local.solvedPyqIds : [],
   };
 
   if (!uid || !uid.trim()) return hydratedLocal;
@@ -293,40 +265,46 @@ export async function loadProfile(uid?: string): Promise<UserProfile> {
     }
     if (res.exists && res.data) {
       const d = res.data;
-      const start = String(
-        d.startDate || d.sprintStartDate || DEFAULT_PROFILE.sprintStartDate
-      );
+      const start = String(d.startDate || d.sprintStartDate || zero.sprintStartDate);
+      const activityDates = Array.isArray(d.activityDates)
+        ? (d.activityDates as string[])
+        : [];
+      const solvedPyqIds = Array.isArray(d.solvedPyqIds)
+        ? (d.solvedPyqIds as string[])
+        : [];
       const merged: UserProfile = {
-        ...DEFAULT_PROFILE,
-        displayName: String(d.displayName || DEFAULT_PROFILE.displayName),
+        ...zero,
+        displayName: String(d.displayName || zero.displayName),
         email: String(d.email || ''),
         sprintStartDate: start,
         sprintDay: computeSprintDay(start),
         streakCount:
-          typeof d.streakCount === 'number'
-            ? d.streakCount
-            : DEFAULT_PROFILE.streakCount,
+          activityDates.length > 0
+            ? computeConsecutiveStreak(activityDates)
+            : typeof d.streakCount === 'number' && d.lastActiveDate
+              ? d.streakCount
+              : 0,
         dailyGoalHours:
           typeof d.dailyGoal === 'number'
             ? d.dailyGoal
             : typeof d.dailyGoalHours === 'number'
               ? d.dailyGoalHours
-              : 6,
-        targetRank: String(d.targetRank || DEFAULT_PROFILE.targetRank),
+              : 4,
+        targetRank: String(d.targetRank || zero.targetRank),
         language: d.language === 'Hinglish' ? 'Hinglish' : 'English',
         weakSubjects: Array.isArray(d.weakSubjects)
           ? (d.weakSubjects as string[])
-          : DEFAULT_PROFILE.weakSubjects,
+          : [],
         responseMode:
           d.responseMode === 'Sprint Fast' ? 'Sprint Fast' : 'AIR 10 Professor',
         diagramMode:
           d.diagramMode === 'Skip Diagrams'
             ? 'Skip Diagrams'
             : 'Visual Diagrams ON',
-        focusSubject: String(d.focusSubject || DEFAULT_PROFILE.focusSubject),
-        lastActiveDate: String(
-          d.lastActiveDate || DEFAULT_PROFILE.lastActiveDate
-        ),
+        focusSubject: String(d.focusSubject || zero.focusSubject),
+        lastActiveDate: String(d.lastActiveDate || ''),
+        activityDates,
+        solvedPyqIds,
         avatarUrl:
           typeof d.avatarUrl === 'string' && d.avatarUrl ? d.avatarUrl : undefined,
         userPhotoUrl:
@@ -337,6 +315,10 @@ export async function loadProfile(uid?: string): Promise<UserProfile> {
       safeWriteLocal(KEYS.PROFILE, merged);
       clearFirestoreIssue();
       return merged;
+    } else {
+      // Fresh new account in Firestore -> persist clean zeroed profile
+      await saveProfile(zero, uid);
+      return zero;
     }
   } catch (err) {
     reportFirestoreError(err, 'loadProfile');
@@ -348,9 +330,22 @@ export async function saveProfile(
   profile: UserProfile,
   uid?: string
 ): Promise<void> {
+  const activityDates = Array.isArray(profile.activityDates)
+    ? profile.activityDates
+    : [];
+  const streakCount =
+    activityDates.length > 0
+      ? computeConsecutiveStreak(activityDates)
+      : Math.max(0, Math.round(profile.streakCount || 0));
+
   const synced: UserProfile = {
     ...profile,
     sprintDay: computeSprintDay(profile.sprintStartDate),
+    streakCount,
+    activityDates,
+    solvedPyqIds: Array.isArray(profile.solvedPyqIds)
+      ? profile.solvedPyqIds
+      : [],
   };
   safeWriteLocal(KEYS.PROFILE, synced);
   if (!uid || !uid.trim()) return;
@@ -363,7 +358,7 @@ export async function saveProfile(
         email: synced.email.slice(0, 254),
         startDate: synced.sprintStartDate.slice(0, 40),
         sprintDay: synced.sprintDay,
-        streakCount: Math.max(0, Math.round(synced.streakCount)),
+        streakCount: synced.streakCount,
         dailyGoal: synced.dailyGoalHours,
         targetRank: synced.targetRank.slice(0, 40),
         language: synced.language,
@@ -376,6 +371,8 @@ export async function saveProfile(
           ? synced.userPhotoUrl.slice(0, 120000)
           : '',
         lastActiveDate: synced.lastActiveDate.slice(0, 40),
+        activityDates: synced.activityDates?.slice(-180) || [],
+        solvedPyqIds: synced.solvedPyqIds?.slice(-2000) || [],
       },
       true
     );
@@ -383,6 +380,38 @@ export async function saveProfile(
   } catch (err) {
     reportFirestoreError(err, 'saveProfile');
   }
+}
+
+export async function recordUserActivity(
+  currentProfile: UserProfile,
+  uid?: string,
+  solvedPyqId?: string
+): Promise<UserProfile> {
+  const today = getTodayIsoDate();
+  const prevDates = Array.isArray(currentProfile.activityDates)
+    ? currentProfile.activityDates
+    : [];
+  const nextDates = prevDates.includes(today)
+    ? prevDates
+    : [...prevDates, today];
+
+  const prevSolved = Array.isArray(currentProfile.solvedPyqIds)
+    ? currentProfile.solvedPyqIds
+    : [];
+  const nextSolved =
+    solvedPyqId && !prevSolved.includes(solvedPyqId)
+      ? [...prevSolved, solvedPyqId]
+      : prevSolved;
+
+  const updated: UserProfile = {
+    ...currentProfile,
+    lastActiveDate: today,
+    activityDates: nextDates,
+    solvedPyqIds: nextSolved,
+    streakCount: computeConsecutiveStreak(nextDates),
+  };
+  await saveProfile(updated, uid);
+  return updated;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -402,19 +431,18 @@ export async function loadSyllabusMastery(
     const items = await dbListCollection<Record<string, unknown>>(
       `users/${uid}/syllabus`
     );
-    if (items && items.length > 0) {
-      const merged = { ...def };
-      items.forEach((data) => {
-        if (data.subtopics && typeof data.subtopics === 'object') {
-          merged[data.id] = {
-            ...(merged[data.id] || {}),
-            ...(data.subtopics as Record<string, MasteryStage>),
-          };
-        }
-      });
-      safeWriteLocal(KEYS.SYLLABUS, merged);
-      return merged;
-    }
+    if (items === null) return local;
+    const merged = { ...def };
+    items.forEach((data) => {
+      if (data.subtopics && typeof data.subtopics === 'object') {
+        merged[data.id] = {
+          ...(merged[data.id] || {}),
+          ...(data.subtopics as Record<string, MasteryStage>),
+        };
+      }
+    });
+    safeWriteLocal(KEYS.SYLLABUS, merged);
+    return merged;
   } catch (err) {
     reportFirestoreError(err, 'loadSyllabusMastery');
   }
@@ -457,35 +485,30 @@ export async function updateSubtopicStage(
 }
 
 /* -------------------------------------------------------------------------- */
-/* 3. Tests (Client-Sorted, Admin API Persisted)                              */
+/* 3. Tests (Real User Tests Only — Zero Seeded Tests)                        */
 /* -------------------------------------------------------------------------- */
 export async function loadTests(uid?: string): Promise<TestAttempt[]> {
-  const local = safeReadLocal<TestAttempt[]>(KEYS.TESTS, SEEDED_TESTS);
-  if (!uid || !uid.trim()) return local.length > 0 ? local : SEEDED_TESTS;
+  const local = safeReadLocal<TestAttempt[]>(KEYS.TESTS, []);
+  if (!uid || !uid.trim()) return local;
 
   try {
     const docs = await dbListCollection<TestAttempt>(`users/${uid}/tests`);
-    if (docs && docs.length > 0) {
-      const items = sortByDateDesc(
-        docs.map((data) => ({
-          ...data,
-          createdAt: toIsoString(data.createdAt),
-          updatedAt: toIsoString(data.updatedAt),
-        }))
-      );
-      safeWriteLocal(KEYS.TESTS, items);
-      return items;
-    }
+    if (docs === null) return local;
+    const items = sortByDateDesc(
+      docs.map((data) => ({
+        ...data,
+        createdAt: toIsoString(data.createdAt),
+        updatedAt: toIsoString(data.updatedAt),
+      }))
+    );
+    safeWriteLocal(KEYS.TESTS, items);
+    return items;
   } catch (err) {
     reportFirestoreError(err, 'loadTests');
   }
   return local;
 }
 
-/**
- * Lightweight visibility/focus refresh backed by /api/db so multi-device
- * updates sync without opening client-side Firestore WebChannels.
- */
 export function subscribeTests(
   uid: string | undefined,
   onUpdate: (tests: TestAttempt[]) => void
@@ -514,8 +537,11 @@ export async function saveTestRecord(
   attempt: TestAttempt,
   uid?: string
 ): Promise<TestAttempt[]> {
-  const current = safeReadLocal<TestAttempt[]>(KEYS.TESTS, SEEDED_TESTS);
-  const next = [attempt, ...current.filter((t) => t.id !== attempt.id)];
+  const current = safeReadLocal<TestAttempt[]>(KEYS.TESTS, []);
+  const next = sortByDateDesc([
+    attempt,
+    ...current.filter((t) => t.id !== attempt.id),
+  ]);
   safeWriteLocal(KEYS.TESTS, next);
 
   if (uid && uid.trim()) {
@@ -541,6 +567,8 @@ export async function saveTestRecord(
           questionTimes: attempt.questionTimes || {},
           markedForReview: attempt.markedForReview.slice(0, 65),
           mistakeTags: attempt.mistakeTags || {},
+          currentIndex: attempt.currentIndex ?? 0,
+          remainingSec: attempt.remainingSec,
           evaluationStatus: attempt.evaluationStatus || 'completed',
           evaluatedCount: attempt.evaluatedCount ?? attempt.questions.length,
           totalToEvaluate: attempt.totalToEvaluate ?? attempt.questions.length,
@@ -556,28 +584,41 @@ export async function saveTestRecord(
   return next;
 }
 
+export async function deleteTestRecord(
+  testId: string,
+  uid?: string
+): Promise<TestAttempt[]> {
+  const current = safeReadLocal<TestAttempt[]>(KEYS.TESTS, []);
+  const next = current.filter((t) => t.id !== testId);
+  safeWriteLocal(KEYS.TESTS, next);
+  if (uid && uid.trim()) {
+    try {
+      await dbDeleteDoc(`users/${uid}/tests/${testId}`);
+    } catch (err) {
+      reportFirestoreError(err, 'deleteTestRecord');
+    }
+  }
+  return next;
+}
+
 /* -------------------------------------------------------------------------- */
-/* 4. Question Bank                                                           */
+/* 4. Question Bank (Starts Empty [])                                         */
 /* -------------------------------------------------------------------------- */
 export async function loadQuestionBank(uid?: string): Promise<Question[]> {
-  const local = safeReadLocal<Question[]>(
-    KEYS.QBANK,
-    VERIFIED_PYQ_FALLBACK_PACK.slice(0, 6)
-  );
+  const local = safeReadLocal<Question[]>(KEYS.QBANK, []);
   if (!uid || !uid.trim()) return local;
 
   try {
     const docs = await dbListCollection<Question>(`users/${uid}/questionBank`);
-    if (docs && docs.length > 0) {
-      const items = sortByDateDesc(
-        docs.map((data) => ({
-          ...data,
-          createdAt: toIsoString(data.createdAt),
-        }))
-      );
-      safeWriteLocal(KEYS.QBANK, items);
-      return items;
-    }
+    if (docs === null) return local;
+    const items = sortByDateDesc(
+      docs.map((data) => ({
+        ...data,
+        createdAt: toIsoString(data.createdAt),
+      }))
+    );
+    safeWriteLocal(KEYS.QBANK, items);
+    return items;
   } catch (err) {
     reportFirestoreError(err, 'loadQuestionBank');
   }
@@ -588,10 +629,7 @@ export async function saveQuestionsToBank(
   questions: Question[],
   uid?: string
 ): Promise<Question[]> {
-  const current = safeReadLocal<Question[]>(
-    KEYS.QBANK,
-    VERIFIED_PYQ_FALLBACK_PACK.slice(0, 6)
-  );
+  const current = safeReadLocal<Question[]>(KEYS.QBANK, []);
   const map = new Map<string, Question>();
   [...questions, ...current].forEach((q) => {
     map.set(q.id, { ...q, createdAt: q.createdAt || new Date().toISOString() });
@@ -601,7 +639,7 @@ export async function saveQuestionsToBank(
 
   if (uid && uid.trim()) {
     await Promise.all(
-      questions.slice(0, 15).map(async (q) => {
+      questions.slice(0, 20).map(async (q) => {
         try {
           const payload: Record<string, unknown> = {
             id: q.id,
@@ -651,22 +689,21 @@ export async function loadChatThreads(uid?: string): Promise<ChatThread[]> {
     const docs = await dbListCollection<Record<string, unknown>>(
       `users/${uid}/chats`
     );
-    if (docs && docs.length > 0) {
-      const threads = sortByDateDesc(
-        docs.map((data) => ({
-          id: data.id,
-          title: String(data.title || 'GATE Doubt'),
-          skillId: String(data.skillId || 'air10-academy'),
-          subject: String(data.subject || 'GATE CSE 2027'),
-          messageCount: Number(data.messageCount || 0),
-          lastMessagePreview: String(data.lastMessagePreview || ''),
-          createdAt: toIsoString(data.createdAt),
-          updatedAt: toIsoString(data.updatedAt),
-        }))
-      );
-      safeWriteLocal(KEYS.CHATS, threads);
-      return threads;
-    }
+    if (docs === null) return local;
+    const threads = sortByDateDesc(
+      docs.map((data) => ({
+        id: data.id,
+        title: String(data.title || 'GATE Doubt'),
+        skillId: String(data.skillId || 'air10-academy'),
+        subject: String(data.subject || 'GATE CSE 2027'),
+        messageCount: Number(data.messageCount || 0),
+        lastMessagePreview: String(data.lastMessagePreview || ''),
+        createdAt: toIsoString(data.createdAt),
+        updatedAt: toIsoString(data.updatedAt),
+      }))
+    );
+    safeWriteLocal(KEYS.CHATS, threads);
+    return threads;
   } catch (err) {
     reportFirestoreError(err, 'loadChatThreads');
   }
@@ -687,16 +724,15 @@ export async function loadChatMessages(
     const docs = await dbListCollection<ChatMessage>(
       `users/${uid}/chats/${chatId}/messages`
     );
-    if (docs && docs.length > 0) {
-      const msgs = sortByDateAsc(
-        docs.map((data) => ({
-          ...data,
-          createdAt: toIsoString(data.createdAt),
-        }))
-      );
-      safeWriteLocal(`${KEYS.MESSAGES_PREFIX}${chatId}`, msgs);
-      return msgs;
-    }
+    if (docs === null) return local;
+    const msgs = sortByDateAsc(
+      docs.map((data) => ({
+        ...data,
+        createdAt: toIsoString(data.createdAt),
+      }))
+    );
+    safeWriteLocal(`${KEYS.MESSAGES_PREFIX}${chatId}`, msgs);
+    return msgs;
   } catch (err) {
     reportFirestoreError(err, 'loadChatMessages');
   }
@@ -747,8 +783,21 @@ export async function persistChatTurn(params: {
           if (m.revisionNote) payload.revisionNote = m.revisionNote.slice(0, 3000);
           if (m.mermaidCode) payload.mermaidCode = m.mermaidCode.slice(0, 4000);
           if (m.skillName) payload.skillName = m.skillName.slice(0, 100);
-          if (m.imageDataUrl && m.imageDataUrl.length < 180000) {
+          if (m.sourceLabel) payload.sourceLabel = m.sourceLabel.slice(0, 100);
+          if (m.isAutoQuestion) payload.isAutoQuestion = true;
+          if (m.imageDataUrl && m.imageDataUrl.length < 220000) {
             payload.imageDataUrl = m.imageDataUrl;
+          }
+          if (Array.isArray(m.imageDataUrls) && m.imageDataUrls.length > 0) {
+            // Keep serialized message document strictly under Firestore 1MB limit
+            const kept: string[] = [];
+            let totalChars = 0;
+            for (const url of m.imageDataUrls.slice(0, 15)) {
+              if (totalChars + url.length > 650000) break;
+              kept.push(url);
+              totalChars += url.length;
+            }
+            if (kept.length > 0) payload.imageDataUrls = kept;
           }
           await dbSetDoc(
             `users/${uid}/chats/${thread.id}/messages/${m.id}`,
@@ -765,32 +814,31 @@ export async function persistChatTurn(params: {
 }
 
 /* -------------------------------------------------------------------------- */
-/* 6. Saved Notes / Traps / Formula Sheets                                    */
+/* 6. Saved Notes (Starts Empty [])                                           */
 /* -------------------------------------------------------------------------- */
 export async function loadNotes(uid?: string): Promise<SavedNote[]> {
-  const local = safeReadLocal<SavedNote[]>(KEYS.NOTES, SEEDED_NOTES);
+  const local = safeReadLocal<SavedNote[]>(KEYS.NOTES, []);
   if (!uid || !uid.trim()) return local;
 
   try {
     const docs = await dbListCollection<Record<string, unknown>>(
       `users/${uid}/notes`
     );
-    if (docs && docs.length > 0) {
-      const notes = sortByDateDesc(
-        docs.map((data) => ({
-          id: data.id,
-          title: String(data.title || 'Note'),
-          category: (data.category || 'Note') as SavedNote['category'],
-          subject: String(data.subject || 'General'),
-          topic: String(data.topic || 'Core'),
-          content: String(data.content || ''),
-          createdAt: toIsoString(data.createdAt),
-          updatedAt: toIsoString(data.updatedAt),
-        }))
-      );
-      safeWriteLocal(KEYS.NOTES, notes);
-      return notes;
-    }
+    if (docs === null) return local;
+    const notes = sortByDateDesc(
+      docs.map((data) => ({
+        id: data.id,
+        title: String(data.title || 'Note'),
+        category: (data.category || 'Note') as SavedNote['category'],
+        subject: String(data.subject || 'General'),
+        topic: String(data.topic || 'Core'),
+        content: String(data.content || ''),
+        createdAt: toIsoString(data.createdAt),
+        updatedAt: toIsoString(data.updatedAt),
+      }))
+    );
+    safeWriteLocal(KEYS.NOTES, notes);
+    return notes;
   } catch (err) {
     reportFirestoreError(err, 'loadNotes');
   }
@@ -801,7 +849,7 @@ export async function saveNote(
   note: SavedNote,
   uid?: string
 ): Promise<SavedNote[]> {
-  const current = safeReadLocal<SavedNote[]>(KEYS.NOTES, SEEDED_NOTES);
+  const current = safeReadLocal<SavedNote[]>(KEYS.NOTES, []);
   const next = [note, ...current.filter((n) => n.id !== note.id)];
   safeWriteLocal(KEYS.NOTES, next);
 
@@ -830,7 +878,7 @@ export async function deleteNote(
   noteId: string,
   uid?: string
 ): Promise<SavedNote[]> {
-  const current = safeReadLocal<SavedNote[]>(KEYS.NOTES, SEEDED_NOTES);
+  const current = safeReadLocal<SavedNote[]>(KEYS.NOTES, []);
   const next = current.filter((n) => n.id !== noteId);
   safeWriteLocal(KEYS.NOTES, next);
 
@@ -857,18 +905,17 @@ export async function loadSkills(uid?: string): Promise<AISkill[]> {
     const docs = await dbListCollection<Record<string, unknown>>(
       `users/${uid}/skills`
     );
-    if (docs && docs.length > 0) {
-      const custom: AISkill[] = docs.map((data) => ({
-        id: data.id,
-        name: String(data.name || 'Custom Skill'),
-        description: String(data.description || 'Custom AI prompt skill'),
-        prompt: String(data.prompt || ''),
-        colorTone: (data.colorTone || 'ice') as SkillColorTone,
-        isCustom: true,
-      }));
-      safeWriteLocal(KEYS.SKILLS, custom);
-      return [...DEFAULT_SKILLS, ...custom];
-    }
+    if (docs === null) return [...DEFAULT_SKILLS, ...localCustom];
+    const custom: AISkill[] = docs.map((data) => ({
+      id: data.id,
+      name: String(data.name || 'Custom Skill'),
+      description: String(data.description || 'Custom AI prompt skill'),
+      prompt: String(data.prompt || ''),
+      colorTone: (data.colorTone || 'ice') as SkillColorTone,
+      isCustom: true,
+    }));
+    safeWriteLocal(KEYS.SKILLS, custom);
+    return [...DEFAULT_SKILLS, ...custom];
   } catch (err) {
     reportFirestoreError(err, 'loadSkills');
   }
@@ -906,6 +953,25 @@ export async function saveCustomSkill(
   return [...DEFAULT_SKILLS, ...nextCustom];
 }
 
+export async function deleteCustomSkill(
+  skillId: string,
+  uid?: string
+): Promise<AISkill[]> {
+  const nextCustom = safeReadLocal<AISkill[]>(KEYS.SKILLS, []).filter(
+    (s) => s.isCustom && s.id !== skillId
+  );
+  safeWriteLocal(KEYS.SKILLS, nextCustom);
+
+  if (uid && uid.trim()) {
+    try {
+      await dbDeleteDoc(`users/${uid}/skills/${skillId}`);
+    } catch (err) {
+      reportFirestoreError(err, 'deleteCustomSkill');
+    }
+  }
+  return [...DEFAULT_SKILLS, ...nextCustom];
+}
+
 /* -------------------------------------------------------------------------- */
 /* 8. Cached PYQ AI Solutions (users/{uid}/pyqSolutions/{pyqId})              */
 /* -------------------------------------------------------------------------- */
@@ -922,18 +988,17 @@ export async function loadPyqSolutions(
     const docs = await dbListCollection<PyqSolution>(
       `users/${uid}/pyqSolutions`
     );
-    if (docs && docs.length > 0) {
-      const merged: Record<string, PyqSolution> = { ...local };
-      docs.forEach((data) => {
-        merged[data.id] = {
-          ...data,
-          pyqId: data.id,
-          solvedAt: toIsoString(data.solvedAt),
-        };
-      });
-      safeWriteLocal(KEYS.PYQ_SOLUTIONS, merged);
-      return merged;
-    }
+    if (docs === null) return local;
+    const merged: Record<string, PyqSolution> = {};
+    docs.forEach((data) => {
+      merged[data.id] = {
+        ...data,
+        pyqId: data.id,
+        solvedAt: toIsoString(data.solvedAt),
+      };
+    });
+    safeWriteLocal(KEYS.PYQ_SOLUTIONS, merged);
+    return merged;
   } catch (err) {
     reportFirestoreError(err, 'loadPyqSolutions');
   }
@@ -965,21 +1030,138 @@ export async function savePyqSolution(
   return next;
 }
 
-export async function deleteCustomSkill(
-  skillId: string,
+/* -------------------------------------------------------------------------- */
+/* 9. Background Jobs Checkpointing (users/{uid}/jobs/{jobId})                */
+/* -------------------------------------------------------------------------- */
+export async function loadJobs(uid?: string): Promise<BackgroundJob[]> {
+  const local = safeReadLocal<BackgroundJob[]>(KEYS.JOBS, []);
+  if (!uid || !uid.trim()) return local;
+
+  try {
+    const docs = await dbListCollection<BackgroundJob>(`users/${uid}/jobs`);
+    if (docs === null) return local;
+    const items = sortByDateDesc(
+      docs.map((data) => ({
+        ...data,
+        createdAt: toIsoString(data.createdAt),
+        updatedAt: toIsoString(data.updatedAt),
+      }))
+    );
+    safeWriteLocal(KEYS.JOBS, items.slice(0, 30));
+    return items;
+  } catch (err) {
+    reportFirestoreError(err, 'loadJobs');
+  }
+  return local;
+}
+
+export async function saveJob(
+  job: BackgroundJob,
   uid?: string
-): Promise<AISkill[]> {
-  const nextCustom = safeReadLocal<AISkill[]>(KEYS.SKILLS, []).filter(
-    (s) => s.isCustom && s.id !== skillId
-  );
-  safeWriteLocal(KEYS.SKILLS, nextCustom);
+): Promise<BackgroundJob[]> {
+  const current = safeReadLocal<BackgroundJob[]>(KEYS.JOBS, []);
+  const next = sortByDateDesc([
+    job,
+    ...current.filter((j) => j.id !== job.id),
+  ]).slice(0, 30);
+  safeWriteLocal(KEYS.JOBS, next);
 
   if (uid && uid.trim()) {
     try {
-      await dbDeleteDoc(`users/${uid}/skills/${skillId}`);
-    } catch (err) {
-      reportFirestoreError(err, 'deleteCustomSkill');
+      await dbSetDoc(
+        `users/${uid}/jobs/${job.id}`,
+        { ...job },
+        true
+      );
+    } catch {
+      // Never block UI if job checkpoint fails silently offline
     }
   }
-  return [...DEFAULT_SKILLS, ...nextCustom];
+  return next;
+}
+
+export async function deleteJob(jobId: string, uid?: string): Promise<void> {
+  const current = safeReadLocal<BackgroundJob[]>(KEYS.JOBS, []);
+  safeWriteLocal(
+    KEYS.JOBS,
+    current.filter((j) => j.id !== jobId)
+  );
+  if (uid && uid.trim()) {
+    try {
+      await dbDeleteDoc(`users/${uid}/jobs/${jobId}`);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* 10. Reset All User Progress to Zero                                        */
+/* -------------------------------------------------------------------------- */
+export async function resetAllUserProgress(
+  uid: string,
+  preserveIdentity: {
+    displayName: string;
+    email: string;
+    avatarUrl?: string;
+    userPhotoUrl?: string;
+  }
+): Promise<{
+  profile: UserProfile;
+  syllabusMap: Record<string, Record<string, MasteryStage>>;
+}> {
+  if (typeof window !== 'undefined') {
+    const toRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('apnanil_')) toRemove.push(k);
+    }
+    toRemove.forEach((k) => localStorage.removeItem(k));
+  }
+
+  const zeroProfile = createZeroProfile({
+    displayName: preserveIdentity.displayName,
+    email: preserveIdentity.email,
+    avatarUrl: preserveIdentity.avatarUrl,
+    userPhotoUrl: preserveIdentity.userPhotoUrl,
+  });
+  const emptySyllabus = buildDefaultSyllabusMap();
+
+  safeWriteLocal(KEYS.PROFILE, zeroProfile);
+  safeWriteLocal(KEYS.SYLLABUS, emptySyllabus);
+  safeWriteLocal(KEYS.TESTS, []);
+  safeWriteLocal(KEYS.QBANK, []);
+  safeWriteLocal(KEYS.NOTES, []);
+  safeWriteLocal(KEYS.PYQ_SOLUTIONS, {});
+  safeWriteLocal(KEYS.JOBS, []);
+  safeWriteLocal(KEYS.CHATS, []);
+
+  if (uid && uid.trim()) {
+    const collections = [
+      'syllabus',
+      'tests',
+      'questionBank',
+      'notes',
+      'pyqSolutions',
+      'jobs',
+      'chats',
+    ];
+    await Promise.all(
+      collections.map(async (col) => {
+        try {
+          const docs = await dbListCollection(`users/${uid}/${col}`);
+          if (docs) {
+            await Promise.all(
+              docs.map((d) => dbDeleteDoc(`users/${uid}/${col}/${d.id}`))
+            );
+          }
+        } catch {
+          // continue cleaning remaining collections
+        }
+      })
+    );
+    await saveProfile(zeroProfile, uid);
+  }
+
+  return { profile: zeroProfile, syllabusMap: emptySyllabus };
 }

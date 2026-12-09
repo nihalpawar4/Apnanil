@@ -113,6 +113,8 @@ export interface TestAttempt {
   questionTimes: Record<string, number>;
   markedForReview: string[];
   mistakeTags: Record<string, MistakeCategory>;
+  currentIndex?: number;
+  remainingSec?: number;
   evaluationStatus?: 'evaluating' | 'completed';
   evaluatedCount?: number;
   totalToEvaluate?: number;
@@ -148,6 +150,7 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   imageDataUrl?: string;
+  imageDataUrls?: string[];
   trapAlert?: string;
   formulaBlock?: string;
   shortcutLabel?: string;
@@ -215,6 +218,31 @@ export interface UserProfile {
   diagramMode: DiagramMode;
   focusSubject: string;
   lastActiveDate: string;
+  activityDates?: string[];
+  solvedPyqIds?: string[];
 }
 
-export type AppTab = 'home' | 'ai' | 'tests' | 'vault';
+export type AppTab = 'home' | 'tests' | 'pyqs' | 'ai' | 'vault';
+
+export type BackgroundJobType =
+  | 'test_generation'
+  | 'pyq_evaluation'
+  | 'ai_chat';
+
+export type BackgroundJobStatus = 'running' | 'completed' | 'failed';
+
+export interface BackgroundJob {
+  id: string;
+  type: BackgroundJobType;
+  title: string;
+  status: BackgroundJobStatus;
+  completedCount: number;
+  totalCount: number;
+  progressPercent: number;
+  resultId?: string;
+  targetTab?: AppTab;
+  payload?: Record<string, unknown>;
+  error?: string;
+  createdAt: string;
+  updatedAt: string;
+}

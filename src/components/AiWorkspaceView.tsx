@@ -33,32 +33,19 @@ import {
   buildQuestionAiPrompt,
   formatSourcePillLabel,
 } from '@/lib/questionFormat';
+import { compressChatImageFile, MAX_CHAT_IMAGES } from '@/lib/imageCompress';
+import { useBackgroundJobs } from '@/context/BackgroundJobsContext';
 import { ApnaNilAvatar } from './ApnaNilAvatar';
 import { MathMarkdown } from './MathMarkdown';
 import { MermaidDiagram } from './MermaidDiagram';
 
 interface AiWorkspaceViewProps {
-  profile: UserProfile;
-  skills: AISkill[];
-  threads: ChatThread[];
-  activeThreadId: string;
-  messages: ChatMessage[];
   pendingPrompt: string | null;
   pendingSkillId: string | null;
   pendingQuestion?: PendingAiQuestion | null;
   onClearPending: () => void;
   onClearPendingQuestion?: () => void;
   onReturnFromAi?: (target: AiReturnTarget) => void;
-  onSelectThread: (threadId: string) => void;
-  onNewThread: () => void;
-  onPersistTurn: (params: {
-    thread: ChatThread;
-    newMessages: ChatMessage[];
-    allMessages: ChatMessage[];
-    activateThread?: boolean;
-  }) => void;
-  onUpdateProfile: (next: UserProfile) => void;
-  onSaveNote: (note: SavedNote) => void;
   onGenerateTopicTest: (topicHint: string) => void;
   onOpenAddSkill: () => void;
   onOpenPersonalization: () => void;
@@ -79,40 +66,48 @@ interface BrowserSpeechRec {
 }
 
 export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
-  profile,
-  skills,
-  threads,
-  activeThreadId,
-  messages,
   pendingPrompt,
   pendingSkillId,
   pendingQuestion,
   onClearPending,
   onClearPendingQuestion,
   onReturnFromAi,
-  onSelectThread,
-  onNewThread,
-  onPersistTurn,
-  onUpdateProfile,
-  onSaveNote,
   onGenerateTopicTest,
   onOpenAddSkill,
   onOpenPersonalization,
   onOpenAvatarPicker,
 }) => {
+  const {
+    profile,
+    skills,
+    threads,
+    activeThreadId,
+    chatMessages: messages,
+    streamingByThread,
+    selectThread: onSelectThread,
+    createNewThread: onNewThread,
+    updateUserProfile: onUpdateProfile,
+    saveAndUpdateNote: onSaveNote,
+    sendAiChatMessage,
+  } = useBackgroundJobs();
+
   const [input, setInput] = useState('');
   const [activeSkillId, setActiveSkillId] = useState<string>(
     pendingSkillId || skills[0]?.id || 'air10-academy'
   );
-  const [imageDataUrl, setImageDataUrl] = useState<string | undefined>(undefined);
-  const [sending, setSending] = useState(false);
-  const [streamingContent, setStreamingContent] = useState<string>('');
+  const [imageDataUrls, setImageDataUrls] = useState<string[]>([]);
+  const [compressingImages, setCompressingImages] = useState(false);
   const [listening, setListening] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [localErrorMsg, setLocalErrorMsg] = useState<string | null>(null);
   const [savedToast, setSavedToast] = useState<string | null>(null);
   const [activeReturnTarget, setActiveReturnTarget] =
     useState<AiReturnTarget | null>(null);
+
+  const threadStream = streamingByThread[activeThreadId];
+  const sending = Boolean(threadStream?.sending);
+  const streamingContent = threadStream?.streamingContent || '';
+  const errorMsg = localErrorMsg || threadStream?.errorMsg || null;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -142,14 +137,20 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
 
     const promptText = buildQuestionAiPrompt(pendingQuestion);
     const sourceLabel = formatSourcePillLabel(pendingQuestion);
+    const newId = onNewThread();
+    const usedSkill =
+      skills.find((s) => s.id === targetSkillId) || skills[0] || null;
     onClearPendingQuestion?.();
 
-    void sendMessage(promptText, {
-      newThreadId: `chat-${Date.now()}`,
+    void sendAiChatMessage({
+      userText: promptText,
+      activeSkill: usedSkill,
+      threadId: newId,
+      baseMessages: [],
       sourceLabel,
       subjectOverride: pendingQuestion.subject,
-      skillIdOverride: targetSkillId,
       isAutoQuestion: true,
+      activateThread: true,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingQuestion]);
@@ -169,15 +170,41 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
     setTimeout(() => setSavedToast(null), 2200);
   };
 
-  const handleImagePick = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') setImageDataUrl(reader.result);
-    };
-    reader.readAsDataURL(file);
+  const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
     e.target.value = '';
+    if (files.length === 0) return;
+
+    const remainingSlots = Math.max(0, MAX_CHAT_IMAGES - imageDataUrls.length);
+    if (remainingSlots === 0) {
+      setLocalErrorMsg(
+        `Maximum ${MAX_CHAT_IMAGES} images allowed in a single message.`
+      );
+      return;
+    }
+
+    const toProcess = files.slice(0, remainingSlots);
+    if (files.length > remainingSlots) {
+      setLocalErrorMsg(
+        `Only added ${remainingSlots} image(s) to stay within the ${MAX_CHAT_IMAGES}-image limit.`
+      );
+    } else {
+      setLocalErrorMsg(null);
+    }
+
+    setCompressingImages(true);
+    try {
+      const compressed = await Promise.all(
+        toProcess.map((f) => compressChatImageFile(f))
+      );
+      setImageDataUrls((prev) =>
+        [...prev, ...compressed].slice(0, MAX_CHAT_IMAGES)
+      );
+    } catch {
+      setLocalErrorMsg('Could not compress one or more images. Try again.');
+    } finally {
+      setCompressingImages(false);
+    }
   };
 
   const toggleVoice = () => {
@@ -193,7 +220,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
     };
     const SR = win.SpeechRecognition || win.webkitSpeechRecognition;
     if (!SR) {
-      setErrorMsg('Voice input is not supported in this browser.');
+      setLocalErrorMsg('Voice input is not supported in this browser.');
       return;
     }
     const rec = new SR();
@@ -211,166 +238,25 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
     rec.start();
   };
 
-  const sendMessage = async (
-    overrideText?: string,
-    autoOpts?: {
-      newThreadId?: string;
-      sourceLabel?: string;
-      subjectOverride?: string;
-      skillIdOverride?: string;
-      isAutoQuestion?: boolean;
-    }
-  ) => {
+  const sendMessage = async (overrideText?: string) => {
     const text = (overrideText ?? input).trim();
-    if (!text && !imageDataUrl) return;
-    if (sending && !autoOpts?.isAutoQuestion) return;
+    if (!text && imageDataUrls.length === 0) return;
+    if (sending || compressingImages) return;
 
-    const targetThreadId = autoOpts?.newThreadId || activeThreadId;
-    const baseMessages = autoOpts?.newThreadId ? [] : messages;
-    const usedSkill =
-      skills.find((s) => s.id === (autoOpts?.skillIdOverride || activeSkillId)) ||
-      activeSkill;
-
-    setErrorMsg(null);
-    setStreamingContent('');
-    const userMsg: ChatMessage = {
-      id: `u-${Date.now()}`,
-      role: 'user',
-      content: text || 'Analyze this GATE CSE question image.',
-      imageDataUrl: autoOpts?.newThreadId ? undefined : imageDataUrl,
-      sourceLabel: autoOpts?.sourceLabel,
-      isAutoQuestion: autoOpts?.isAutoQuestion,
-      createdAt: new Date().toISOString(),
-    };
-
-    const nextAll = [...baseMessages, userMsg];
-    const currentThread: ChatThread = {
-      id: targetThreadId,
-      title: autoOpts?.sourceLabel
-        ? `${autoOpts.sourceLabel}`
-        : baseMessages.length === 0
-          ? userMsg.content.slice(0, 48)
-          : threads.find((t) => t.id === targetThreadId)?.title ||
-            userMsg.content.slice(0, 48),
-      skillId: usedSkill?.id || 'air10-academy',
-      subject: autoOpts?.subjectOverride || profile.focusSubject,
-      messageCount: nextAll.length,
-      lastMessagePreview: userMsg.content.slice(0, 120),
-      createdAt:
-        threads.find((t) => t.id === targetThreadId)?.createdAt ||
-        new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-
-    onPersistTurn({
-      thread: currentThread,
-      newMessages: [userMsg],
-      allMessages: nextAll,
-      activateThread: Boolean(autoOpts?.newThreadId),
-    });
-
-    if (!overrideText) setInput('');
-    const imgPayload = autoOpts?.newThreadId ? undefined : imageDataUrl;
-    if (!autoOpts?.newThreadId) setImageDataUrl(undefined);
-    setSending(true);
-
-    try {
-      const res = await fetch('/api/ai/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          history: nextAll,
-          userText: userMsg.content,
-          imageDataUrl: imgPayload,
-          activeSkill: usedSkill,
-          profile,
-        }),
-      });
-
-      if (!res.ok) {
-        const errJson = await res.json().catch(() => ({}));
-        throw new Error(errJson.error || `HTTP ${res.status}`);
-      }
-
-      if (!res.body) {
-        throw new Error('Empty streaming body');
-      }
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let sseBuf = '';
-      let rawStream = '';
-      let finalParsed: {
-        content?: string;
-        trapAlert?: string;
-        formulaBlock?: string;
-        shortcutLabel?: string;
-        syllabusTag?: string;
-        revisionNote?: string;
-        mermaidCode?: string;
-      } | null = null;
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        sseBuf += decoder.decode(value, { stream: true });
-        const events = sseBuf.split('\n\n');
-        sseBuf = events.pop() || '';
-
-        for (const evt of events) {
-          const line = evt.trim();
-          if (!line.startsWith('data:')) continue;
-          try {
-            const payload = JSON.parse(line.slice(5).trim());
-            if (payload.error) throw new Error(payload.error);
-            if (payload.delta) {
-              rawStream += payload.delta;
-              setStreamingContent(rawStream);
-            }
-            if (payload.done && payload.parsed) {
-              finalParsed = payload.parsed;
-            }
-          } catch (e) {
-            if (e instanceof Error && e.message !== 'Unexpected end of JSON input') {
-              // ignore malformed chunk
-            }
-          }
-        }
-      }
-
-      const botMsg: ChatMessage = {
-        id: `a-${Date.now()}`,
-        role: 'assistant',
-        content: finalParsed?.content || rawStream || 'Response ready.',
-        trapAlert: finalParsed?.trapAlert,
-        formulaBlock: finalParsed?.formulaBlock,
-        shortcutLabel: finalParsed?.shortcutLabel,
-        syllabusTag: finalParsed?.syllabusTag,
-        revisionNote: finalParsed?.revisionNote,
-        mermaidCode: finalParsed?.mermaidCode,
-        skillName: usedSkill?.name,
-        createdAt: new Date().toISOString(),
-      };
-
-      const finalAll = [...nextAll, botMsg];
-      setStreamingContent('');
-      onPersistTurn({
-        thread: {
-          ...currentThread,
-          messageCount: finalAll.length,
-          lastMessagePreview: (botMsg.trapAlert || botMsg.content).slice(0, 120),
-          updatedAt: new Date().toISOString(),
-        },
-        newMessages: [botMsg],
-        allMessages: finalAll,
-        activateThread: Boolean(autoOpts?.newThreadId),
-      });
-    } catch (err) {
-      setStreamingContent('');
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to connect to SubQ route.');
-    } finally {
-      setSending(false);
+    setLocalErrorMsg(null);
+    const attached = overrideText ? [] : [...imageDataUrls];
+    if (!overrideText) {
+      setInput('');
+      setImageDataUrls([]);
     }
+
+    await sendAiChatMessage({
+      userText: text,
+      images: attached,
+      activeSkill,
+      threadId: activeThreadId,
+      baseMessages: messages,
+    });
   };
 
   const hasTrap = messages.some((m) => Boolean(m.trapAlert));
@@ -385,7 +271,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-[calc(100dvh-5.2rem)] md:h-[calc(100dvh-1.5rem)] relative max-w-full min-w-0">
+    <div className="flex flex-col h-[calc(100dvh-5.4rem-env(safe-area-inset-bottom))] md:h-[calc(100dvh-1.5rem)] relative max-w-full min-w-0">
       {/* Top Bar */}
       <header className="pt-2 pb-2.5 space-y-2 shrink-0 min-w-0">
         <div className="flex items-center justify-between gap-2">
@@ -518,7 +404,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
       {/* Scrollable Chat Thread */}
       <div
         ref={scrollRef}
-        className="flex-1 overflow-y-auto space-y-3.5 pr-0.5 pb-4 min-w-0"
+        className="min-h-0 flex-1 overflow-y-auto space-y-3.5 pr-0.5 pb-4 min-w-0"
       >
         {messages.length === 0 ? (
           <div className="swiss-card p-5 space-y-4">
@@ -566,6 +452,12 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
         ) : (
           messages.map((msg, msgIdx) => {
             if (msg.role === 'user') {
+              const bubbleImgs =
+                msg.imageDataUrls && msg.imageDataUrls.length > 0
+                  ? msg.imageDataUrls
+                  : msg.imageDataUrl
+                    ? [msg.imageDataUrl]
+                    : [];
               return (
                 <div key={msg.id} className="flex justify-end min-w-0 max-w-full">
                   <div className="max-w-[90%] rounded-[22px] bg-[#0B0B0F] text-white px-4 py-3 text-[13.5px] leading-relaxed shadow-sm space-y-2 min-w-0 overflow-x-hidden">
@@ -574,12 +466,24 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                         {msg.sourceLabel}
                       </span>
                     )}
-                    {msg.imageDataUrl && (
+                    {bubbleImgs.length === 1 && (
                       <img
-                        src={msg.imageDataUrl}
+                        src={bubbleImgs[0]}
                         alt="Attached GATE doubt"
                         className="rounded-[14px] max-h-52 object-contain bg-white/10"
                       />
+                    )}
+                    {bubbleImgs.length > 1 && (
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {bubbleImgs.map((srcUrl, idx) => (
+                          <img
+                            key={`${msg.id}-img-${idx}`}
+                            src={srcUrl}
+                            alt={`Attached image ${idx + 1}`}
+                            className="w-20 h-20 rounded-[12px] object-cover bg-white/10"
+                          />
+                        ))}
+                      </div>
                     )}
                     <MathMarkdown
                       content={msg.content}
@@ -831,21 +735,50 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
         </div>
 
         <div className="bg-white rounded-[26px] border border-black/[0.06] shadow-floating p-3">
-          {imageDataUrl && (
-            <div className="relative inline-block mb-2">
-              <img
-                src={imageDataUrl}
-                alt="Attached PYQ"
-                className="h-14 w-14 rounded-[12px] object-cover border border-black/10"
-              />
-              <button
-                type="button"
-                onClick={() => setImageDataUrl(undefined)}
-                aria-label="Remove image"
-                className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#0B0B0F] text-white flex items-center justify-center"
-              >
-                <X className="w-3 h-3" />
-              </button>
+          {(imageDataUrls.length > 0 || compressingImages) && (
+            <div className="mb-2 space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] font-bold px-0.5">
+                <span className="px-2.5 py-0.5 rounded-full bg-[#ECECFD] text-[#3A42F8] tabular-nums">
+                  {compressingImages
+                    ? 'Compressing images...'
+                    : `${imageDataUrls.length} / ${MAX_CHAT_IMAGES} images`}
+                </span>
+                {imageDataUrls.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setImageDataUrls([])}
+                    className="text-[#84889C] hover:text-[#9F1764]"
+                  >
+                    Clear all
+                  </button>
+                )}
+              </div>
+
+              {imageDataUrls.length > 0 && (
+                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-1 pb-0.5">
+                  {imageDataUrls.map((srcUrl, idx) => (
+                    <div key={`thumb-${idx}`} className="relative shrink-0">
+                      <img
+                        src={srcUrl}
+                        alt={`Attached image ${idx + 1}`}
+                        className="h-14 w-14 rounded-[12px] object-cover border border-black/10"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setImageDataUrls((prev) =>
+                            prev.filter((_, i) => i !== idx)
+                          )
+                        }
+                        aria-label={`Remove image ${idx + 1}`}
+                        className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#0B0B0F] text-white flex items-center justify-center shadow"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -859,7 +792,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                 sendMessage();
               }
             }}
-            placeholder="Ask ApnaNil about GATE CSE 2027, paste a PYQ, or snap a doubt..."
+            placeholder="Ask ApnaNil about GATE CSE 2027, paste a PYQ, or snap up to 15 images..."
             className="w-full resize-none bg-transparent text-[13.5px] text-[#0E0E12] placeholder:text-[#84889C] outline-none px-1"
           />
 
@@ -867,6 +800,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
             ref={fileInputRef}
             type="file"
             accept="image/*"
+            multiple
             onChange={handleImagePick}
             className="hidden"
           />
@@ -926,7 +860,11 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
 
             <button
               type="button"
-              disabled={sending || (!input.trim() && !imageDataUrl)}
+              disabled={
+                sending ||
+                compressingImages ||
+                (!input.trim() && imageDataUrls.length === 0)
+              }
               onClick={() => sendMessage()}
               aria-label="Send prompt"
               className="w-9 h-9 rounded-full bg-[#0B0B0F] text-white flex items-center justify-center disabled:opacity-35 active:scale-95 transition-transform"
