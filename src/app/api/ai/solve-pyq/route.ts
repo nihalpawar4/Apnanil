@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { normalizeEndpoint, resolveSubqModel } from '@/lib/generateTestServer';
 import { sanitizeAndParseJson } from '@/lib/jsonRepair';
 import { PyqSolution } from '@/types';
 
@@ -25,11 +26,6 @@ interface RawSolvedPyq {
   shortRevisionNote?: string;
 }
 
-function normalizeEndpoint(baseUrl: string): string {
-  const clean = (baseUrl || 'https://api.subq.ai/v1').trim().replace(/\/+$/, '');
-  return clean.endsWith('/chat/completions') ? clean : `${clean}/chat/completions`;
-}
-
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as SolvePyqBody;
@@ -46,7 +42,7 @@ export async function POST(req: NextRequest) {
 
     const apiKey = (process.env.SUBQ_API_KEY || '').trim();
     const baseUrl = (process.env.SUBQ_BASE_URL || 'https://api.subq.ai/v1').trim();
-    const model = (process.env.SUBQ_MODEL || 'subq-savant-1.4').trim();
+    const model = resolveSubqModel();
 
     if (!apiKey) {
       const offline: PyqSolution = {
@@ -105,6 +101,7 @@ ${question}${optionsBlock}`;
           },
           body: JSON.stringify({
             model,
+            reasoning_effort: 'low',
             messages: [
               { role: 'system', content: systemPrompt },
               { role: 'user', content: userPrompt },

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { buildPyqMutationPrompts } from '@/lib/gateElitePrompts';
+import { normalizeEndpoint, resolveSubqModel } from '@/lib/generateTestServer';
 import { sanitizeAndParseJson } from '@/lib/jsonRepair';
 import {
   MutatedPyqResult,
@@ -29,11 +30,6 @@ interface RawMutatedPyq {
   derivation?: string;
   gateTrap?: string;
   shortcut?: string;
-}
-
-function normalizeEndpoint(baseUrl: string): string {
-  const clean = (baseUrl || 'https://api.subq.ai/v1').trim().replace(/\/+$/, '');
-  return clean.endsWith('/chat/completions') ? clean : `${clean}/chat/completions`;
 }
 
 function buildOfflineMutation(params: {
@@ -98,7 +94,7 @@ export async function POST(req: NextRequest) {
     const cacheKey = `${pyqId}_${twistLevel}`;
     const apiKey = (process.env.SUBQ_API_KEY || '').trim();
     const baseUrl = (process.env.SUBQ_BASE_URL || 'https://api.subq.ai/v1').trim();
-    const model = (process.env.SUBQ_MODEL || 'subq-savant-1.4').trim();
+    const model = resolveSubqModel();
 
     if (!apiKey) {
       return NextResponse.json({
@@ -137,6 +133,7 @@ export async function POST(req: NextRequest) {
           },
           body: JSON.stringify({
             model,
+            reasoning_effort: 'low',
             messages: [
               { role: 'system', content: systemPrompt },
               { role: 'user', content: userPrompt },

@@ -33,7 +33,7 @@ export interface GenerateBatchBody {
   avoidStems?: string[];
 }
 
-interface RawAiQuestion {
+export interface RawAiQuestion {
   type?: string;
   subject?: string;
   secondarySubject?: string;
@@ -59,6 +59,12 @@ interface RawAiQuestion {
   checkpoints?: StepLockCheckpoint[];
 }
 
+export function resolveSubqModel(): string {
+  const raw = (process.env.SUBQ_MODEL || 'subq-savant-1.4').trim();
+  if (!raw || /subq-savant-latest/i.test(raw)) return 'subq-savant-1.4';
+  return raw;
+}
+
 export function normalizeEndpoint(baseUrl: string): string {
   const clean = (baseUrl || 'https://api.subq.ai/v1').trim().replace(/\/+$/, '');
   return clean.endsWith('/chat/completions') ? clean : `${clean}/chat/completions`;
@@ -74,14 +80,15 @@ export function resolveEliteMode(body: GenerateBatchBody): EliteModeKind {
   return 'standard';
 }
 
-function normalizeAiQuestion(
+export function normalizeAiQuestion(
   raw: RawAiQuestion,
   fallbackSubject: string,
   fallbackTopic: string,
   testId: string,
   zeroBasedIndex: number,
   eliteMode: EliteModeKind,
-  fallbackSecondary?: string
+  fallbackSecondary?: string,
+  forcedMarks?: 1 | 2
 ): Question {
   const rawType = String(raw.type || (eliteMode === 'nat_precision' ? 'NAT' : 'MCQ')).toUpperCase();
   let type: QuestionType =
@@ -89,7 +96,12 @@ function normalizeAiQuestion(
   if (eliteMode === 'nat_precision') type = 'NAT';
   if (eliteMode === 'counterexample' && type === 'NAT') type = 'MCQ';
 
-  const marks: 1 | 2 = raw.marks === 1 && eliteMode === 'standard' ? 1 : 2;
+  const marks: 1 | 2 =
+    forcedMarks === 1 || forcedMarks === 2
+      ? forcedMarks
+      : raw.marks === 1 && eliteMode === 'standard'
+        ? 1
+        : 2;
 
   const cleanOptions =
     type === 'NAT'
@@ -101,9 +113,19 @@ function normalizeAiQuestion(
   const correctAnswer =
     type === 'MSQ'
       ? Array.isArray(raw.correctAnswer)
-        ? raw.correctAnswer.map((s) => String(s).trim().toUpperCase())
-        : [String(raw.correctAnswer || 'A').trim().toUpperCase()]
+        ? raw.correctAnswer
+            .flatMap((s) => String(s).split(/[\s,;]+/))
+            .map((s) => s.trim().toUpperCase())
+            .filter((s) => /^[A-D]$/.test(s))
+        : String(raw.correctAnswer || 'A')
+            .split(/[\s,;]+/)
+            .map((s) => s.trim().toUpperCase())
+            .filter((s) => /^[A-D]$/.test(s))
       : String(raw.correctAnswer ?? (type === 'NAT' ? '0' : 'A')).trim();
+
+  if (Array.isArray(correctAnswer) && correctAnswer.length === 0) {
+    correctAnswer.push('A');
+  }
 
   const natRange =
     type === 'NAT' &&
@@ -475,7 +497,7 @@ RTT 5: 1 new full ACK exits Fast Recovery`,
   ],
 };
 
-function buildStrictUniqueFallback(
+export function buildStrictUniqueFallback(
   eliteMode: EliteModeKind,
   subject: string,
   secondarySubject: string | undefined,
@@ -536,7 +558,7 @@ function buildStrictUniqueFallback(
   return out;
 }
 
-function describeDifficulty(difficulty: TestDifficulty): string {
+export function describeDifficulty(difficulty: TestDifficulty): string {
   switch (difficulty) {
     case 'Fundamentals':
       return 'Level 1 Fundamentals: clear conceptual checks and direct numericals.';
@@ -616,7 +638,7 @@ export async function generateTestBatch(body: GenerateBatchBody): Promise<{
   const exactCount = Math.min(5, Math.max(1, Number(batchSize) || 1));
   const apiKey = (process.env.SUBQ_API_KEY || '').trim();
   const baseUrl = (process.env.SUBQ_BASE_URL || 'https://api.subq.ai/v1').trim();
-  const model = (process.env.SUBQ_MODEL || 'subq-savant-1.4').trim();
+  const model = resolveSubqModel();
 
   const usedStems = [...(Array.isArray(avoidStems) ? avoidStems : [])];
 
@@ -692,6 +714,7 @@ export async function generateTestBatch(body: GenerateBatchBody): Promise<{
         },
         body: JSON.stringify({
           model,
+          reasoning_effort: 'low',
           messages: [
             { role: 'system', content: systemPrompt },
             { role: 'user', content: userPrompt },

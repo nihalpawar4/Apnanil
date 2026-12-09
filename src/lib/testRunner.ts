@@ -1,4 +1,14 @@
-import { Question, TestConfig } from '@/types';
+import {
+  buildTestBlueprint,
+  groupBlueprintIntoMicroBatches,
+  resolveBlueprintMode,
+} from '@/lib/testBlueprint';
+import {
+  MicroBatchSpec,
+  Question,
+  SlotSpec,
+  TestConfig,
+} from '@/types';
 import {
   createUniqueQuestionId,
   isDuplicateQuestionStem,
@@ -9,22 +19,37 @@ export interface ParallelRunCallbacks {
     questionsSoFar: Question[],
     completedCount: number,
     totalCount: number,
-    latestBatch: Question[]
+    latestBatch: Question[],
+    remainingSlots: SlotSpec[]
   ) => Promise<void> | void;
   onError?: (msg: string) => void;
 }
 
+class RetryableBatchError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 /**
- * Exact-Count Non-Repeating Parallel Test Runner:
- * - Splits tests into <= 5Q batches (e.g. 5 -> [5], 12 -> [5, 5, 2]).
- * - Enforces cross-batch Jaccard similarity deduplication & targeted top-ups
- *   passing already-used stems (`avoidStems`) until accepted.length === total.
- * - Supports resuming an interrupted test by passing `existingQuestions`.
+ * High-Concurrency Adaptive Wave Runner for subq-savant-1.4:
+ * - Deterministically builds 1..N (up to 65) slots & groups into 2-Q or 3-Q micro-batches.
+ * - Runs up to 8 concurrent workers (9 for 30-65Q tests), leaving headroom under SubQ's 10 limit.
+ * - Adaptive rate-limit control: trims concurrency temporarily (to 4-5) and retries with jittered
+ *   1.5s / 3s backoff on 429 / 502 / 504 without failing the whole test.
+ * - Enforces live cross-batch stem deduplication + remainingSlots checkpointing + targeted top-up.
  */
-export async function runParallelTestGeneration(params: {
+export async function runWaveTestGeneration(params: {
   testConfig: TestConfig;
   testId: string;
   existingQuestions?: Question[];
+  resumeSlots?: SlotSpec[];
   signal?: AbortSignal;
   callbacks: ParallelRunCallbacks;
 }): Promise<Question[]> {
@@ -32,11 +57,13 @@ export async function runParallelTestGeneration(params: {
     testConfig,
     testId,
     existingQuestions = [],
+    resumeSlots,
     signal,
     callbacks,
   } = params;
-  const total = Math.min(65, Math.max(1, testConfig.questionCount));
-  const maxBatch = 5;
+
+  const total = Math.min(65, Math.max(1, Math.round(testConfig.questionCount) || 1));
+  const eliteMode = resolveBlueprintMode(testConfig);
 
   const accepted: Question[] = [];
   const usedStems: string[] = [];
@@ -52,59 +79,45 @@ export async function runParallelTestGeneration(params: {
     }
   }
 
-  const fetchBatch = async (
-    batchIdx: number,
-    count: number,
-    startNumber: number,
-    avoid: string[]
-  ): Promise<Question[]> => {
-    const res = await fetch('/api/ai/generate-test', {
-      method: 'POST',
-      signal,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        mode: testConfig.mode,
-        eliteMode: testConfig.eliteMode,
-        subject: testConfig.subject,
-        secondarySubject: testConfig.secondarySubject,
-        crossoverTier: testConfig.crossoverTier,
-        topic: testConfig.topic,
-        selectedTopics: testConfig.selectedTopics,
-        customTopic: testConfig.customTopic,
-        difficulty: testConfig.difficulty,
-        mix: testConfig.questionMix,
-        batchIndex: batchIdx,
-        batchSize: count,
-        testId,
-        startNumber,
-        avoidStems: avoid,
-      }),
-    });
+  const remainingNeeded = total - accepted.length;
+  if (remainingNeeded <= 0) {
+    await callbacks.onBatchReady([...accepted], accepted.length, total, [], []);
+    return accepted;
+  }
 
-    if (!res.ok) {
-      const errJson = (await res.json().catch(() => ({}))) as { error?: string };
-      throw new Error(errJson.error || `HTTP ${res.status}`);
-    }
-    const data = (await res.json()) as { questions?: Question[] };
-    if (!Array.isArray(data.questions) || data.questions.length === 0) {
-      throw new Error('Empty batch returned');
-    }
-    return data.questions;
-  };
+  // Use exact checkpointed resumeSlots if recovering an interrupted job, else plan cleanly
+  const fullBlueprint = buildTestBlueprint(testConfig);
+  const initialSlots: SlotSpec[] =
+    resumeSlots && resumeSlots.length > 0
+      ? resumeSlots.slice(0, total)
+      : fullBlueprint.slice(accepted.length, accepted.length + remainingNeeded);
 
-  const mergeUniqueBatch = (incoming: Question[]): Question[] => {
+  const pendingSlots = new Map<number, SlotSpec>();
+  for (const s of initialSlots) {
+    pendingSlots.set(s.slotNumber, s);
+  }
+
+  const microBatches = groupBlueprintIntoMicroBatches(initialSlots, eliteMode);
+
+  const mergeUniqueBatch = (
+    incoming: Question[],
+    completedSlots?: SlotSpec[]
+  ): Question[] => {
     const added: Question[] = [];
-    for (const q of incoming) {
+    for (let i = 0; i < incoming.length; i++) {
       if (accepted.length >= total) break;
+      const q = incoming[i];
       if (!q.question || isDuplicateQuestionStem(q.question, usedStems, 0.65)) {
         continue;
       }
       usedStems.push(q.question);
       const nextIdx = accepted.length;
+      const slot = completedSlots?.[i];
       const normalized: Question = {
         ...q,
         id: q.id || createUniqueQuestionId(testId, nextIdx),
         questionNumber: String(nextIdx + 1),
+        marks: slot?.marks ?? q.marks,
       };
       accepted.push(normalized);
       added.push(normalized);
@@ -112,89 +125,237 @@ export async function runParallelTestGeneration(params: {
     return added;
   };
 
-  const remainingInitial = total - accepted.length;
-  if (remainingInitial <= 0) {
-    await callbacks.onBatchReady([...accepted], accepted.length, total, []);
-    return accepted;
-  }
+  const fetchMicroBatch = async (
+    slots: SlotSpec[],
+    avoid: string[]
+  ): Promise<Question[]> => {
+    const res = await fetch('/api/ai/generate-batch', {
+      method: 'POST',
+      signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        slots,
+        testId,
+        crossoverTier: testConfig.crossoverTier,
+        difficulty: testConfig.difficulty,
+        customTopic: testConfig.customTopic,
+        avoidStems: avoid,
+      }),
+    });
 
-  const firstChunkSize = Math.min(maxBatch, remainingInitial);
-  try {
-    const firstRaw = await fetchBatch(
-      0,
-      firstChunkSize,
-      accepted.length + 1,
-      usedStems
-    );
-    if (signal?.aborted) return accepted;
-    const added = mergeUniqueBatch(firstRaw);
-    await callbacks.onBatchReady([...accepted], accepted.length, total, added);
-  } catch (err) {
-    if (signal?.aborted) return accepted;
-    callbacks.onError?.(
-      err instanceof Error ? err.message : 'Unable to generate test questions'
-    );
-    return accepted;
-  }
-
-  // Remaining parallel chunks with disjoint batchIndex hints
-  const restCount = Math.max(0, total - accepted.length);
-  if (restCount > 0 && !signal?.aborted) {
-    const sizes: number[] = [];
-    for (let left = restCount; left > 0; left -= maxBatch) {
-      sizes.push(Math.min(maxBatch, left));
+    if (res.status === 429 || res.status === 502 || res.status === 504) {
+      const errJson = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new RetryableBatchError(
+        errJson.error || `Upstream HTTP ${res.status}`,
+        res.status
+      );
     }
-    const queue = sizes.map((sz, i) => ({ batchIdx: i + 1, size: sz }));
-    const workerCount = Math.min(3, queue.length);
 
-    let persistLock = Promise.resolve();
-    const enqueueNotify = (fn: () => Promise<void>) => {
-      persistLock = persistLock.then(fn);
-      return persistLock;
-    };
+    if (!res.ok) {
+      const errJson = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errJson.error || `HTTP ${res.status}`);
+    }
 
-    const worker = async () => {
-      while (queue.length > 0 && !signal?.aborted) {
-        const next = queue.shift();
-        if (!next) break;
-        try {
-          const batchRaw = await fetchBatch(
-            next.batchIdx,
-            next.size,
-            accepted.length + 1,
-            [...usedStems]
-          );
-          if (signal?.aborted) break;
-          await enqueueNotify(async () => {
-            const added = mergeUniqueBatch(batchRaw);
-            await callbacks.onBatchReady([...accepted], accepted.length, total, added);
-          });
-        } catch {
-          // Top-up loop below recovers missing slots cleanly
-        }
+    const data = (await res.json()) as { questions?: Question[] };
+    if (!Array.isArray(data.questions) || data.questions.length === 0) {
+      throw new RetryableBatchError('Empty batch returned', 502);
+    }
+    return data.questions;
+  };
+
+  // Serialize state merging & persistence callbacks safely
+  let persistChain = Promise.resolve();
+  const enqueueMerge = (fn: () => Promise<void>): Promise<void> => {
+    persistChain = persistChain.then(fn);
+    return persistChain;
+  };
+
+  interface QueuedBatch {
+    spec: MicroBatchSpec;
+    attempt: number;
+    earliestRunAt: number;
+  }
+
+  const queue: QueuedBatch[] = microBatches.map((spec) => ({
+    spec,
+    attempt: 0,
+    earliestRunAt: 0,
+  }));
+
+  const maxConcurrency = total >= 30 ? 9 : 8;
+  let allowedConcurrency = Math.min(maxConcurrency, queue.length);
+  let inFlight = 0;
+  let consecutiveSuccesses = 0;
+  let hardErrorMsg: string | null = null;
+  let delayedRetries = 0;
+
+  await new Promise<void>((resolveAll) => {
+    const checkDoneOrDispatch = () => {
+      if (signal?.aborted) {
+        if (inFlight === 0) resolveAll();
+        return;
+      }
+
+      if (queue.length === 0 && inFlight === 0 && delayedRetries === 0) {
+        resolveAll();
+        return;
+      }
+
+      while (inFlight < allowedConcurrency && queue.length > 0 && !signal?.aborted) {
+        const readyIdx = queue.findIndex((item) => item.earliestRunAt <= Date.now());
+        if (readyIdx === -1) break;
+
+        const [item] = queue.splice(readyIdx, 1);
+        inFlight++;
+
+        void (async () => {
+          try {
+            const rawQuestions = await fetchMicroBatch(
+              item.spec.slots,
+              usedStems.slice(-18)
+            );
+            if (signal?.aborted) return;
+
+            consecutiveSuccesses++;
+            if (
+              consecutiveSuccesses >= 3 &&
+              allowedConcurrency < maxConcurrency
+            ) {
+              allowedConcurrency = Math.min(maxConcurrency, allowedConcurrency + 1);
+              consecutiveSuccesses = 0;
+            }
+
+            await enqueueMerge(async () => {
+              const added = mergeUniqueBatch(rawQuestions, item.spec.slots);
+              // Mark satisfied slots complete; retain unfulfilled slots if any deduped out
+              const satisfiedCount = Math.min(added.length, item.spec.slots.length);
+              for (let sIdx = 0; sIdx < satisfiedCount; sIdx++) {
+                pendingSlots.delete(item.spec.slots[sIdx].slotNumber);
+              }
+              await callbacks.onBatchReady(
+                [...accepted],
+                accepted.length,
+                total,
+                added,
+                Array.from(pendingSlots.values())
+              );
+            });
+          } catch (err) {
+            if (signal?.aborted) return;
+            consecutiveSuccesses = 0;
+
+            if (err instanceof RetryableBatchError && item.attempt < 2) {
+              // Adaptive throttle drop (8/9 -> 5) and jittered backoff (1.5s, 3s)
+              allowedConcurrency = Math.max(4, Math.min(5, allowedConcurrency - 3));
+              const nextAttempt = item.attempt + 1;
+              const baseDelay = nextAttempt === 1 ? 1500 : 3000;
+              const jitter = Math.floor(Math.random() * 400);
+              const delayMs = baseDelay + jitter;
+
+              delayedRetries++;
+              setTimeout(() => {
+                delayedRetries--;
+                queue.push({
+                  spec: item.spec,
+                  attempt: nextAttempt,
+                  earliestRunAt: Date.now(),
+                });
+                checkDoneOrDispatch();
+              }, delayMs);
+            } else {
+              hardErrorMsg =
+                hardErrorMsg ||
+                (err instanceof Error ? err.message : 'Micro-batch generation failed');
+            }
+          } finally {
+            inFlight--;
+            checkDoneOrDispatch();
+          }
+        })();
       }
     };
 
-    await Promise.all(Array.from({ length: workerCount }, () => worker()));
-  }
+    checkDoneOrDispatch();
+  });
 
-  // Guaranteed Top-Up Loop if cross-batch deduplication dropped any slot (max 3 tries)
-  for (let topUp = 0; topUp < 3 && accepted.length < total && !signal?.aborted; topUp++) {
-    const missing = Math.min(maxBatch, total - accepted.length);
-    try {
-      const extraRaw = await fetchBatch(
-        10 + topUp,
-        missing,
-        accepted.length + 1,
-        [...usedStems]
-      );
-      if (signal?.aborted) break;
-      const added = mergeUniqueBatch(extraRaw);
-      await callbacks.onBatchReady([...accepted], accepted.length, total, added);
-      if (added.length === 0) break;
-    } catch {
+  await persistChain;
+
+  // Targeted Parallel Exact-Count Top-Up Rounds (up to 3 rounds until accepted.length === total)
+  for (
+    let topUpRound = 0;
+    topUpRound < 3 && accepted.length < total && !signal?.aborted;
+    topUpRound++
+  ) {
+    const missingTotal = total - accepted.length;
+    const leftover = Array.from(pendingSlots.values());
+    const neededSlots: SlotSpec[] = [];
+
+    for (let i = 0; i < missingTotal; i++) {
+      if (i < leftover.length) {
+        const s = leftover[i];
+        neededSlots.push({
+          ...s,
+          angleHint: `${s.angleHint} — fresh variant top-up R${topUpRound + 1}`,
+        });
+      } else {
+        const fallbackSlot =
+          fullBlueprint[(accepted.length + i + topUpRound * 7) % fullBlueprint.length];
+        neededSlots.push({
+          ...fallbackSlot,
+          slotNumber: accepted.length + i + 1,
+          angleHint: `${fallbackSlot.angleHint} — distinct angle top-up R${topUpRound + 1}#${i + 1}`,
+        });
+      }
+    }
+
+    const topUpBatches = groupBlueprintIntoMicroBatches(neededSlots, eliteMode);
+    let addedInRound = 0;
+    const topUpQueue = [...topUpBatches];
+    const topUpWorkers = Math.min(6, topUpQueue.length);
+
+    await Promise.all(
+      Array.from({ length: topUpWorkers }, async () => {
+        while (topUpQueue.length > 0 && accepted.length < total && !signal?.aborted) {
+          const batch = topUpQueue.shift();
+          if (!batch) break;
+          try {
+            const topUpRaw = await fetchMicroBatch(
+              batch.slots,
+              usedStems.slice(-20)
+            );
+            if (signal?.aborted) break;
+            await enqueueMerge(async () => {
+              const added = mergeUniqueBatch(topUpRaw, batch.slots);
+              addedInRound += added.length;
+              for (let sIdx = 0; sIdx < Math.min(added.length, batch.slots.length); sIdx++) {
+                pendingSlots.delete(batch.slots[sIdx].slotNumber);
+              }
+              await callbacks.onBatchReady(
+                [...accepted],
+                accepted.length,
+                total,
+                added,
+                Array.from(pendingSlots.values())
+              );
+            });
+          } catch (err) {
+            if (accepted.length === 0 && !hardErrorMsg) {
+              hardErrorMsg =
+                err instanceof Error ? err.message : 'Unable to generate test questions';
+            }
+          }
+        }
+      })
+    );
+
+    if (addedInRound === 0) {
+      await sleep(600);
       break;
     }
+  }
+
+  if (accepted.length === 0 && hardErrorMsg) {
+    callbacks.onError?.(hardErrorMsg);
   }
 
   return accepted.slice(0, total).map((q, idx) => ({
@@ -202,3 +363,5 @@ export async function runParallelTestGeneration(params: {
     questionNumber: String(idx + 1),
   }));
 }
+
+export const runParallelTestGeneration = runWaveTestGeneration;

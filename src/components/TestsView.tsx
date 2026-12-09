@@ -39,7 +39,7 @@ interface TestsViewProps {
   onRetakeWrong: (attempt: TestAttempt) => void;
 }
 
-const PRESET_COUNTS = [1, 5, 10, 20, 30, 65] as const;
+const PRESET_COUNTS = [5, 15, 30, 65] as const;
 const ELITE_COUNTS = [1, 3, 5, 10, 15] as const;
 const DIFFICULTIES: TestDifficulty[] = [
   'Fundamentals',
@@ -101,6 +101,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
     jobs,
     startTestGenerationJob,
     startPreloadedTest,
+    openGeneratedTestNow,
     resumeInProgressAttempt,
     discardTestAttempt,
     startPyqEvaluationJob,
@@ -210,7 +211,35 @@ export const TestsView: React.FC<TestsViewProps> = ({
     );
   };
 
-  const computedMinutes = Math.max(3, questionCount * 3);
+  const computedMinutes =
+    drillKind === 'standard' &&
+    builderMode === 'Full Mock' &&
+    questionCount === 65
+      ? 180
+      : Math.max(3, questionCount * 3);
+
+  const launchOfficialFull65Mock = () => {
+    setDrillKind('standard');
+    setBuilderMode('Full Mock');
+    setSubject('All Subjects (Full Mock)');
+    setValidCount(65);
+    setUntimed(false);
+    void startTestGenerationJob(
+      {
+        mode: 'Full Mock',
+        eliteMode: 'standard',
+        title: 'Official GATE CSE 2027 Mock (65Q)',
+        subject: 'All Subjects (Full Mock)',
+        topic: '10 GA (15M) + 55 Core CS (85M) Official Pattern',
+        difficulty: 'GATE Standard',
+        questionCount: 65,
+        questionMix: ['MCQ', 'MSQ', 'NAT'],
+        durationMinutes: 180,
+        untimed: false,
+      },
+      { openArena: false }
+    );
+  };
 
   const handleLaunchTest = () => {
     const finalCount = Math.min(
@@ -237,7 +266,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
           durationMinutes: Math.max(5, finalCount * 4),
           untimed,
         },
-        { openArena: true }
+        { openArena: false }
       );
       return;
     }
@@ -258,7 +287,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
           durationMinutes: Math.max(5, finalCount * 3),
           untimed,
         },
-        { openArena: true }
+        { openArena: false }
       );
       return;
     }
@@ -277,7 +306,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
           durationMinutes: Math.max(5, finalCount * 3),
           untimed,
         },
-        { openArena: true }
+        { openArena: false }
       );
       return;
     }
@@ -296,7 +325,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
           durationMinutes: Math.max(5, finalCount * 4),
           untimed,
         },
-        { openArena: true }
+        { openArena: false }
       );
       return;
     }
@@ -327,7 +356,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
       durationMinutes: computedMinutes,
       untimed,
     };
-    startTestGenerationJob(cfg, { openArena: true });
+    startTestGenerationJob(cfg, { openArena: false });
   };
 
   return (
@@ -341,30 +370,59 @@ export const TestsView: React.FC<TestsViewProps> = ({
         </p>
       </header>
 
-      {/* Active Background Test Generation Banner */}
+      {/* Active Parallel Wave Test Generation Banner (with Instant Play) */}
       {activeTestGenJobs.length > 0 && (
-        <div className="space-y-2">
-          {activeTestGenJobs.map((job) => (
-            <div
-              key={job.id}
-              className="rounded-2xl bg-[#ECECFD] border border-[#3A42F8]/20 px-4 py-3 flex items-center justify-between gap-3"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Loader2 className="w-4 h-4 animate-spin text-[#3A42F8] shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-[13px] font-bold text-[#0E0E12] truncate">
-                    {job.title}
-                  </p>
-                  <p className="text-[11.5px] text-[#3A42F8] font-semibold tabular-nums">
-                    Creating unique questions · {job.completedCount}/{job.totalCount}
-                  </p>
+        <div className="space-y-2.5">
+          {activeTestGenJobs.map((job) => {
+            const readyThreshold = Math.min(3, Math.max(1, job.totalCount));
+            const canInstantPlay =
+              Boolean(job.resultId) && job.completedCount >= readyThreshold;
+            return (
+              <div
+                key={job.id}
+                className="rounded-[22px] bg-white border border-[#3A42F8]/20 shadow-sm p-4 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Loader2 className="w-4 h-4 animate-spin text-[#3A42F8] shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-bold text-[#0E0E12] truncate">
+                        {job.title}
+                      </p>
+                      <p className="text-[11.5px] text-[#3A42F8] font-semibold tabular-nums">
+                        Generating {job.completedCount}/{job.totalCount} · {job.progressPercent}%
+                      </p>
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-xl bg-[#ECECFD] text-[#3A42F8] text-[11px] font-extrabold tabular-nums shrink-0">
+                    {job.progressPercent}%
+                  </span>
                 </div>
+
+                <div className="h-1.5 w-full rounded-full bg-[#F4F5FA] overflow-hidden">
+                  <div
+                    className="h-full hero-gradient transition-all duration-300"
+                    style={{ width: `${Math.max(4, job.progressPercent)}%` }}
+                  />
+                </div>
+
+                {canInstantPlay ? (
+                  <button
+                    type="button"
+                    onClick={() => openGeneratedTestNow(String(job.resultId))}
+                    className="w-full h-10 rounded-xl bg-[#0B0B0F] text-white text-[12.5px] font-bold flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.99] transition-transform"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-white" />
+                    Start Test Now (Live: {job.completedCount}/{job.totalCount} Ready)
+                  </button>
+                ) : (
+                  <p className="text-[11px] text-[#84889C] text-center font-medium">
+                    Instant Play unlocks once first {readyThreshold} questions finish...
+                  </p>
+                )}
               </div>
-              <span className="px-2.5 py-1 rounded-xl bg-white text-[#3A42F8] text-[11px] font-extrabold tabular-nums shrink-0">
-                {job.progressPercent}%
-              </span>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -407,6 +465,32 @@ export const TestsView: React.FC<TestsViewProps> = ({
       {/* 1. Create Test & Elite Drills */}
       {subTab === 'create' && (
         <div className="space-y-3 min-w-0">
+          {/* One-Tap Official 65-Q Full GATE Mock Card */}
+          <div className="bg-white rounded-[24px] border border-black/[0.05] shadow-sm p-4 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-[#3A42F8] shrink-0" />
+                <p className="text-[11px] font-bold text-[#3A42F8] truncate">
+                  Official Pattern · Instant Play
+                </p>
+              </div>
+              <p className="text-[14.5px] font-extrabold text-[#0E0E12] tracking-tight truncate mt-0.5">
+                Full 65-Q Official GATE CSE 2027 Mock
+              </p>
+              <p className="text-[11.5px] text-[#84889C] truncate">
+                180 min · 100 Marks (15M GA + 85M CS)
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={launchOfficialFull65Mock}
+              className="h-10 px-3.5 rounded-xl bg-[#0B0B0F] text-white text-[12px] font-bold inline-flex items-center gap-1.5 shrink-0 active:scale-[0.98] transition-transform"
+            >
+              <Play className="w-3.5 h-3.5 fill-white" />
+              Start 65Q
+            </button>
+          </div>
+
           {/* Calm 5-Mode Selector (Standard card + tidy 2x2 Elite Drills grid) */}
           <div className="bg-white rounded-[24px] border border-black/[0.05] shadow-sm p-3.5 space-y-2">
             <button
@@ -844,25 +928,34 @@ export const TestsView: React.FC<TestsViewProps> = ({
                   className="w-20 h-10 px-2 rounded-xl bg-[#F4F5FA] border border-black/[0.06] text-[15px] font-extrabold text-[#0E0E12] outline-none tabular-nums text-center shrink-0"
                 />
                 <div
-                  className={`flex-1 grid gap-1 ${
-                    drillKind === 'standard' ? 'grid-cols-6' : 'grid-cols-5'
+                  className={`flex-1 grid gap-1.5 ${
+                    drillKind === 'standard' ? 'grid-cols-4' : 'grid-cols-5'
                   }`}
                 >
                   {(drillKind === 'standard' ? PRESET_COUNTS : ELITE_COUNTS).map(
                     (n) => {
                       const active = questionCount === n;
+                      const label =
+                        drillKind === 'standard' && n === 65 ? '65 Full' : String(n);
                       return (
                         <button
                           key={n}
                           type="button"
-                          onClick={() => setValidCount(n)}
-                          className={`h-10 rounded-xl text-[12px] font-bold tabular-nums transition-colors ${
+                          onClick={() => {
+                            if (drillKind === 'standard' && n === 65) {
+                              setBuilderMode('Full Mock');
+                              setSubject('All Subjects (Full Mock)');
+                              setSelectedTopics([]);
+                            }
+                            setValidCount(n);
+                          }}
+                          className={`h-10 px-1 rounded-xl text-[11.5px] font-bold tabular-nums transition-colors whitespace-nowrap ${
                             active
                               ? 'bg-[#ECECFD] text-[#3A42F8]'
                               : 'bg-[#F4F5FA] text-[#2B2D38]'
                           }`}
                         >
-                          {n}
+                          {label}
                         </button>
                       );
                     }

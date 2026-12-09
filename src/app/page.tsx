@@ -73,6 +73,7 @@ export default function ApnaNilPage() {
     selectThread,
     startTestGenerationJob,
     startPreloadedTest,
+    openGeneratedTestNow,
     resumeInProgressAttempt,
     saveInProgressExam,
     submitExamAttempt,
@@ -317,10 +318,16 @@ export default function ApnaNilPage() {
         j.status === 'running' &&
         j.resultId === examTestId
     );
-    const totalBatches = Math.max(1, Math.ceil(examConfig.questionCount / 5));
+    const chunkSz =
+      examConfig.eliteMode === 'hybrid_crossover' ||
+      examConfig.eliteMode === 'step_lock' ||
+      examConfig.eliteMode === 'counterexample'
+        ? 2
+        : 3;
+    const totalBatches = Math.max(1, Math.ceil(examConfig.questionCount / chunkSz));
     const loadedBatches = Math.min(
       totalBatches,
-      Math.ceil(examQuestions.length / 5)
+      Math.ceil(examQuestions.length / chunkSz)
     );
 
     return (
@@ -433,13 +440,7 @@ export default function ApnaNilPage() {
       setReviewQuestionIndex(0);
       setReviewTestId(readyToast.resultId);
     } else if (readyToast.type === 'test_generation' && readyToast.resultId) {
-      const attempt = tests.find((t) => t.id === readyToast.resultId);
-      if (attempt && attempt.status === 'in_progress') {
-        resumeInProgressAttempt(attempt);
-      } else {
-        setTestsSubTab('create');
-        setActiveTab('tests');
-      }
+      openGeneratedTestNow(readyToast.resultId);
     } else if (readyToast.type === 'ai_chat' && readyToast.resultId) {
       void selectThread(readyToast.resultId);
       setActiveTab('ai');
@@ -478,42 +479,53 @@ export default function ApnaNilPage() {
           {/* Global Persistent Background Jobs Live % Banner */}
           {runningJobs.length > 0 && (
             <div className="mb-3 space-y-1.5">
-              {runningJobs.map((job) => (
-                <button
-                  key={job.id}
-                  type="button"
-                  onClick={() => {
-                    if (job.type === 'ai_chat' && job.resultId) {
-                      void selectThread(job.resultId);
-                      setActiveTab('ai');
-                    } else if (job.type === 'pyq_evaluation' && job.resultId) {
-                      setReviewQuestionIndex(0);
-                      setReviewTestId(job.resultId);
-                    } else if (job.type === 'test_generation' && job.resultId) {
-                      const attempt = tests.find((t) => t.id === job.resultId);
-                      if (attempt && attempt.questions.length > 0) {
-                        resumeInProgressAttempt(attempt);
-                      } else {
-                        setTestsSubTab('create');
-                        setActiveTab('tests');
+              {runningJobs.map((job) => {
+                const canStartNow =
+                  job.type === 'test_generation' &&
+                  Boolean(job.resultId) &&
+                  job.completedCount >= Math.min(3, Math.max(1, job.totalCount));
+                return (
+                  <button
+                    key={job.id}
+                    type="button"
+                    onClick={() => {
+                      if (job.type === 'ai_chat' && job.resultId) {
+                        void selectThread(job.resultId);
+                        setActiveTab('ai');
+                      } else if (job.type === 'pyq_evaluation' && job.resultId) {
+                        setReviewQuestionIndex(0);
+                        setReviewTestId(job.resultId);
+                      } else if (job.type === 'test_generation' && job.resultId) {
+                        if (canStartNow) {
+                          openGeneratedTestNow(String(job.resultId));
+                        } else {
+                          setTestsSubTab('create');
+                          setActiveTab('tests');
+                        }
                       }
-                    }
-                  }}
-                  className="w-full rounded-[18px] bg-white/95 border border-[#3A42F8]/20 shadow-sm px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#3A42F8] shrink-0" />
-                    <span className="text-[12px] font-bold text-[#0E0E12] truncate">
-                      {job.type === 'ai_chat'
-                        ? 'ApnaNil AI Writing...'
-                        : `${job.title} • ${job.progressPercent}% (${job.completedCount}/${job.totalCount})`}
-                    </span>
-                  </div>
-                  <span className="px-2 py-0.5 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[10.5px] font-extrabold shrink-0 tabular-nums">
-                    {job.type === 'ai_chat' ? 'Live' : `${job.progressPercent}%`}
-                  </span>
-                </button>
-              ))}
+                    }}
+                    className="w-full rounded-[18px] bg-white/95 border border-[#3A42F8]/20 shadow-sm px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#3A42F8] shrink-0" />
+                      <span className="text-[12px] font-bold text-[#0E0E12] truncate">
+                        {job.type === 'ai_chat'
+                          ? 'ApnaNil AI Writing...'
+                          : `${job.title} • ${job.progressPercent}% (${job.completedCount}/${job.totalCount})`}
+                      </span>
+                    </div>
+                    {canStartNow ? (
+                      <span className="px-2.5 py-1 rounded-xl bg-[#0B0B0F] text-white text-[10.5px] font-bold shrink-0 whitespace-nowrap">
+                        Start Test Now
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[10.5px] font-extrabold shrink-0 tabular-nums">
+                        {job.type === 'ai_chat' ? 'Live' : `${job.progressPercent}%`}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           )}
 

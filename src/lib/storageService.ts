@@ -91,6 +91,7 @@ export function createZeroProfile(overrides?: Partial<UserProfile>): UserProfile
     weakSubjects: [],
     responseMode: 'AIR 10 Professor',
     diagramMode: 'Visual Diagrams ON',
+    reasoningLevel: 'low',
     focusSubject: 'Choose Focus',
     lastActiveDate: '',
     activityDates: [],
@@ -304,6 +305,10 @@ export async function loadProfile(uid?: string): Promise<UserProfile> {
           d.diagramMode === 'Skip Diagrams'
             ? 'Skip Diagrams'
             : 'Visual Diagrams ON',
+        reasoningLevel:
+          d.reasoningLevel === 'high' || d.reasoningLevel === 'max'
+            ? d.reasoningLevel
+            : 'low',
         focusSubject: String(d.focusSubject || zero.focusSubject),
         lastActiveDate: String(d.lastActiveDate || ''),
         activityDates,
@@ -368,6 +373,7 @@ export async function saveProfile(
         weakSubjects: synced.weakSubjects.slice(0, 20),
         responseMode: synced.responseMode,
         diagramMode: synced.diagramMode,
+        reasoningLevel: synced.reasoningLevel || 'low',
         focusSubject: synced.focusSubject.slice(0, 120),
         avatarUrl: synced.avatarUrl ? synced.avatarUrl.slice(0, 120000) : '',
         userPhotoUrl: synced.userPhotoUrl
@@ -947,6 +953,7 @@ export async function persistChatTurn(params: {
           if (m.syllabusTag) payload.syllabusTag = m.syllabusTag.slice(0, 120);
           if (m.revisionNote) payload.revisionNote = m.revisionNote.slice(0, 3000);
           if (m.mermaidCode) payload.mermaidCode = m.mermaidCode.slice(0, 4000);
+          if (m.thinkingTrace) payload.thinkingTrace = m.thinkingTrace.slice(0, 12000);
           if (m.skillName) payload.skillName = m.skillName.slice(0, 100);
           if (m.sourceLabel) payload.sourceLabel = m.sourceLabel.slice(0, 100);
           if (m.isAutoQuestion) payload.isAutoQuestion = true;

@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
-import { AISkill, ChatMessage, UserProfile } from '@/types';
+import { AISkill, ChatMessage, ReasoningLevel, UserProfile } from '@/types';
 import { parseStructuredAiOutput } from '@/lib/aiTags';
+import { resolveSubqModel } from '@/lib/generateTestServer';
 
 export const runtime = 'nodejs';
 
@@ -11,6 +12,7 @@ interface ChatRequestBody {
   images?: string[];
   activeSkill?: AISkill | null;
   profile?: UserProfile;
+  reasoningLevel?: ReasoningLevel;
 }
 
 function normalizeEndpoint(baseUrl: string): string {
@@ -56,15 +58,29 @@ export async function POST(req: NextRequest) {
       .filter((u) => typeof u === 'string' && u.startsWith('data:image/'))
       .slice(0, 15);
 
+    const rawReasoning =
+      body.reasoningLevel || profile?.reasoningLevel || 'low';
+    const reasoningEffort: ReasoningLevel =
+      rawReasoning === 'high' || rawReasoning === 'max' ? rawReasoning : 'low';
+
     const apiKey = (process.env.SUBQ_API_KEY || '').trim();
     const baseUrl = (process.env.SUBQ_BASE_URL || 'https://api.subq.ai/v1').trim();
-    const model = (process.env.SUBQ_MODEL || 'subq-savant-1.4').trim();
+    const model = resolveSubqModel();
 
     if (!apiKey) {
       const fullText = buildOfflineStructuredString(userText || '', profile, activeSkill);
       const parsed = parseStructuredAiOutput(fullText);
       const stream = new ReadableStream({
         async start(controller) {
+          if (reasoningEffort !== 'low') {
+            controller.enqueue(
+              encoder.encode(
+                `data: ${JSON.stringify({
+                  thinkingDelta: `Evaluating GATE CSE 2027 constraints at reasoning_effort="${reasoningEffort}"...`,
+                })}\n\n`
+              )
+            );
+          }
           const words = parsed.content.split(' ');
           for (let i = 0; i < words.length; i += 4) {
             const chunk = words.slice(i, i + 4).join(' ') + ' ';
@@ -130,6 +146,7 @@ Highlight tags (optional): [GATE_TRAP]...[/GATE_TRAP], [FORMULA]...[/FORMULA], [
       },
       body: JSON.stringify({
         model,
+        reasoning_effort: reasoningEffort,
         stream: true,
         messages: [
           { role: 'system', content: systemPrompt },
@@ -171,7 +188,17 @@ Highlight tags (optional): [GATE_TRAP]...[/GATE_TRAP], [FORMULA]...[/FORMULA], [
 
               try {
                 const parsedLine = JSON.parse(dataStr);
-                const delta = parsedLine?.choices?.[0]?.delta?.content || '';
+                const deltaObj = parsedLine?.choices?.[0]?.delta;
+                const thinkingDelta =
+                  deltaObj?.reasoning || deltaObj?.reasoning_content || '';
+                if (thinkingDelta) {
+                  controller.enqueue(
+                    encoder.encode(
+                      `data: ${JSON.stringify({ thinkingDelta })}\n\n`
+                    )
+                  );
+                }
+                const delta = deltaObj?.content || '';
                 if (delta) {
                   fullAccumulated += delta;
                   controller.enqueue(

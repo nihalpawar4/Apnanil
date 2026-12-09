@@ -212,6 +212,7 @@ export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  thinkingTrace?: string;
   imageDataUrl?: string;
   imageDataUrls?: string[];
   trapAlert?: string;
@@ -264,6 +265,25 @@ export interface SavedNote {
 export type LanguageMode = 'English' | 'Hinglish';
 export type ResponseMode = 'AIR 10 Professor' | 'Sprint Fast';
 export type DiagramMode = 'Visual Diagrams ON' | 'Skip Diagrams';
+export type ReasoningLevel = 'low' | 'high' | 'max';
+
+export interface SlotSpec {
+  slotNumber: number;
+  section: 'GA' | 'CS';
+  subject: string;
+  secondarySubject?: string;
+  topic: string;
+  marks: 1 | 2;
+  type: QuestionType;
+  eliteMode: EliteModeKind;
+  angleHint: string;
+}
+
+export interface MicroBatchSpec {
+  batchId: string;
+  batchIndex: number;
+  slots: SlotSpec[];
+}
 
 export interface UserProfile {
   displayName: string;
@@ -279,6 +299,7 @@ export interface UserProfile {
   weakSubjects: string[];
   responseMode: ResponseMode;
   diagramMode: DiagramMode;
+  reasoningLevel?: ReasoningLevel;
   focusSubject: string;
   lastActiveDate: string;
   activityDates?: string[];

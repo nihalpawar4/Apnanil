@@ -3,6 +3,7 @@ import {
   GenerateBatchBody,
   generateTestBatch,
   normalizeEndpoint,
+  resolveSubqModel,
 } from '@/lib/generateTestServer';
 import { sanitizeAndParseJson } from '@/lib/jsonRepair';
 
@@ -27,7 +28,7 @@ export async function POST(req: NextRequest) {
       const baseUrl = (
         process.env.SUBQ_BASE_URL || 'https://api.subq.ai/v1'
       ).trim();
-      const model = (process.env.SUBQ_MODEL || 'subq-savant-1.4').trim();
+      const model = resolveSubqModel();
 
       if (!apiKey) {
         return NextResponse.json({
@@ -60,6 +61,7 @@ Return ONLY valid JSON:
           },
           body: JSON.stringify({
             model,
+            reasoning_effort: 'low',
             messages: [
               { role: 'system', content: systemPrompt },
               { role: 'user', content: userPrompt },

@@ -20,6 +20,7 @@ import {
   ChevronLeft,
   ChevronDown,
   Trash2,
+  Brain,
 } from 'lucide-react';
 import {
   AISkill,
@@ -27,6 +28,7 @@ import {
   ChatMessage,
   ChatThread,
   PendingAiQuestion,
+  ReasoningLevel,
   SavedNote,
   UserProfile,
 } from '@/types';
@@ -111,11 +113,16 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
   const [savedToast, setSavedToast] = useState<string | null>(null);
   const [activeReturnTarget, setActiveReturnTarget] =
     useState<AiReturnTarget | null>(null);
+  const [expandedThinkingIds, setExpandedThinkingIds] = useState<
+    Record<string, boolean>
+  >({});
 
   const threadStream = streamingByThread[activeThreadId];
   const sending = Boolean(threadStream?.sending);
   const streamingContent = threadStream?.streamingContent || '';
+  const streamingThinking = threadStream?.streamingThinking || '';
   const errorMsg = localErrorMsg || threadStream?.errorMsg || null;
+  const activeReasoning: ReasoningLevel = profile.reasoningLevel || 'low';
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -281,8 +288,14 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
 
   const shortModeLabel = (() => {
     const raw = activeSkill?.name || 'AIR 10 Mode';
-    if (raw.includes('AIR 10')) return 'AIR 10 Mode';
-    return raw.length > 22 ? `${raw.slice(0, 20)}…` : raw;
+    const base = raw.includes('AIR 10')
+      ? 'AIR 10 Mode'
+      : raw.length > 18
+        ? `${raw.slice(0, 16)}…`
+        : raw;
+    if (activeReasoning === 'high') return `${base} · Deep`;
+    if (activeReasoning === 'max') return `${base} · Max`;
+    return base;
   })();
 
   return (
@@ -489,6 +502,36 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                 )}
 
                 <div className="swiss-card p-4 sm:p-5 space-y-3 min-w-0">
+                  {msg.thinkingTrace && (
+                    <div className="rounded-[16px] bg-[#F4F5FA] border border-black/[0.04] overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedThinkingIds((prev) => ({
+                            ...prev,
+                            [msg.id]: !prev[msg.id],
+                          }))
+                        }
+                        className="w-full px-3 py-2 flex items-center justify-between text-[11.5px] font-bold text-[#52566B]"
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <Brain className="w-3.5 h-3.5 text-[#3A42F8]" />
+                          Thinking process
+                        </span>
+                        <ChevronDown
+                          className={`w-3.5 h-3.5 transition-transform ${
+                            expandedThinkingIds[msg.id] ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                      {expandedThinkingIds[msg.id] && (
+                        <div className="px-3 pb-3 max-h-48 overflow-y-auto text-[11.5px] leading-relaxed text-[#52566B] font-mono whitespace-pre-wrap border-t border-black/[0.04] pt-2">
+                          {msg.thinkingTrace}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {msg.formulaBlock && (
                     <div className="rounded-[18px] bg-[#FAF9FE] border border-black/[0.04] p-3.5 min-w-0">
                       <MathMarkdown content={msg.formulaBlock} />
@@ -656,15 +699,39 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
         )}
 
         {sending && (
-          <div className="swiss-card p-4 space-y-2 min-w-0">
-            <p className="text-[11.5px] font-bold text-[#3A42F8]">
-              ApnaNil ({profile.responseMode}) streaming...
-            </p>
+          <div className="swiss-card p-4 space-y-2.5 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11.5px] font-bold text-[#3A42F8] inline-flex items-center gap-1.5">
+                <Brain className="w-3.5 h-3.5" />
+                ApnaNil (
+                {activeReasoning === 'max'
+                  ? 'Max Proof'
+                  : activeReasoning === 'high'
+                    ? 'Deep'
+                    : 'Fast'}
+                ) streaming...
+              </p>
+            </div>
+            {streamingThinking && (
+              <details
+                open={!streamingContent}
+                className="rounded-[14px] bg-[#F4F5FA] border border-black/[0.04] p-2.5"
+              >
+                <summary className="text-[11px] font-bold text-[#52566B] cursor-pointer select-none">
+                  Thinking...
+                </summary>
+                <div className="mt-1.5 max-h-36 overflow-y-auto text-[11px] leading-relaxed text-[#52566B] font-mono whitespace-pre-wrap">
+                  {streamingThinking}
+                </div>
+              </details>
+            )}
             {streamingContent ? (
               <MathMarkdown content={formatStreamingAiMarkdown(streamingContent)} />
             ) : (
               <p className="text-[13px] text-[#84889C]">
-                Deriving steps &amp; checking IIT traps...
+                {streamingThinking
+                  ? 'Synthesizing final answer...'
+                  : 'Deriving steps & checking IIT traps...'}
               </p>
             )}
           </div>
@@ -959,6 +1026,39 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                       {rm === 'AIR 10 Professor' ? 'Professor Depth' : 'Sprint Fast'}
                     </button>
                   ))}
+                </div>
+
+                <div className="space-y-1">
+                  <p className="text-[11px] font-bold text-[#84889C]">
+                    Reasoning Depth (subq-savant-1.4)
+                  </p>
+                  <div className="grid grid-cols-3 gap-1.5 bg-[#F4F5FA] p-1 rounded-2xl">
+                    {(
+                      [
+                        { id: 'low', label: 'Fast' },
+                        { id: 'high', label: 'Deep' },
+                        { id: 'max', label: 'Max' },
+                      ] as const
+                    ).map((lvl) => (
+                      <button
+                        key={lvl.id}
+                        type="button"
+                        onClick={() =>
+                          onUpdateProfile({
+                            ...profile,
+                            reasoningLevel: lvl.id,
+                          })
+                        }
+                        className={`h-9 rounded-xl text-[12px] font-semibold transition-all inline-flex items-center justify-center gap-1 ${
+                          activeReasoning === lvl.id
+                            ? 'bg-[#0E0E12] text-white shadow-sm'
+                            : 'text-[#62667A]'
+                        }`}
+                      >
+                        {lvl.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">

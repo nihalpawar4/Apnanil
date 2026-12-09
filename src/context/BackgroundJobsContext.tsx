@@ -23,6 +23,7 @@ import {
   PyqSolution,
   Question,
   SavedNote,
+  SlotSpec,
   TestAttempt,
   TestConfig,
   UserProfile,
@@ -73,13 +74,14 @@ import {
   stripUnwantedBracketMarkers,
 } from '@/lib/aiTags';
 import { GateRPyqItem } from '@/lib/pyqLoader';
-import { runParallelTestGeneration } from '@/lib/testRunner';
+import { runWaveTestGeneration } from '@/lib/testRunner';
 import { evaluateTestAttempt, isKeyPendingQuestion } from '@/lib/scoring';
 import { DEFAULT_SKILLS } from '@/data/defaultSkills';
 
 export interface StreamingThreadState {
   sending: boolean;
   streamingContent: string;
+  streamingThinking?: string;
   errorMsg: string | null;
 }
 
@@ -177,9 +179,11 @@ interface BackgroundJobsContextValue {
       openArena?: boolean;
       resumeAttempt?: TestAttempt;
       existingJobId?: string;
+      resumeSlots?: SlotSpec[];
     }
   ) => Promise<string>;
   startPreloadedTest: (config: TestConfig, qs: Question[]) => Promise<string>;
+  openGeneratedTestNow: (testId: string) => void;
   resumeInProgressAttempt: (attempt: TestAttempt) => void;
   discardTestAttempt: (testId: string) => Promise<void>;
   saveInProgressExam: (params: {
@@ -281,6 +285,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
   const threadsRef = useRef<ChatThread[]>(threads);
   const activeEvalIdsRef = useRef<Set<string>>(new Set());
   const activeGenIdsRef = useRef<Set<string>>(new Set());
+  const jobsRef = useRef<BackgroundJob[]>(jobs);
   const examConfigRef = useRef<TestConfig | null>(examConfig);
   const examTestIdRef = useRef<string | null>(examTestId);
   const examQuestionsRef = useRef<Question[]>(examQuestions);
@@ -288,6 +293,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
   uidRef.current = uid;
   profileRef.current = profile;
   testsRef.current = tests;
+  jobsRef.current = jobs;
   questionBankRef.current = questionBank;
   pyqSolutionsRef.current = pyqSolutions;
   pyqMutationsRef.current = pyqMutations;
@@ -675,6 +681,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
         openArena?: boolean;
         resumeAttempt?: TestAttempt;
         existingJobId?: string;
+        resumeSlots?: SlotSpec[];
       }
     ): Promise<string> => {
       const testId = options?.resumeAttempt?.id || `test-${Date.now()}`;
@@ -686,7 +693,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
       const totalCount = config.questionCount;
       const createdAt = options?.resumeAttempt?.createdAt || new Date().toISOString();
 
-      if (options?.openArena !== false) {
+      if (options?.openArena === true) {
         setExamTestId(testId);
         setExamConfig(config);
         setExamQuestions(existingQuestions);
@@ -705,18 +712,29 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
             : 0,
         resultId: testId,
         targetTab: 'tests',
-        payload: { testConfig: config, testId },
+        payload: {
+          testConfig: config,
+          testId,
+          ...(options?.resumeSlots ? { remainingSlots: options.resumeSlots } : {}),
+        },
         createdAt,
         updatedAt: new Date().toISOString(),
       });
 
       try {
-        const finalQuestions = await runParallelTestGeneration({
+        const finalQuestions = await runWaveTestGeneration({
           testConfig: config,
           testId,
           existingQuestions,
+          resumeSlots: options?.resumeSlots,
           callbacks: {
-            onBatchReady: async (allSoFar, doneCount, total, latestBatch) => {
+            onBatchReady: async (
+              allSoFar,
+              doneCount,
+              total,
+              latestBatch,
+              remainingSlots
+            ) => {
               if (examTestIdRef.current === testId) {
                 setExamQuestions(allSoFar);
               }
@@ -776,7 +794,11 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
                 progressPercent: finished ? 100 : pct,
                 resultId: testId,
                 targetTab: 'tests',
-                payload: { testConfig: config, testId },
+                payload: {
+                  testConfig: config,
+                  testId,
+                  remainingSlots,
+                },
                 createdAt,
                 updatedAt: new Date().toISOString(),
               });
@@ -905,7 +927,12 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
 
       setStreamingByThread((prev) => ({
         ...prev,
-        [targetThreadId]: { sending: true, streamingContent: '', errorMsg: null },
+        [targetThreadId]: {
+          sending: true,
+          streamingContent: '',
+          streamingThinking: '',
+          errorMsg: null,
+        },
       }));
 
       const jobId = `job-ai-${Date.now()}`;
@@ -934,6 +961,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
             images: attached,
             activeSkill: params.activeSkill,
             profile: profileRef.current,
+            reasoningLevel: profileRef.current.reasoningLevel || 'low',
           }),
         });
 
@@ -947,6 +975,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
         const decoder = new TextDecoder();
         let sseBuf = '';
         let rawStream = '';
+        let rawThinking = '';
         let finalParsed: {
           content?: string;
           trapAlert?: string;
@@ -970,6 +999,18 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
             try {
               const payload = JSON.parse(line.slice(5).trim());
               if (payload.error) throw new Error(payload.error);
+              if (payload.thinkingDelta) {
+                rawThinking += payload.thinkingDelta;
+                setStreamingByThread((prev) => ({
+                  ...prev,
+                  [targetThreadId]: {
+                    sending: true,
+                    streamingContent: rawStream,
+                    streamingThinking: rawThinking,
+                    errorMsg: null,
+                  },
+                }));
+              }
               if (payload.delta) {
                 rawStream += payload.delta;
                 setStreamingByThread((prev) => ({
@@ -977,6 +1018,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
                   [targetThreadId]: {
                     sending: true,
                     streamingContent: rawStream,
+                    streamingThinking: rawThinking,
                     errorMsg: null,
                   },
                 }));
@@ -998,6 +1040,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
           id: `a-${Date.now()}`,
           role: 'assistant',
           content: cleanedContent || 'Response ready.',
+          thinkingTrace: rawThinking.trim() || undefined,
           trapAlert: finalParsed?.trapAlert || fallbackParsed.trapAlert,
           formulaBlock: finalParsed?.formulaBlock || fallbackParsed.formulaBlock,
           shortcutLabel: finalParsed?.shortcutLabel || fallbackParsed.shortcutLabel,
@@ -1028,7 +1071,12 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
 
         setStreamingByThread((prev) => ({
           ...prev,
-          [targetThreadId]: { sending: false, streamingContent: '', errorMsg: null },
+          [targetThreadId]: {
+            sending: false,
+            streamingContent: '',
+            streamingThinking: '',
+            errorMsg: null,
+          },
         }));
 
         await upsertJob({
@@ -1169,10 +1217,14 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
             const targetTestId = String(job.payload.testId || job.resultId || '');
             const existingAttempt = t.find((x) => x.id === targetTestId);
             if (!existingAttempt || existingAttempt.questions.length < cfg.questionCount) {
+              const resumeSlots = Array.isArray(job.payload.remainingSlots)
+                ? (job.payload.remainingSlots as SlotSpec[])
+                : undefined;
               void startTestGenerationJob(cfg, {
                 openArena: false,
                 resumeAttempt: existingAttempt,
                 existingJobId: job.id,
+                resumeSlots,
               });
             } else {
               await upsertJob({
@@ -1258,24 +1310,66 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
     []
   );
 
+  const openGeneratedTestNow = useCallback((testId: string) => {
+    const attempt = testsRef.current.find((t) => t.id === testId);
+    const genJob = jobsRef.current.find(
+      (j) =>
+        j.type === 'test_generation' &&
+        (j.resultId === testId || j.payload?.testId === testId)
+    );
+    const cfg = genJob?.payload?.testConfig as TestConfig | undefined;
+    const qs = attempt?.questions || [];
+    if (!attempt && !cfg) return;
+    setExamTestId(testId);
+    setExamQuestions(qs);
+    if (cfg) {
+      setExamConfig(cfg);
+    } else if (attempt) {
+      const firstQ = qs[0];
+      setExamConfig({
+        mode: attempt.mode,
+        eliteMode: firstQ?.eliteMode || 'standard',
+        secondarySubject: firstQ?.secondarySubject,
+        title: attempt.title,
+        subject: attempt.subject,
+        topic: attempt.topic || 'Live Wave Test',
+        questionCount: genJob?.totalCount || qs.length,
+        questionMix: ['MCQ', 'MSQ', 'NAT'],
+        durationMinutes: Math.max(
+          1,
+          Math.ceil((attempt.remainingSec ?? qs.length * 180) / 60)
+        ),
+      });
+    }
+  }, []);
+
   const resumeInProgressAttempt = useCallback((attempt: TestAttempt) => {
+    const genJob = jobsRef.current.find(
+      (j) =>
+        j.type === 'test_generation' &&
+        (j.resultId === attempt.id || j.payload?.testId === attempt.id) &&
+        j.status === 'running'
+    );
+    const cfg = genJob?.payload?.testConfig as TestConfig | undefined;
     setExamTestId(attempt.id);
     setExamQuestions(attempt.questions);
     const firstQ = attempt.questions[0];
-    setExamConfig({
-      mode: attempt.mode,
-      eliteMode: firstQ?.eliteMode || 'standard',
-      secondarySubject: firstQ?.secondarySubject,
-      title: attempt.title,
-      subject: attempt.subject,
-      topic: attempt.topic || 'Resumed Test',
-      questionCount: attempt.questions.length,
-      questionMix: ['MCQ', 'MSQ', 'NAT'],
-      durationMinutes: Math.max(
-        1,
-        Math.ceil((attempt.remainingSec ?? attempt.questions.length * 180) / 60)
-      ),
-    });
+    setExamConfig(
+      cfg || {
+        mode: attempt.mode,
+        eliteMode: firstQ?.eliteMode || 'standard',
+        secondarySubject: firstQ?.secondarySubject,
+        title: attempt.title,
+        subject: attempt.subject,
+        topic: attempt.topic || 'Resumed Test',
+        questionCount: genJob?.totalCount || attempt.questions.length,
+        questionMix: ['MCQ', 'MSQ', 'NAT'],
+        durationMinutes: Math.max(
+          1,
+          Math.ceil((attempt.remainingSec ?? attempt.questions.length * 180) / 60)
+        ),
+      }
+    );
   }, []);
 
   const discardTestAttempt = useCallback(async (testId: string) => {
@@ -1582,6 +1676,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
         mutatePyq,
         startTestGenerationJob,
         startPreloadedTest,
+        openGeneratedTestNow,
         resumeInProgressAttempt,
         discardTestAttempt,
         saveInProgressExam,
