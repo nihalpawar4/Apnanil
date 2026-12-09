@@ -15,6 +15,8 @@ import {
   Check,
   X,
   AlertTriangle,
+  ChevronDown,
+  MoreVertical,
 } from 'lucide-react';
 import { AISkill, Question, SavedNote, TestAttempt } from '@/types';
 import { isKeyPendingQuestion, isQuestionCorrect } from '@/lib/scoring';
@@ -36,6 +38,8 @@ interface VaultViewProps {
   onUseSkillInAi: (skillId: string) => void;
   onAskQuestionInAi: (q: Question) => void;
 }
+
+type BankFilter = 'ALL' | 'VERIFIED_PYQ' | 'APNANIL_AI';
 
 export const VaultView: React.FC<VaultViewProps> = ({
   tests,
@@ -59,12 +63,11 @@ export const VaultView: React.FC<VaultViewProps> = ({
     clearQuestionBank,
   } = useBackgroundJobs();
 
-  const [section, setSection] = useState<'history' | 'bank' | 'notes' | 'skills'>(
-    'history'
-  );
-  const [bankFilter, setBankFilter] = useState<
-    'ALL' | 'VERIFIED_PYQ' | 'APNANIL_AI'
-  >('ALL');
+  const [section, setSection] = useState<'history' | 'bank' | 'notes'>('history');
+  const [bankFilter, setBankFilter] = useState<BankFilter>('ALL');
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [skillsSheetOpen, setSkillsSheetOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [cleaningAction, setCleaningAction] = useState<'dedupe' | 'clear' | null>(
     null
@@ -81,14 +84,22 @@ export const VaultView: React.FC<VaultViewProps> = ({
     bankFilter === 'ALL' ? true : q.source === bankFilter
   );
 
-  const filterLabel =
-    bankFilter === 'ALL'
-      ? 'All Saved'
-      : bankFilter === 'VERIFIED_PYQ'
-        ? 'Verified PYQs'
-        : 'ApnaNil AI Practice';
+  const filterCounts: Record<BankFilter, number> = {
+    ALL: questionBank.length,
+    VERIFIED_PYQ: questionBank.filter((q) => q.source === 'VERIFIED_PYQ').length,
+    APNANIL_AI: questionBank.filter((q) => q.source === 'APNANIL_AI').length,
+  };
+
+  const filterLabels: Record<BankFilter, string> = {
+    ALL: 'All Saved',
+    VERIFIED_PYQ: 'Verified PYQs',
+    APNANIL_AI: 'ApnaNil AI Practice',
+  };
+
+  const activeFilterLabel = filterLabels[bankFilter];
 
   const handleRemoveDuplicates = async () => {
+    setMenuOpen(false);
     if (cleaningAction) return;
     setCleaningAction('dedupe');
     try {
@@ -119,51 +130,79 @@ export const VaultView: React.FC<VaultViewProps> = ({
   };
 
   return (
-    <div className="pb-[calc(6.5rem+env(safe-area-inset-bottom))] md:pb-10 space-y-4 max-w-full min-w-0">
-      <header className="pt-2">
-        <h1 className="text-[22px] font-extrabold tracking-tight text-[#0E0E12]">
-          Revision Vault
-        </h1>
-        <p className="text-[12.5px] text-[#84889C]">
-          Past test reports, auto-saved question bank, trap notes &amp; custom skills
-        </p>
+    <div className="pb-[calc(6.5rem+env(safe-area-inset-bottom))] md:pb-10 space-y-3.5 max-w-full min-w-0">
+      <header className="pt-2 flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="text-[22px] font-extrabold tracking-tight text-[#0E0E12]">
+            Revision Vault
+          </h1>
+          <p className="text-[12.5px] text-[#84889C] truncate">
+            Test reports, saved questions &amp; notes
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setSkillsSheetOpen(true)}
+          className="h-9 px-3 rounded-xl bg-white/90 border border-[#E6E8F2] text-[12px] font-semibold text-[#2B2D38] hover:bg-white inline-flex items-center gap-1.5 shrink-0"
+        >
+          <Sparkles className="w-3.5 h-3.5 text-[#3A42F8]" />
+          <span>Skills</span>
+          <span className="text-[11px] font-bold text-[#84889C] tabular-nums">
+            {skills.length}
+          </span>
+        </button>
       </header>
 
       {toastMsg && (
-        <div className="rounded-[16px] bg-[#E7F8EE] border border-[#177A48]/15 px-3.5 py-2 text-[#177A48] text-[12px] font-bold flex items-center gap-2">
+        <div className="rounded-2xl bg-[#E7F8EE] border border-[#177A48]/15 px-3.5 py-2 text-[#177A48] text-[12px] font-bold flex items-center gap-2">
           <Check className="w-4 h-4 shrink-0" />
           <span>{toastMsg}</span>
         </div>
       )}
 
-      {/* Edge-to-edge scrolling horizontal section tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar flex-nowrap -mx-4 px-4 after:content-[''] after:w-2 after:shrink-0">
-        {[
-          { id: 'history', label: `History (${submittedTests.length})` },
-          { id: 'bank', label: `Question Bank (${questionBank.length})` },
-          { id: 'notes', label: `Notes & Traps (${notes.length})` },
-          { id: 'skills', label: `Skills (${skills.length})` },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setSection(tab.id as typeof section)}
-            className={`h-9 px-3.5 rounded-full text-[12.5px] font-semibold shrink-0 whitespace-nowrap transition-colors ${
-              section === tab.id
-                ? 'bg-[#0B0B0F] text-white'
-                : 'bg-white text-[#2B2D38] border border-black/[0.06]'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
+      {/* Row 1 — Full-Width 3-Tab Segmented Control */}
+      <div className="bg-white/80 p-1 rounded-2xl border border-[#EAEBF4] grid grid-cols-3 gap-1">
+        {(
+          [
+            { id: 'history', label: 'History', count: submittedTests.length },
+            { id: 'bank', label: 'Bank', count: questionBank.length },
+            { id: 'notes', label: 'Notes', count: notes.length },
+          ] as const
+        ).map((tab) => {
+          const active = section === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                setSection(tab.id);
+                setMenuOpen(false);
+              }}
+              className={`h-9 px-2 rounded-xl text-[12.5px] font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                active
+                  ? 'bg-[#0E0E12] text-white shadow-sm'
+                  : 'text-[#62667A] hover:text-[#0E0E12]'
+              }`}
+            >
+              <span>{tab.label}</span>
+              <span
+                className={`text-[11px] font-bold tabular-nums ${
+                  active ? 'text-white/70' : 'text-[#84889C]'
+                }`}
+              >
+                {tab.count}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
-      {/* 1. History Section (with individual delete) */}
+      {/* 1. History Section */}
       {section === 'history' && (
-        <div className="space-y-2.5 min-w-0">
+        <div className="space-y-3 min-w-0">
           {submittedTests.length === 0 ? (
-            <div className="swiss-card p-6 text-center text-[13px] text-[#84889C]">
+            <div className="bg-white rounded-[24px] border border-black/[0.04] p-6 text-center text-[13px] text-[#84889C]">
               No completed tests yet. Submit a mock or timed PYQ test to see your
               review history here.
             </div>
@@ -180,32 +219,30 @@ export const VaultView: React.FC<VaultViewProps> = ({
               ).length;
 
               return (
-                <div key={attempt.id} className="swiss-card p-4 space-y-2.5 min-w-0">
+                <div
+                  key={attempt.id}
+                  className="bg-white rounded-[24px] border border-black/[0.05] shadow-sm p-4 space-y-2.5 min-w-0"
+                >
                   <div className="flex items-start justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => onOpenReview(attempt.id)}
-                      className="text-left min-w-0 flex-1"
+                      className="text-left min-w-0 flex-1 space-y-1"
                     >
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <p className="text-[14.5px] font-bold text-[#0E0E12] truncate">
-                          {attempt.title}
-                        </p>
-                        {isEvaluating ? (
-                          <span className="px-2 py-0.5 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[10.5px] font-bold inline-flex items-center gap-1 animate-pulse whitespace-nowrap">
-                            <Loader2 className="w-3 h-3 animate-spin" />
-                            Checking {evalDone}/{evalTotal}...
-                          </span>
-                        ) : (
-                          <span className="px-2 py-0.5 rounded-full bg-[#E7F8EE] text-[#177A48] text-[10.5px] font-bold whitespace-nowrap">
-                            Result Ready • Score {attempt.score}/{attempt.maxScore}
-                          </span>
-                        )}
+                      <div className="flex items-center gap-2 text-[11.5px] font-semibold text-[#84889C]">
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                            isEvaluating ? 'bg-[#3A42F8] animate-pulse' : 'bg-[#177A48]'
+                          }`}
+                        />
+                        <span className="truncate">
+                          {isEvaluating
+                            ? `Checking ${evalDone}/${evalTotal}...`
+                            : `Score ${attempt.score}/${attempt.maxScore} · ${attempt.accuracy}% Accuracy · ${attempt.totalQuestions} Qs`}
+                        </span>
                       </div>
-                      <p className="text-[12px] text-[#84889C] mt-0.5 tabular-nums">
-                        {isEvaluating
-                          ? `Evaluating answers in background • ${attempt.totalQuestions} Qs`
-                          : `Accuracy ${attempt.accuracy}% • ${attempt.totalQuestions} Qs`}
+                      <p className="text-[14.5px] font-bold text-[#0E0E12] truncate">
+                        {attempt.title}
                       </p>
                     </button>
 
@@ -216,18 +253,18 @@ export const VaultView: React.FC<VaultViewProps> = ({
                         showToast('Deleted');
                       }}
                       aria-label={`Delete ${attempt.title}`}
-                      className="w-8 h-8 rounded-full bg-[#F4F5FA] hover:bg-[#FCECF4] text-[#84889C] hover:text-[#9F1764] flex items-center justify-center shrink-0 transition-colors"
+                      className="w-8 h-8 rounded-xl bg-[#F4F5FA] hover:bg-[#FCECF4] text-[#84889C] hover:text-[#9F1764] flex items-center justify-center shrink-0 transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                     {isEvaluating && !isActivelyRunning && onResumeEvaluation && (
                       <button
                         type="button"
                         onClick={() => onResumeEvaluation(attempt)}
-                        className="h-9 px-3 rounded-full bg-[#0B0B0F] text-white text-[11.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+                        className="h-8 px-3 rounded-xl bg-[#0B0B0F] text-white text-[12px] font-semibold inline-flex items-center gap-1.5"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
                         Resume
@@ -237,7 +274,7 @@ export const VaultView: React.FC<VaultViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onRetakeWrong(attempt)}
-                        className="h-9 px-3 rounded-full bg-[#FCECF4] text-[#9F1764] text-[11.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+                        className="h-8 px-3 rounded-xl bg-[#FCECF4]/80 text-[#9F1764] text-[12px] font-semibold inline-flex items-center gap-1.5"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
                         Retake ({wrongCount})
@@ -246,7 +283,7 @@ export const VaultView: React.FC<VaultViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenReview(attempt.id)}
-                      className="h-9 px-3.5 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[11.5px] font-bold whitespace-nowrap"
+                      className="h-8 px-3.5 rounded-xl bg-[#F4F5FA] hover:bg-[#ECECFD] text-[#3A42F8] text-[12px] font-semibold"
                     >
                       Review
                     </button>
@@ -258,137 +295,146 @@ export const VaultView: React.FC<VaultViewProps> = ({
         </div>
       )}
 
-      {/* 2. Question Bank Section (with Delete, Remove Duplicates & Clear All) */}
+      {/* 2. Question Bank Section (Row 2 slim Filter + Overflow Menu + Lighter Editorial Cards) */}
       {section === 'bank' && (
         <div className="space-y-3 min-w-0">
-          {/* Edge-to-edge Filter Pills */}
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar flex-nowrap -mx-4 px-4 after:content-[''] after:w-2 after:shrink-0">
-            {(
-              [
-                { id: 'ALL', label: `All Saved (${questionBank.length})` },
-                {
-                  id: 'VERIFIED_PYQ',
-                  label: `Verified PYQs (${
-                    questionBank.filter((q) => q.source === 'VERIFIED_PYQ').length
-                  })`,
-                },
-                {
-                  id: 'APNANIL_AI',
-                  label: `ApnaNil AI Practice (${
-                    questionBank.filter((q) => q.source === 'APNANIL_AI').length
-                  })`,
-                },
-              ] as const
-            ).map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setBankFilter(f.id)}
-                className={`h-9 px-3.5 rounded-full text-[12px] font-bold shrink-0 whitespace-nowrap transition-colors ${
-                  bankFilter === f.id
-                    ? 'bg-[#ECECFD] text-[#3A42F8]'
-                    : 'bg-white text-[#84889C] border border-black/[0.05]'
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
+          {/* Row 2 — Single Slim Filter + ⋮ Overflow Menu */}
+          <div className="flex items-center justify-between gap-2 relative">
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                setFilterSheetOpen(true);
+              }}
+              className="h-9 px-3 rounded-xl bg-white border border-[#E6E8F2] text-[12.5px] font-semibold text-[#0E0E12] inline-flex items-center gap-1.5 shadow-sm"
+            >
+              <span>
+                {activeFilterLabel} ({filteredBank.length})
+              </span>
+              <ChevronDown className="w-3.5 h-3.5 text-[#84889C]" />
+            </button>
 
-          {/* Cleanup Action Row */}
-          {questionBank.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
               <button
                 type="button"
-                disabled={Boolean(cleaningAction)}
-                onClick={handleRemoveDuplicates}
-                className="h-9 px-3.5 rounded-full bg-white border border-black/[0.06] text-[12px] font-semibold text-[#0E0E12] hover:bg-[#ECECFD] inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
+                disabled={questionBank.length === 0 && !menuOpen}
+                onClick={() => setMenuOpen((v) => !v)}
+                aria-label="Question bank actions"
+                className="w-9 h-9 rounded-xl bg-white border border-[#E6E8F2] flex items-center justify-center text-[#2B2D38] shadow-sm disabled:opacity-40"
               >
                 {cleaningAction === 'dedupe' ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#3A42F8]" />
+                  <Loader2 className="w-4 h-4 animate-spin text-[#3A42F8]" />
                 ) : (
-                  <CopyX className="w-3.5 h-3.5 text-[#3A42F8]" />
+                  <MoreVertical className="w-4 h-4" />
                 )}
-                Remove Duplicates
               </button>
 
-              {filteredBank.length > 0 && (
-                <button
-                  type="button"
-                  disabled={Boolean(cleaningAction)}
-                  onClick={() => setClearConfirmOpen(true)}
-                  className="h-9 px-3.5 rounded-full bg-[#FCECF4] text-[#9F1764] text-[12px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Clear All ({filteredBank.length})
-                </button>
+              {menuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    onClick={() => setMenuOpen(false)}
+                  />
+                  <div className="absolute right-0 mt-1.5 w-52 bg-white rounded-2xl border border-[#EAEBF4] shadow-floating p-1.5 z-40 space-y-1">
+                    <button
+                      type="button"
+                      onClick={handleRemoveDuplicates}
+                      className="w-full px-3 py-2 rounded-xl text-left text-[12.5px] font-semibold text-[#0E0E12] hover:bg-[#F4F5FA] flex items-center gap-2"
+                    >
+                      <CopyX className="w-4 h-4 text-[#3A42F8]" />
+                      <span>Remove Duplicates</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={filteredBank.length === 0}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setClearConfirmOpen(true);
+                      }}
+                      className="w-full px-3 py-2 rounded-xl text-left text-[12.5px] font-semibold text-[#C81E4B] hover:bg-[#FCECF4]/70 flex items-center gap-2 disabled:opacity-40"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      <span>Clear All ({activeFilterLabel})</span>
+                    </button>
+                  </div>
+                </>
               )}
             </div>
-          )}
+          </div>
 
-          <div className="space-y-2.5 min-w-0">
+          {/* Question Cards */}
+          <div className="space-y-3 min-w-0">
             {filteredBank.length === 0 ? (
-              <div className="swiss-card p-6 text-center text-[13px] text-[#84889C]">
-                Your question bank is empty. Bookmark PYQs or generate custom tests
-                to save questions here automatically.
+              <div className="bg-white rounded-[24px] border border-black/[0.04] p-6 text-center text-[13px] text-[#84889C]">
+                No questions in {activeFilterLabel}. Bookmark PYQs or generate a
+                custom test to save questions automatically.
               </div>
             ) : (
-              filteredBank.map((q) => (
-                <div key={q.id} className="swiss-card p-4 space-y-2.5 min-w-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap ${
-                          q.source === 'VERIFIED_PYQ'
-                            ? 'bg-[#FCECF4] text-[#9F1764]'
-                            : 'bg-[#EBF4FF] text-[#3A42F8]'
-                        }`}
+              filteredBank.map((q) => {
+                const isPyq = q.source === 'VERIFIED_PYQ';
+                const metaLabel = `${
+                  isPyq && q.year ? `PYQ ${q.year}` : 'ApnaNil AI'
+                } · ${q.subject} · ${q.type} (+${q.marks})`;
+
+                return (
+                  <div
+                    key={q.id}
+                    className="bg-white rounded-[24px] border border-black/[0.05] shadow-sm p-4 space-y-2.5 min-w-0"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                            isPyq ? 'bg-[#EA36A5]' : 'bg-[#3A42F8]'
+                          }`}
+                        />
+                        <span className="text-[11.5px] font-semibold text-[#84889C] truncate">
+                          {metaLabel}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await deleteBankQuestion(q.id);
+                          showToast('Deleted');
+                        }}
+                        aria-label="Delete saved question"
+                        className="w-8 h-8 rounded-xl bg-[#F4F5FA]/80 hover:bg-[#FCECF4] text-[#84889C] hover:text-[#9F1764] flex items-center justify-center shrink-0 transition-colors"
                       >
-                        {q.source === 'VERIFIED_PYQ' && q.year
-                          ? `Verified PYQ ${q.year}`
-                          : 'ApnaNil AI Practice'}
-                      </span>
-                      <span className="text-[11px] font-semibold text-[#84889C] truncate">
-                        {q.subject} • {q.type} (+{q.marks})
-                      </span>
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await deleteBankQuestion(q.id);
-                        showToast('Deleted');
-                      }}
-                      aria-label="Delete saved question"
-                      className="w-8 h-8 rounded-full bg-[#F4F5FA] hover:bg-[#FCECF4] text-[#84889C] hover:text-[#9F1764] flex items-center justify-center shrink-0 transition-colors"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                    <MathMarkdown
+                      content={q.question}
+                      isHtml={isPyq ? true : undefined}
+                      className="text-[13.5px]"
+                    />
 
-                  <MathMarkdown
-                    content={q.question}
-                    isHtml={q.source === 'VERIFIED_PYQ' ? true : undefined}
-                    className="text-[13px]"
-                  />
+                    {q.gateTrap && (
+                      <div className="rounded-2xl bg-[#F7F8FC] p-3 text-[12px] space-y-0.5 min-w-0">
+                        <span className="font-semibold text-[#0E0E12] block">
+                          Trap note
+                        </span>
+                        <MathMarkdown content={q.gateTrap} className="text-[12px]" />
+                      </div>
+                    )}
 
-                  <div className="rounded-[14px] bg-[#F4F5FA] p-3 text-[12px] space-y-0.5 min-w-0">
-                    <span className="font-bold text-[#0E0E12] block">Trap:</span>
-                    <MathMarkdown content={q.gateTrap} className="text-[12px]" />
+                    <div className="flex items-center justify-end pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => onAskQuestionInAi(q)}
+                        className="h-8 px-3 rounded-xl bg-[#F4F5FA] hover:bg-[#ECECFD] text-[#3A42F8] text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        Ask ApnaNil About This Q
+                      </button>
+                    </div>
                   </div>
-
-                  <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => onAskQuestionInAi(q)}
-                      className="h-9 px-3.5 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[12px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
-                    >
-                      <MessageSquare className="w-3.5 h-3.5" />
-                      Ask ApnaNil About This Q
-                    </button>
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
@@ -396,30 +442,31 @@ export const VaultView: React.FC<VaultViewProps> = ({
 
       {/* 3. Notes & Traps Section */}
       {section === 'notes' && (
-        <div className="space-y-2.5 min-w-0">
+        <div className="space-y-3 min-w-0">
           {notes.length === 0 ? (
-            <div className="swiss-card p-6 text-center text-[13px] text-[#84889C]">
+            <div className="bg-white rounded-[24px] border border-black/[0.04] p-6 text-center text-[13px] text-[#84889C]">
               No saved notes or trap cards yet. Save notes directly from ApnaNil AI
               or solved PYQs.
             </div>
           ) : (
             notes.map((n) => (
-              <div key={n.id} className="swiss-card p-4 space-y-2 min-w-0">
+              <div
+                key={n.id}
+                className="bg-white rounded-[24px] border border-black/[0.05] shadow-sm p-4 space-y-2 min-w-0"
+              >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <span
-                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap ${
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                         n.category === 'Trap'
-                          ? 'bg-[#FCECF4] text-[#9F1764]'
+                          ? 'bg-[#EA36A5]'
                           : n.category === 'Formula'
-                            ? 'bg-[#ECECFD] text-[#3A42F8]'
-                            : 'bg-[#EBF4FF] text-[#2648B8]'
+                            ? 'bg-[#3A42F8]'
+                            : 'bg-[#177A48]'
                       }`}
-                    >
-                      {n.category}
-                    </span>
+                    />
                     <span className="text-[11.5px] font-semibold text-[#84889C] truncate">
-                      {n.subject}
+                      {n.category} · {n.subject}
                     </span>
                   </div>
 
@@ -430,7 +477,7 @@ export const VaultView: React.FC<VaultViewProps> = ({
                       showToast('Deleted');
                     }}
                     aria-label={`Delete ${n.title}`}
-                    className="w-8 h-8 rounded-full bg-[#F4F5FA] hover:bg-[#FCECF4] text-[#84889C] hover:text-[#9F1764] flex items-center justify-center shrink-0 transition-colors"
+                    className="w-8 h-8 rounded-xl bg-[#F4F5FA]/80 hover:bg-[#FCECF4] text-[#84889C] hover:text-[#9F1764] flex items-center justify-center shrink-0 transition-colors"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -448,69 +495,158 @@ export const VaultView: React.FC<VaultViewProps> = ({
         </div>
       )}
 
-      {/* 4. Skills Section */}
-      {section === 'skills' && (
-        <div className="space-y-2.5 min-w-0">
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={onOpenAddSkill}
-              className="h-9 px-4 rounded-full bg-[#0B0B0F] text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+      {/* Bank Source Filter Bottom Sheet */}
+      <AnimatePresence>
+        {filterSheetOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-black/30 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setFilterSheetOpen(false)}
+          >
+            <motion.div
+              initial={{ y: 40, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 40, opacity: 0 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[420px] bg-white rounded-t-[28px] sm:rounded-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] shadow-floating space-y-3"
             >
-              <Plus className="w-4 h-4" />
-              Add Custom Skill
-            </button>
-          </div>
-
-          {skills.map((skill) => (
-            <div
-              key={skill.id}
-              className="swiss-card p-4 flex items-start justify-between gap-3"
-            >
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[11px] font-bold">
-                    {skill.name}
-                  </span>
-                  {skill.isCustom && (
-                    <span className="text-[11px] text-[#84889C]">Custom</span>
-                  )}
-                </div>
-                <p className="text-[13px] font-semibold text-[#0E0E12] mt-1.5">
-                  {skill.description}
-                </p>
-                <p className="text-[11.5px] text-[#84889C] mt-0.5 line-clamp-2">
-                  {skill.prompt}
-                </p>
-              </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                {skill.isCustom && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onDeleteSkill(skill.id);
-                      showToast('Deleted');
-                    }}
-                    aria-label={`Delete ${skill.name}`}
-                    className="w-8 h-8 rounded-full bg-[#FCECF4] text-[#9F1764] flex items-center justify-center"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
+              <div className="flex items-center justify-between">
+                <h3 className="text-[16px] font-bold text-[#0E0E12]">
+                  Filter Question Bank
+                </h3>
                 <button
                   type="button"
-                  onClick={() => onUseSkillInAi(skill.id)}
-                  className="h-9 px-3 rounded-full bg-[#0B0B0F] text-white text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                  onClick={() => setFilterSheetOpen(false)}
+                  className="w-8 h-8 rounded-full bg-[#F4F5FA] flex items-center justify-center"
                 >
-                  <Sparkles className="w-3 h-3" />
-                  Open
+                  <X className="w-4 h-4" />
                 </button>
               </div>
-            </div>
-          ))}
-        </div>
-      )}
+
+              <div className="space-y-1.5">
+                {(['ALL', 'VERIFIED_PYQ', 'APNANIL_AI'] as const).map((fid) => {
+                  const selected = bankFilter === fid;
+                  return (
+                    <button
+                      key={fid}
+                      type="button"
+                      onClick={() => {
+                        setBankFilter(fid);
+                        setFilterSheetOpen(false);
+                      }}
+                      className={`w-full px-3.5 py-3 rounded-2xl flex items-center justify-between text-[13.5px] font-semibold transition-colors ${
+                        selected
+                          ? 'bg-[#0E0E12] text-white'
+                          : 'bg-[#F4F5FA] text-[#0E0E12] hover:bg-[#ECECFD]'
+                      }`}
+                    >
+                      <span>{filterLabels[fid]}</span>
+                      <span
+                        className={`text-[12px] font-bold tabular-nums ${
+                          selected ? 'text-white/75' : 'text-[#84889C]'
+                        }`}
+                      >
+                        {filterCounts[fid]}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* AI Skills Management Bottom Sheet */}
+      <AnimatePresence>
+        {skillsSheetOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-black/30 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setSkillsSheetOpen(false)}
+          >
+            <motion.div
+              initial={{ y: 40, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 40, opacity: 0 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[430px] bg-white rounded-t-[28px] sm:rounded-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] shadow-floating space-y-3 max-h-[85dvh] overflow-y-auto"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-[17px] font-bold text-[#0E0E12]">
+                  ApnaNil Skills ({skills.length})
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setSkillsSheetOpen(false)}
+                  className="w-8 h-8 rounded-full bg-[#F4F5FA] flex items-center justify-center"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSkillsSheetOpen(false);
+                  onOpenAddSkill();
+                }}
+                className="w-full h-10 rounded-xl bg-[#0E0E12] text-white text-[13px] font-semibold flex items-center justify-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                Create Custom Skill
+              </button>
+
+              <div className="space-y-2">
+                {skills.map((skill) => (
+                  <div
+                    key={skill.id}
+                    className="rounded-2xl bg-[#F7F8FC] border border-black/[0.04] p-3.5 flex items-start justify-between gap-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-bold text-[#0E0E12] truncate">
+                        {skill.name}
+                      </p>
+                      <p className="text-[12px] text-[#84889C] mt-0.5 line-clamp-2">
+                        {skill.description}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {skill.isCustom && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onDeleteSkill(skill.id);
+                            showToast('Deleted');
+                          }}
+                          aria-label={`Delete ${skill.name}`}
+                          className="w-8 h-8 rounded-xl bg-[#FCECF4] text-[#9F1764] flex items-center justify-center"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSkillsSheetOpen(false);
+                          onUseSkillInAi(skill.id);
+                        }}
+                        className="h-8 px-3 rounded-xl bg-white border border-[#E6E8F2] text-[#0E0E12] text-[12px] font-semibold"
+                      >
+                        Use
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Clear All Confirmation Modal */}
       <AnimatePresence>
@@ -550,8 +686,8 @@ export const VaultView: React.FC<VaultViewProps> = ({
 
               <p className="text-[13px] text-[#2B2D38] leading-relaxed">
                 Delete all <strong>{filteredBank.length}</strong> questions in{' '}
-                <strong>{filterLabel}</strong>? This wipes them cleanly from both
-                your device and Firestore.
+                <strong>{activeFilterLabel}</strong>? This wipes them cleanly from
+                both your device and Firestore.
               </p>
 
               <div className="grid grid-cols-2 gap-2.5 pt-1">
@@ -559,7 +695,7 @@ export const VaultView: React.FC<VaultViewProps> = ({
                   type="button"
                   disabled={cleaningAction === 'clear'}
                   onClick={() => setClearConfirmOpen(false)}
-                  className="h-11 rounded-full bg-[#F4F5FA] text-[#0E0E12] text-[13px] font-semibold"
+                  className="h-11 rounded-2xl bg-[#F4F5FA] text-[#0E0E12] text-[13px] font-semibold"
                 >
                   Cancel
                 </button>
@@ -567,7 +703,7 @@ export const VaultView: React.FC<VaultViewProps> = ({
                   type="button"
                   disabled={cleaningAction === 'clear'}
                   onClick={handleConfirmClearAll}
-                  className="h-11 rounded-full bg-[#0B0B0F] text-white text-[13px] font-semibold flex items-center justify-center gap-1.5"
+                  className="h-11 rounded-2xl bg-[#0B0B0F] text-white text-[13px] font-semibold flex items-center justify-center gap-1.5"
                 >
                   {cleaningAction === 'clear' && (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />

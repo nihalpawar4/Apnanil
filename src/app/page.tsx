@@ -82,9 +82,9 @@ export default function ApnaNilPage() {
   } = useBackgroundJobs();
 
   const [activeTab, setActiveTab] = useState<AppTab>('home');
-  const [testsSubTab, setTestsSubTab] = useState<'create' | 'bank' | 'review'>(
-    'create'
-  );
+  const [testsSubTab, setTestsSubTab] = useState<
+    'create' | 'in_progress' | 'past' | 'bank' | 'review'
+  >('create');
 
   // Chat workspace handoff states
   const [pendingAiPrompt, setPendingAiPrompt] = useState<string | null>(null);
@@ -356,7 +356,7 @@ export default function ApnaNilPage() {
           });
           setExamSnapshot(null);
           setActiveTab('tests');
-          setTestsSubTab('create');
+          setTestsSubTab('in_progress');
         }}
         onAutoSaveSnapshot={(snap) => {
           const totalDuration = Math.max(60, examConfig.durationMinutes * 60);

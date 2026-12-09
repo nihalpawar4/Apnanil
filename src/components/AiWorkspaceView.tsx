@@ -18,6 +18,8 @@ import {
   Check,
   Sparkles,
   ChevronLeft,
+  ChevronDown,
+  Trash2,
 } from 'lucide-react';
 import {
   AISkill,
@@ -92,6 +94,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
     createNewThread: onNewThread,
     updateUserProfile: onUpdateProfile,
     saveAndUpdateNote: onSaveNote,
+    removeSkill,
     sendAiChatMessage,
   } = useBackgroundJobs();
 
@@ -103,6 +106,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
   const [compressingImages, setCompressingImages] = useState(false);
   const [listening, setListening] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [modeSheetOpen, setModeSheetOpen] = useState(false);
   const [localErrorMsg, setLocalErrorMsg] = useState<string | null>(null);
   const [savedToast, setSavedToast] = useState<string | null>(null);
   const [activeReturnTarget, setActiveReturnTarget] =
@@ -275,18 +279,16 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
   const hasTrap = messages.some((m) => Boolean(m.trapAlert));
   const avatarState = sending ? 'thinking' : hasTrap ? 'trap-alert' : 'idle';
 
-  const getChipColor = (tone: AISkill['colorTone'], active: boolean) => {
-    if (active) return 'bg-[#0B0B0F] text-white border-[#0B0B0F]';
-    if (tone === 'ice') return 'bg-[#EBF4FF] text-[#0E0E12] border-transparent';
-    if (tone === 'lavender') return 'bg-[#ECECFD] text-[#0E0E12] border-transparent';
-    if (tone === 'blush') return 'bg-[#FCECF4] text-[#0E0E12] border-transparent';
-    return 'bg-[#F4F5FA] text-[#0E0E12] border-transparent';
-  };
+  const shortModeLabel = (() => {
+    const raw = activeSkill?.name || 'AIR 10 Mode';
+    if (raw.includes('AIR 10')) return 'AIR 10 Mode';
+    return raw.length > 22 ? `${raw.slice(0, 20)}…` : raw;
+  })();
 
   return (
     <div className="flex-1 min-h-0 flex flex-col relative max-w-full min-w-0">
-      {/* Top Bar */}
-      <header className="px-4 pt-1 pb-2 space-y-2 shrink-0 min-w-0">
+      {/* Calm Single-Row Top Bar with Mode/Skill Sheet Trigger */}
+      <header className="px-4 pt-1 pb-2.5 space-y-2 shrink-0 min-w-0">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <ApnaNilAvatar
@@ -297,12 +299,17 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
               onClick={onOpenAvatarPicker}
             />
             <div className="min-w-0">
-              <h1 className="text-[18px] font-extrabold tracking-tight text-[#0E0E12] truncate">
+              <h1 className="text-[17px] font-extrabold tracking-tight text-[#0E0E12] truncate">
                 ApnaNil AI
               </h1>
-              <p className="text-[11.5px] font-semibold text-[#3A42F8] truncate">
-                {activeSkill?.name || 'GATE CSE 2027 — AIR 10 ACADEMY'}
-              </p>
+              <button
+                type="button"
+                onClick={() => setModeSheetOpen(true)}
+                className="mt-0.5 inline-flex items-center gap-1 px-2 py-0.5 -ml-0.5 rounded-lg bg-white/90 border border-[#E6E8F2] text-[11.5px] font-semibold text-[#3A42F8] hover:bg-white transition-colors max-w-full"
+              >
+                <span className="truncate">{shortModeLabel}</span>
+                <ChevronDown className="w-3 h-3 shrink-0" />
+              </button>
             </div>
           </div>
 
@@ -310,7 +317,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
             <button
               type="button"
               onClick={() => setHistoryOpen(true)}
-              className="h-9 px-3 rounded-full bg-white border border-black/[0.06] shadow-sm text-[12px] font-semibold text-[#0E0E12] flex items-center gap-1.5"
+              className="h-9 px-3 rounded-xl bg-white border border-black/[0.06] shadow-sm text-[12px] font-semibold text-[#0E0E12] flex items-center gap-1.5"
             >
               <History className="w-3.5 h-3.5 text-[#3A42F8]" />
               <span>Chats</span>
@@ -320,7 +327,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
               type="button"
               onClick={onNewThread}
               aria-label="New chat thread"
-              className="w-9 h-9 rounded-full bg-[#0B0B0F] text-white flex items-center justify-center"
+              className="w-9 h-9 rounded-xl bg-[#0B0B0F] text-white flex items-center justify-center"
             >
               <Plus className="w-4 h-4" />
             </button>
@@ -329,89 +336,37 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
               type="button"
               onClick={onOpenPersonalization}
               aria-label="Personalization settings"
-              className="w-9 h-9 rounded-full bg-white border border-black/[0.06] flex items-center justify-center text-[#2B2D38]"
+              className="w-9 h-9 rounded-xl bg-white border border-black/[0.06] flex items-center justify-center text-[#2B2D38]"
             >
               <SlidersHorizontal className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Mode / Diagram / Language Quick Toggles */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap -mx-4 px-4 after:content-[''] after:w-2 after:shrink-0">
-          {activeReturnTarget && onReturnFromAi && (
-            <button
-              type="button"
-              onClick={() => onReturnFromAi(activeReturnTarget)}
-              className="h-7 px-3 rounded-full bg-[#0B0B0F] text-white text-[11px] font-bold shrink-0 flex items-center gap-1"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" />
-              {activeReturnTarget.reviewTestId
-                ? 'Back to Review'
-                : activeReturnTarget.resumeExam
-                  ? 'Back to Test'
-                  : 'Back to PYQ Bank'}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() =>
-              onUpdateProfile({
-                ...profile,
-                responseMode:
-                  profile.responseMode === 'AIR 10 Professor'
-                    ? 'Sprint Fast'
-                    : 'AIR 10 Professor',
-              })
-            }
-            className={`h-7 px-3 rounded-full text-[11px] font-bold shrink-0 border transition-colors ${
-              profile.responseMode === 'AIR 10 Professor'
-                ? 'bg-[#ECECFD] text-[#3A42F8] border-[#3A42F8]/20'
-                : 'bg-[#FCECF4] text-[#9F1764] border-[#EA36A5]/20'
-            }`}
-          >
-            {profile.responseMode === 'AIR 10 Professor' ? 'Professor' : 'Sprint'}
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              onUpdateProfile({
-                ...profile,
-                diagramMode:
-                  profile.diagramMode === 'Visual Diagrams ON'
-                    ? 'Skip Diagrams'
-                    : 'Visual Diagrams ON',
-              })
-            }
-            className={`h-7 px-3 rounded-full text-[11px] font-bold shrink-0 border transition-colors ${
-              profile.diagramMode === 'Visual Diagrams ON'
-                ? 'bg-[#EBF4FF] text-[#2648B8] border-[#3A42F8]/20'
-                : 'bg-white text-[#84889C] border-black/[0.06]'
-            }`}
-          >
-            {profile.diagramMode}
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              onUpdateProfile({
-                ...profile,
-                language: profile.language === 'English' ? 'Hinglish' : 'English',
-              })
-            }
-            className="h-7 px-3 rounded-full bg-white border border-black/[0.06] text-[11px] font-bold text-[#0E0E12] shrink-0"
-          >
-            {profile.language}
-          </button>
-
-          {savedToast && (
-            <span className="h-7 px-3 rounded-full bg-[#E7F8EE] text-[#177A48] text-[11px] font-bold flex items-center gap-1 shrink-0">
-              <Check className="w-3 h-3" />
-              {savedToast}
-            </span>
-          )}
-        </div>
+        {(activeReturnTarget || savedToast) && (
+          <div className="flex items-center gap-2">
+            {activeReturnTarget && onReturnFromAi && (
+              <button
+                type="button"
+                onClick={() => onReturnFromAi(activeReturnTarget)}
+                className="h-8 px-3 rounded-xl bg-[#0B0B0F] text-white text-[11.5px] font-semibold inline-flex items-center gap-1"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                {activeReturnTarget.reviewTestId
+                  ? 'Back to Review'
+                  : activeReturnTarget.resumeExam
+                    ? 'Back to Test'
+                    : 'Back to PYQ Bank'}
+              </button>
+            )}
+            {savedToast && (
+              <span className="h-8 px-3 rounded-xl bg-[#E7F8EE] text-[#177A48] text-[11.5px] font-bold inline-flex items-center gap-1">
+                <Check className="w-3.5 h-3.5" />
+                {savedToast}
+              </span>
+            )}
+          </div>
+        )}
       </header>
 
       {/* Scrollable Chat Thread */}
@@ -722,41 +677,14 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
         )}
       </div>
 
-      {/* Sticky Skill Pills + Input Composer Dock (strictly above bottom nav / keyboard) */}
+      {/* Sticky Input Composer Dock (strictly above bottom nav / keyboard, zero pill row) */}
       <div
         className={`shrink-0 bg-[#F6F5FB]/95 backdrop-blur-md border-t border-[#E8EAF4] px-3 pt-2 ${
           keyboardOpen
             ? 'pb-2'
             : 'pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-3'
-        } space-y-2 min-w-0`}
+        } min-w-0`}
       >
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap -mx-3 px-3 after:content-[''] after:w-2 after:shrink-0">
-          {skills.map((sk) => {
-            const active = sk.id === activeSkill?.id;
-            return (
-              <button
-                key={sk.id}
-                type="button"
-                onClick={() => setActiveSkillId(sk.id)}
-                className={`h-8 px-3 rounded-full text-[11.5px] font-semibold border shrink-0 whitespace-nowrap transition-colors ${getChipColor(
-                  sk.colorTone,
-                  active
-                )}`}
-              >
-                {sk.name}
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            onClick={onOpenAddSkill}
-            className="h-8 px-3 rounded-full bg-white border border-black/[0.08] text-[11.5px] font-semibold text-[#0E0E12] flex items-center gap-1 shrink-0 whitespace-nowrap"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Add Skill
-          </button>
-        </div>
-
         <div className="bg-white rounded-[24px] shadow-sm border border-[#E6E9F5] p-2">
           {(imageDataUrls.length > 0 || compressingImages) && (
             <div className="mb-2 px-1 space-y-1.5">
@@ -971,6 +899,175 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                     </button>
                   ))
                 )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* AI Mode & Skills Bottom Sheet */}
+      <AnimatePresence>
+        {modeSheetOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-black/30 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setModeSheetOpen(false)}
+          >
+            <motion.div
+              initial={{ y: 40, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 40, opacity: 0 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[430px] bg-white rounded-t-[28px] sm:rounded-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] shadow-floating space-y-4 max-h-[85dvh] overflow-y-auto"
+            >
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-[17px] font-bold text-[#0E0E12]">
+                    Tutor Mode &amp; Skills
+                  </h3>
+                  <p className="text-[11.5px] text-[#84889C]">
+                    Choose teaching style, diagrams &amp; active skill
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setModeSheetOpen(false)}
+                  className="w-8 h-8 rounded-full bg-[#F4F5FA] flex items-center justify-center"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Clean Segmented Preference Controls */}
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-2 gap-1.5 bg-[#F4F5FA] p-1 rounded-2xl">
+                  {(['AIR 10 Professor', 'Sprint Fast'] as const).map((rm) => (
+                    <button
+                      key={rm}
+                      type="button"
+                      onClick={() =>
+                        onUpdateProfile({ ...profile, responseMode: rm })
+                      }
+                      className={`h-9 rounded-xl text-[12px] font-semibold transition-all ${
+                        profile.responseMode === rm
+                          ? 'bg-[#0E0E12] text-white shadow-sm'
+                          : 'text-[#62667A]'
+                      }`}
+                    >
+                      {rm === 'AIR 10 Professor' ? 'Professor Depth' : 'Sprint Fast'}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateProfile({
+                        ...profile,
+                        diagramMode:
+                          profile.diagramMode === 'Visual Diagrams ON'
+                            ? 'Skip Diagrams'
+                            : 'Visual Diagrams ON',
+                      })
+                    }
+                    className={`h-9 px-3 rounded-xl text-[12px] font-semibold border ${
+                      profile.diagramMode === 'Visual Diagrams ON'
+                        ? 'bg-[#EBF4FF] border-[#3A42F8]/20 text-[#2648B8]'
+                        : 'bg-[#F4F5FA] border-transparent text-[#62667A]'
+                    }`}
+                  >
+                    {profile.diagramMode === 'Visual Diagrams ON'
+                      ? 'Diagrams: ON'
+                      : 'Diagrams: OFF'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateProfile({
+                        ...profile,
+                        language:
+                          profile.language === 'English' ? 'Hinglish' : 'English',
+                      })
+                    }
+                    className="h-9 px-3 rounded-xl bg-[#F4F5FA] text-[12px] font-semibold text-[#0E0E12]"
+                  >
+                    Lang: {profile.language}
+                  </button>
+                </div>
+              </div>
+
+              {/* Skills Picker & Management */}
+              <div className="space-y-2 pt-1 border-t border-black/[0.05]">
+                <div className="flex items-center justify-between">
+                  <p className="text-[12px] font-bold text-[#84889C]">
+                    Active Skill ({skills.length})
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModeSheetOpen(false);
+                      onOpenAddSkill();
+                    }}
+                    className="text-[12px] font-semibold text-[#3A42F8] inline-flex items-center gap-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add Custom Skill
+                  </button>
+                </div>
+
+                <div className="space-y-1.5">
+                  {skills.map((sk) => {
+                    const active = sk.id === activeSkill?.id;
+                    return (
+                      <div
+                        key={sk.id}
+                        className={`rounded-2xl p-3 flex items-start justify-between gap-2 border transition-colors ${
+                          active
+                            ? 'bg-[#ECECFD]/60 border-[#3A42F8]/25'
+                            : 'bg-[#F7F8FC] border-transparent'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveSkillId(sk.id);
+                            setModeSheetOpen(false);
+                          }}
+                          className="text-left min-w-0 flex-1"
+                        >
+                          <p className="text-[13px] font-bold text-[#0E0E12] truncate">
+                            {sk.name}
+                          </p>
+                          <p className="text-[11.5px] text-[#84889C] mt-0.5 line-clamp-2">
+                            {sk.description}
+                          </p>
+                        </button>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {sk.isCustom && (
+                            <button
+                              type="button"
+                              onClick={() => void removeSkill(sk.id)}
+                              aria-label={`Delete ${sk.name}`}
+                              className="w-7 h-7 rounded-lg bg-[#FCECF4] text-[#9F1764] flex items-center justify-center"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {active && (
+                            <span className="w-6 h-6 rounded-full bg-[#0E0E12] text-white flex items-center justify-center">
+                              <Check className="w-3.5 h-3.5" />
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </motion.div>
           </motion.div>
