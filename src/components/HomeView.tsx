@@ -24,6 +24,7 @@ import { isQuestionCorrect } from '@/lib/scoring';
 
 interface HomeViewProps {
   profile: UserProfile;
+  googlePhotoUrl?: string | null;
   tests: TestAttempt[];
   syllabusMap: Record<string, Record<string, MasteryStage>>;
   weeklyAccuracy: Array<{ day: string; accuracy: number }>;
@@ -34,6 +35,7 @@ interface HomeViewProps {
     stage: MasteryStage
   ) => void;
   onOpenSettings: () => void;
+  onOpenAvatarPicker: () => void;
   onOpenPersonalization: () => void;
   onLaunchDailyTest: () => void;
   onResumeMistakes: () => void;
@@ -54,11 +56,13 @@ const STAGE_STYLE: Record<MasteryStage, string> = {
 
 export const HomeView: React.FC<HomeViewProps> = ({
   profile,
+  googlePhotoUrl,
   tests,
   syllabusMap,
   weeklyAccuracy,
   onUpdateStage,
   onOpenSettings,
+  onOpenAvatarPicker,
   onOpenPersonalization,
   onLaunchDailyTest,
   onResumeMistakes,
@@ -109,14 +113,25 @@ export const HomeView: React.FC<HomeViewProps> = ({
   return (
     <div className="pb-28 md:pb-10 space-y-4">
       {/* Top Bar */}
-      <header className="flex items-center justify-between pt-2 pb-1">
-        <div className="flex items-center gap-3">
-          <ApnaNilAvatar size={44} />
-          <div>
-            <h1 className="text-[20px] sm:text-[22px] font-extrabold tracking-tight text-[#0E0E12] leading-tight">
+      <header className="flex items-center justify-between pt-2 pb-1 gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <ApnaNilAvatar
+            src={profile.userPhotoUrl || googlePhotoUrl || profile.avatarUrl}
+            fallbackLabel={
+              (profile.displayName || 'AN')
+                .split(/\s+/)
+                .map((w) => w[0])
+                .join('')
+                .slice(0, 2) || 'AN'
+            }
+            size={44}
+            onClick={onOpenAvatarPicker}
+          />
+          <div className="min-w-0">
+            <h1 className="text-[20px] sm:text-[22px] font-extrabold tracking-tight text-[#0E0E12] leading-tight truncate">
               ApnaNil: GATE 2027
             </h1>
-            <p className="text-[12px] text-[#84889C] font-medium">
+            <p className="text-[12px] text-[#84889C] font-medium truncate">
               {profile.targetRank} • {masteredCount}/{totalSubtopics} subtopics ready
             </p>
           </div>

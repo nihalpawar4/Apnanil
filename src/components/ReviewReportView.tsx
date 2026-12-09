@@ -12,6 +12,7 @@ import {
   Bookmark,
   AlertTriangle,
   Sparkles,
+  ExternalLink,
 } from 'lucide-react';
 import { MistakeCategory, Question, TestAttempt } from '@/types';
 import {
@@ -27,6 +28,7 @@ import { MermaidDiagram } from './MermaidDiagram';
 
 interface ReviewReportViewProps {
   attempt: TestAttempt;
+  avatarUrl?: string;
   onBack: () => void;
   onTagMistake: (questionId: string, category: MistakeCategory) => void;
   onAskApnaNil: (question: Question, userAnswer: string | string[] | undefined) => void;
@@ -38,6 +40,7 @@ const MISTAKE_TYPES: MistakeCategory[] = ['Conceptual', 'Calculation', 'Guessing
 
 export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
   attempt,
+  avatarUrl,
   onBack,
   onTagMistake,
   onAskApnaNil,
@@ -240,6 +243,8 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2.5 min-w-0">
                 <ApnaNilAvatar
+                  src={avatarUrl}
+                  fallbackLabel="AN"
                   size={36}
                   state={correct ? 'idle' : 'trap-alert'}
                 />
@@ -453,14 +458,28 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
                 Save to Question Bank
               </button>
 
-              <button
-                type="button"
-                onClick={() => onAskApnaNil(currentQ, userAns)}
-                className="h-9 px-4 rounded-full bg-[#0B0B0F] text-white text-[12px] font-semibold flex items-center gap-1.5"
-              >
-                <MessageSquare className="w-3.5 h-3.5" />
-                Ask ApnaNil About This Q
-              </button>
+              <div className="flex items-center gap-2 flex-wrap">
+                {currentQ.gateOverflowLink && (
+                  <a
+                    href={currentQ.gateOverflowLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="h-9 px-3.5 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[12px] font-bold flex items-center gap-1.5"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    GateOverflow Discussion ↗
+                  </a>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => onAskApnaNil(currentQ, userAns)}
+                  className="h-9 px-4 rounded-full bg-[#0B0B0F] text-white text-[12px] font-semibold flex items-center gap-1.5"
+                >
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  Ask ApnaNil About This Q
+                </button>
+              </div>
             </div>
           </div>
         </div>

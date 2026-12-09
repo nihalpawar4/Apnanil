@@ -14,6 +14,7 @@ import {
   ChatMessage,
   ChatThread,
   MasteryStage,
+  PyqSolution,
   Question,
   SavedNote,
   SkillColorTone,
@@ -34,6 +35,7 @@ const KEYS = {
   QBANK: 'apnanil_v2_qbank',
   NOTES: 'apnanil_v2_notes',
   SKILLS: 'apnanil_v2_skills',
+  PYQ_SOLUTIONS: 'apnanil_v2_pyq_solutions',
   GUEST: 'apnanil_v2_guest',
 };
 
@@ -304,6 +306,8 @@ export async function loadProfile(uid?: string): Promise<UserProfile> {
           d.diagramMode === 'Skip Diagrams' ? 'Skip Diagrams' : 'Visual Diagrams ON',
         focusSubject: d.focusSubject || DEFAULT_PROFILE.focusSubject,
         lastActiveDate: d.lastActiveDate || DEFAULT_PROFILE.lastActiveDate,
+        avatarUrl: typeof d.avatarUrl === 'string' ? d.avatarUrl : undefined,
+        userPhotoUrl: typeof d.userPhotoUrl === 'string' ? d.userPhotoUrl : undefined,
       };
       safeWriteLocal(KEYS.PROFILE, merged);
       clearFirestoreIssue();
@@ -343,6 +347,8 @@ export async function saveProfile(profile: UserProfile, uid?: string): Promise<v
         responseMode: synced.responseMode,
         diagramMode: synced.diagramMode,
         focusSubject: synced.focusSubject.slice(0, 120),
+        avatarUrl: synced.avatarUrl ? synced.avatarUrl.slice(0, 120000) : '',
+        userPhotoUrl: synced.userPhotoUrl ? synced.userPhotoUrl.slice(0, 120000) : '',
         lastActiveDate: synced.lastActiveDate.slice(0, 40),
         updatedAt: Timestamp.now(),
         createdAt: Timestamp.now(),
@@ -928,6 +934,67 @@ export async function saveCustomSkill(
     }
   }
   return [...DEFAULT_SKILLS, ...nextCustom];
+}
+
+/* -------------------------------------------------------------------------- */
+/* 8. Cached PYQ AI Solutions (users/{uid}/pyqSolutions/{pyqId})              */
+/* -------------------------------------------------------------------------- */
+export async function loadPyqSolutions(
+  uid?: string
+): Promise<Record<string, PyqSolution>> {
+  const local = safeReadLocal<Record<string, PyqSolution>>(KEYS.PYQ_SOLUTIONS, {});
+  if (!uid || !uid.trim()) return local;
+
+  const { db } = getFirebaseClient();
+  if (!db) return local;
+
+  try {
+    const snap = await getDocs(collection(db, 'users', uid, 'pyqSolutions'));
+    if (!snap.empty) {
+      const merged: Record<string, PyqSolution> = { ...local };
+      snap.docs.forEach((d) => {
+        const data = d.data() as PyqSolution;
+        merged[d.id] = {
+          ...data,
+          pyqId: d.id,
+          solvedAt: toIsoString(data.solvedAt),
+        };
+      });
+      safeWriteLocal(KEYS.PYQ_SOLUTIONS, merged);
+      return merged;
+    }
+  } catch (err) {
+    reportFirestoreError(err, 'loadPyqSolutions');
+  }
+  return local;
+}
+
+export async function savePyqSolution(
+  solution: PyqSolution,
+  uid?: string
+): Promise<Record<string, PyqSolution>> {
+  const current = safeReadLocal<Record<string, PyqSolution>>(KEYS.PYQ_SOLUTIONS, {});
+  const next = { ...current, [solution.pyqId]: solution };
+  safeWriteLocal(KEYS.PYQ_SOLUTIONS, next);
+
+  if (uid && uid.trim()) {
+    const { db } = getFirebaseClient();
+    if (db) {
+      try {
+        await setDoc(
+          doc(db, 'users', uid, 'pyqSolutions', solution.pyqId),
+          {
+            ...solution,
+            updatedAt: Timestamp.now(),
+          },
+          { merge: true }
+        );
+      } catch (err) {
+        reportFirestoreError(err, 'savePyqSolution');
+      }
+    }
+  }
+  return next;
 }
 
 export async function deleteCustomSkill(

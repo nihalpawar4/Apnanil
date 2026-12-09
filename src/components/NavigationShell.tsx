@@ -14,8 +14,10 @@ import { ApnaNilAvatar } from './ApnaNilAvatar';
 
 interface NavigationShellProps {
   activeTab: AppTab;
+  avatarUrl?: string;
   onSelectTab: (tab: AppTab) => void;
   onOpenSettings: () => void;
+  onOpenAvatarPicker: () => void;
 }
 
 const NAV_ITEMS: Array<{ id: AppTab; label: string; icon: LucideIcon }> = [
@@ -27,24 +29,23 @@ const NAV_ITEMS: Array<{ id: AppTab; label: string; icon: LucideIcon }> = [
 
 export const NavigationShell: React.FC<NavigationShellProps> = ({
   activeTab,
+  avatarUrl,
   onSelectTab,
   onOpenSettings,
+  onOpenAvatarPicker,
 }) => {
   return (
     <>
-      {/* Desktop Slim Left Navigation Rail */}
       <aside
         aria-label="Primary Workspace Rail"
-        className="hidden md:flex fixed left-0 top-0 bottom-0 w-[84px] z-30 flex-col items-center justify-between py-5 bg-white/80 backdrop-blur-md border-r border-black/[0.05]"
+        className="hidden md:flex fixed left-0 top-0 bottom-0 w-[84px] z-30 flex-col items-center justify-between py-5 bg-white/85 backdrop-blur-md border-r border-black/[0.05]"
       >
-        <button
-          type="button"
-          onClick={() => onSelectTab('home')}
-          className="flex flex-col items-center gap-1"
-          aria-label="ApnaNil Home"
-        >
-          <ApnaNilAvatar size={44} />
-        </button>
+        <ApnaNilAvatar
+          src={avatarUrl}
+          fallbackLabel="AN"
+          size={44}
+          onClick={onOpenAvatarPicker}
+        />
 
         <nav className="flex flex-col items-center gap-2 w-full px-2">
           {NAV_ITEMS.map((item) => {
@@ -73,14 +74,13 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
         <button
           type="button"
           onClick={onOpenSettings}
-          aria-label="Settings and SubQ API Config"
+          aria-label="App Settings"
           className="w-11 h-11 rounded-full bg-[#F4F5FA] hover:bg-[#ECECFD] flex items-center justify-center text-[#2B2D38] transition-colors"
         >
           <Settings className="w-[18px] h-[18px]" strokeWidth={1.75} />
         </button>
       </aside>
 
-      {/* Mobile Edge-to-Edge Bottom Navigation */}
       <nav
         aria-label="Mobile Navigation"
         className="md:hidden fixed bottom-0 left-0 right-0 z-30 px-3 pb-[max(0.65rem,env(safe-area-inset-bottom))]"

@@ -4,6 +4,13 @@ export type QuestionSource = 'VERIFIED_PYQ' | 'APNANIL_AI';
 
 export type MistakeCategory = 'Conceptual' | 'Calculation' | 'Guessing';
 
+export type TestDifficulty =
+  | 'Fundamentals'
+  | 'GATE Standard'
+  | 'Hard / Tricky'
+  | 'IIT Tough (AIR 1–10)'
+  | 'Mixed';
+
 export interface Question {
   id: string;
   type: QuestionType;
@@ -23,8 +30,20 @@ export interface Question {
   year?: number;
   paperSet?: string;
   questionNumber?: string;
+  gateOverflowLink?: string;
   bookmarked?: boolean;
   createdAt?: string;
+}
+
+export interface PyqSolution {
+  pyqId: string;
+  finalAnswer: string;
+  stepByStepSolution: string;
+  wrongOptionReasons: string | Record<string, string>;
+  gateTrapAlert: string;
+  shortcutTrickAndFormula: string;
+  shortRevisionNote: string;
+  solvedAt: string;
 }
 
 export type MasteryStage =
@@ -49,6 +68,9 @@ export const MASTERY_STAGES: MasteryStage[] = [
 ];
 
 export type TestMode =
+  | 'Full Mock'
+  | 'Subject-Wise'
+  | 'Topic-Wise'
   | 'Full Mock 65Q'
   | 'Subject Test 25Q'
   | 'Topic Drill 15Q'
@@ -61,9 +83,13 @@ export interface TestConfig {
   title: string;
   subject: string;
   topic: string;
+  selectedTopics?: string[];
+  customTopic?: string;
+  difficulty?: TestDifficulty;
   questionCount: number;
   questionMix: QuestionType[];
   durationMinutes: number;
+  untimed?: boolean;
   pyqYear?: number | 'ALL';
 }
 
@@ -148,6 +174,8 @@ export type DiagramMode = 'Visual Diagrams ON' | 'Skip Diagrams';
 export interface UserProfile {
   displayName: string;
   email: string;
+  avatarUrl?: string;
+  userPhotoUrl?: string;
   sprintStartDate: string;
   sprintDay: number;
   streakCount: number;

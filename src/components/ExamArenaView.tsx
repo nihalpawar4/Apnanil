@@ -61,16 +61,22 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
   const [calcOpen, setCalcOpen] = useState(false);
   const [summaryModalOpen, setSummaryModalOpen] = useState(false);
 
-  const totalSec = config.durationMinutes * 60;
+  const isUntimed = Boolean(config.untimed);
+  const totalSec = Math.max(60, config.durationMinutes * 60);
   const [remainingSec, setRemainingSec] = useState(totalSec);
+  const [elapsedUntimedSec, setElapsedUntimedSec] = useState(0);
   const qStartRef = useRef<number>(Date.now());
 
   useEffect(() => {
     const id = window.setInterval(() => {
-      setRemainingSec((prev) => (prev <= 1 ? 0 : prev - 1));
+      if (isUntimed) {
+        setElapsedUntimedSec((p) => p + 1);
+      } else {
+        setRemainingSec((prev) => (prev <= 1 ? 0 : prev - 1));
+      }
     }, 1000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [isUntimed]);
 
   const currentQ = questions[currentIndex];
 
@@ -95,7 +101,7 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
   };
 
   useEffect(() => {
-    if (remainingSec === 0 && questions.length > 0) {
+    if (!isUntimed && remainingSec === 0 && questions.length > 0) {
       onSubmitTest({
         answers,
         questionTimes,
@@ -104,6 +110,7 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
       });
     }
   }, [
+    isUntimed,
     remainingSec,
     questions.length,
     answers,
@@ -131,7 +138,9 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
 
   const currentAns = answers[currentQ.id];
   const isMarked = markedIds.includes(currentQ.id);
-  const elapsedSec = Math.max(1, totalSec - remainingSec);
+  const elapsedSec = isUntimed
+    ? Math.max(1, elapsedUntimedSec)
+    : Math.max(1, totalSec - remainingSec);
 
   const handleClearResponse = () => {
     setAnswers((prev) => {
@@ -230,7 +239,9 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
           <div className="flex items-center gap-1.5 shrink-0">
             <span className="h-9 px-3 rounded-full bg-white border border-black/[0.06] text-[12px] font-bold text-[#0E0E12] flex items-center gap-1.5 tabular-nums shadow-sm">
               <Clock className="w-3.5 h-3.5 text-[#3A42F8]" />
-              {formatTimerMMSS(remainingSec)}
+              {isUntimed
+                ? `Untimed • ${formatTimerMMSS(elapsedUntimedSec)}`
+                : formatTimerMMSS(remainingSec)}
             </span>
 
             <button

@@ -14,9 +14,19 @@ export interface GateRPyqItem {
   link: string;
 }
 
-const DB_NAME = 'apnanil_gater_idb_v1';
+const DB_NAME = 'apnanil_gater_idb_v2';
 const STORE_NAME = 'pyq_store';
-const CACHE_KEY = 'all_gater_pyqs_v1';
+const CACHE_KEY = 'all_gater_pyqs_v2';
+
+export function normalizeGateOverflowLink(raw?: string, idFallback?: string): string {
+  const val = (raw || '').trim();
+  if (val.startsWith('https://') || val.startsWith('http://')) return val;
+  if (val.startsWith('/')) return `https://gateoverflow.in${val}`;
+  if (/^\d+$/.test(val)) return `https://gateoverflow.in/${val}`;
+  if (val) return `https://gateoverflow.in/${val.replace(/^\/+/, '')}`;
+  if (idFallback && /^\d+$/.test(idFallback)) return `https://gateoverflow.in/${idFallback}`;
+  return 'https://gateoverflow.in/';
+}
 
 function openIdb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -71,16 +81,19 @@ export async function loadGateRPyqs(forceRefresh = false): Promise<GateRPyqItem[
     if (cached && cached.length > 0) return cached;
   }
 
-  // Primary: local static asset generated from khushit-shah/gater-frontend
   try {
     const res = await fetch('/data/gater-pyqs.json', {
       cache: forceRefresh ? 'reload' : 'force-cache',
     });
     if (res.ok) {
-      const data = (await res.json()) as GateRPyqItem[];
-      if (Array.isArray(data) && data.length > 0) {
-        await writeToIdb(data);
-        return data;
+      const raw = (await res.json()) as GateRPyqItem[];
+      if (Array.isArray(raw) && raw.length > 0) {
+        const normalized = raw.map((q) => ({
+          ...q,
+          link: normalizeGateOverflowLink(q.link, q.id),
+        }));
+        await writeToIdb(normalized);
+        return normalized;
       }
     }
   } catch {
@@ -100,11 +113,12 @@ export async function loadGateRPyqs(forceRefresh = false): Promise<GateRPyqItem[
     topicTags: [q.topic],
     stemHtml: q.question,
     optionsHtml: q.options,
-    link: '',
+    link: normalizeGateOverflowLink(q.gateOverflowLink, q.id),
   }));
 }
 
 export function gaterItemToExamQuestion(item: GateRPyqItem): Question {
+  const link = normalizeGateOverflowLink(item.link, item.id);
   return {
     id: item.id,
     type: item.type,
@@ -113,18 +127,17 @@ export function gaterItemToExamQuestion(item: GateRPyqItem): Question {
     marks: item.marks,
     question: item.stemHtml,
     options: item.optionsHtml,
-    // Preserve academic integrity: do NOT fabricate an answer key if not in GateR JSON
-    correctAnswer: item.type === 'MSQ' ? ['Verify on GateOverflow'] : 'Verify on GateOverflow',
-    explanation: item.link
-      ? `Official community discussion & verified solution available at [GateOverflow](${item.link}). Use **"Ask ApnaNil About This Q"** below for a full 8-point AI breakdown.`
-      : 'Use "Ask ApnaNil About This Q" for a complete step-by-step derivation.',
+    correctAnswer:
+      item.type === 'MSQ' ? ['Verify on GateOverflow'] : 'Verify on GateOverflow',
+    explanation: `Official GateOverflow discussion: [GateOverflow Discussion ↗](${link})`,
     wrongOptionReasons:
-      'Open GateOverflow link or tap "Ask ApnaNil About This Q" to inspect option-by-option misconceptions.',
-    gateTrap: `Official ${item.title} problem — check ${item.topicTags[0] || item.subject} edge cases carefully.`,
-    shortcutFormula: `Verify units, constraints & tags: ${item.topicTags.join(', ') || item.subject}.`,
+      'Use "Solve with ApnaNil AI" or open the GateOverflow Discussion link to cross-check options.',
+    gateTrap: `${item.title} (${item.topicTags[0] || item.subject}) — verify boundary cases and units.`,
+    shortcutFormula: `Check preconditions for ${item.topicTags.join(', ') || item.subject}.`,
     source: 'VERIFIED_PYQ',
     year: item.year,
     paperSet: item.paperSet,
     questionNumber: item.title.split('Question:')[1]?.trim(),
+    gateOverflowLink: link,
   };
 }

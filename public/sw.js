@@ -1,11 +1,9 @@
-const CACHE_NAME = 'apnanil-air10-v3';
+const CACHE_NAME = 'apnanil-air10-v4';
 const SHELL_ASSETS = [
   '/',
   '/manifest.json',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
-  '/apnanil-avatar.png',
-  '/apnanil-avatar.svg',
 ];
 
 self.addEventListener('install', (event) => {

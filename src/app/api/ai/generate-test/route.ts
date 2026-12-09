@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { GATE_CSE_2027_SUBJECTS } from '@/data/gateSyllabus';
 import { VERIFIED_PYQ_FALLBACK_PACK } from '@/data/verifiedPyqs';
 import { sanitizeAndParseJson } from '@/lib/jsonRepair';
-import { Question, QuestionType } from '@/types';
+import { Question, QuestionType, TestDifficulty } from '@/types';
 
 export const runtime = 'nodejs';
 
@@ -10,6 +10,9 @@ interface GenerateBatchBody {
   mode: string;
   subject: string;
   topic: string;
+  selectedTopics?: string[];
+  customTopic?: string;
+  difficulty?: TestDifficulty;
   mix: QuestionType[];
   batchIndex: number;
   batchSize: number;
@@ -99,7 +102,8 @@ function buildOfflinePracticeBatch(
   subject: string,
   mix: QuestionType[],
   batchIndex: number,
-  batchSize: number
+  batchSize: number,
+  customTopic?: string
 ): Question[] {
   const bySubject =
     subject === 'All Subjects (Full Mock)'
@@ -113,31 +117,52 @@ function buildOfflinePracticeBatch(
   const effective = pool.length > 0 ? pool : VERIFIED_PYQ_FALLBACK_PACK;
 
   return Array.from({ length: batchSize }, (_, i) => {
-    const base = effective[(batchIndex * batchSize + i) % effective.length];
+    const base = effective[(batchIndex * 5 + i) % effective.length];
     return {
       ...base,
       id: `practice-${Date.now()}-b${batchIndex}-q${i + 1}`,
+      topic: customTopic?.trim() ? `${customTopic.trim()} (${base.topic})` : base.topic,
       source: 'APNANIL_AI',
       year: undefined,
       paperSet: undefined,
       questionNumber: undefined,
+      gateOverflowLink: undefined,
     };
   });
+}
+
+function describeDifficulty(difficulty: TestDifficulty): string {
+  switch (difficulty) {
+    case 'Fundamentals':
+      return 'Level 1 Fundamentals: crystal-clear conceptual checks and direct single-concept numericals.';
+    case 'GATE Standard':
+      return 'Level 2 GATE Standard: authentic IIT Madras GATE CSE exam difficulty with typical trap distractors.';
+    case 'Hard / Tricky':
+      return 'Level 3 Hard / Tricky: multi-concept synthesis, subtle edge cases, and high-trap MSQ/NAT items.';
+    case 'IIT Tough (AIR 1–10)':
+      return 'Level 4 IIT Tough (AIR 1–10): elite rank-decider problems requiring deep first-principles reasoning.';
+    default:
+      return 'Mixed: balanced real GATE CSE paper difficulty across 1-mark and 2-mark questions.';
+  }
 }
 
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as GenerateBatchBody;
     const {
-      mode = 'Subject Test 25Q',
+      mode = 'Subject-Wise',
       subject = 'Operating Systems',
       topic = 'All Topics',
+      selectedTopics = [],
+      customTopic = '',
+      difficulty = 'GATE Standard',
       mix = ['MCQ', 'MSQ', 'NAT'],
       batchIndex = 0,
       batchSize = 5,
     } = body;
 
-    const clampedSize = Math.min(5, Math.max(1, Number(batchSize) || 5));
+    // Exact requested count per batch, strictly <= 5
+    const exactCount = Math.min(5, Math.max(1, Number(batchSize) || 1));
 
     const apiKey = (process.env.SUBQ_API_KEY || '').trim();
     const baseUrl = (process.env.SUBQ_BASE_URL || 'https://api.subq.ai/v1').trim();
@@ -145,7 +170,13 @@ export async function POST(req: NextRequest) {
 
     if (!apiKey) {
       return NextResponse.json({
-        questions: buildOfflinePracticeBatch(subject, mix, batchIndex, clampedSize),
+        questions: buildOfflinePracticeBatch(
+          subject,
+          mix,
+          batchIndex,
+          exactCount,
+          customTopic
+        ),
         fallback: true,
       });
     }
@@ -155,8 +186,16 @@ export async function POST(req: NextRequest) {
       ? subObj.topics.join(', ')
       : GATE_CSE_2027_SUBJECTS.map((s) => `${s.name} (${s.weightage})`).join('; ');
 
+    const focusedTopics = [
+      ...(selectedTopics || []),
+      ...(customTopic?.trim() ? [`Custom Focus: ${customTopic.trim()}`] : []),
+    ];
+    const topicInstruction =
+      focusedTopics.length > 0 ? focusedTopics.join('; ') : topic;
+
     const systemPrompt = `You are an IIT Madras GATE CSE 2027 question setter.
-Generate ONLY a valid JSON array of exactly ${clampedSize} original, IIT-rigor GATE CSE practice questions.
+Generate ONLY a valid JSON array of EXACTLY ${exactCount} original GATE CSE practice question(s).
+NEVER generate more or fewer than ${exactCount} item(s).
 NEVER invent PYQ years or paper numbers; every item is original ApnaNil AI practice.
 Escape all JSON backslashes cleanly (e.g. "\\\\frac{a}{b}", "\\\\theta", "\\\\Sigma", "\\\\log", "\\\\times").
 Strict JSON schema per item:
@@ -171,25 +210,27 @@ Strict JSON schema per item:
   "correctAnswer": "A" | ["A","C"] | "42.5",
   "natRange": {"min": 42.4, "max": 42.6} (only for NAT),
   "explanation": "Complete step-by-step KaTeX derivation",
-  "wrongOptionReasons": {"A": "Why A is wrong/correct", "B": "Why B fails", "C": "Why C fails", "D": "Why D fails"} (or common NAT pitfall string for NAT),
+  "wrongOptionReasons": {"A": "Why A is wrong/correct", "B": "Why B fails", "C": "Why C fails", "D": "Why D fails"} (or common NAT error explanation string for NAT),
   "gateTrap": "1-2 sentence GATE examiner trap warning",
   "shortcutFormula": "Faster solving trick + when the shortcut is safe vs dangerous",
   "source": "APNANIL_AI"
 }`;
 
-    const userPrompt = `Batch #${batchIndex + 1} (${clampedSize} questions).
+    const userPrompt = `Batch #${batchIndex + 1} — Generate EXACTLY ${exactCount} question(s).
 Mode: ${mode}
 Subject: ${subject}
-Topic Focus: ${topic}
-Allowed Types: ${mix.join(', ')}
+Topic Scope: ${topicInstruction}
+Difficulty Level: ${describeDifficulty(difficulty)}
+Allowed Formats: ${mix.join(', ')}
 IIT Madras Syllabus Scope: ${syllabusScope}`;
 
     const endpoint = normalizeEndpoint(baseUrl);
 
     for (let attempt = 0; attempt < 3; attempt++) {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 22000);
+      const timeout = setTimeout(() => controller.abort(), 24000);
       try {
+        // SubQ reasoning model requirement: omit temperature, top_p, frequency_penalty, presence_penalty
         const response = await fetch(endpoint, {
           method: 'POST',
           signal: controller.signal,
@@ -199,7 +240,6 @@ IIT Madras Syllabus Scope: ${syllabusScope}`;
           },
           body: JSON.stringify({
             model,
-            temperature: 0.5,
             messages: [
               { role: 'system', content: systemPrompt },
               { role: 'user', content: userPrompt },
@@ -212,7 +252,10 @@ IIT Madras Syllabus Scope: ${syllabusScope}`;
           await new Promise((r) => setTimeout(r, 500 * Math.pow(2, attempt)));
           continue;
         }
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        if (!response.ok) {
+          const errDetail = await response.text().catch(() => '');
+          throw new Error(`HTTP ${response.status}: ${errDetail.slice(0, 120)}`);
+        }
 
         const json = await response.json();
         const raw = json?.choices?.[0]?.message?.content || '';
@@ -222,9 +265,15 @@ IIT Madras Syllabus Scope: ${syllabusScope}`;
         }
 
         const normalized = parsed
-          .slice(0, clampedSize)
+          .slice(0, exactCount)
           .map((item, idx) =>
-            normalizeAiQuestion(item, subject, topic, batchIndex, idx)
+            normalizeAiQuestion(
+              item,
+              subject,
+              customTopic?.trim() || selectedTopics?.[0] || topic,
+              batchIndex,
+              idx
+            )
           );
 
         return NextResponse.json({ questions: normalized, fallback: false });
@@ -237,7 +286,13 @@ IIT Madras Syllabus Scope: ${syllabusScope}`;
     }
 
     return NextResponse.json({
-      questions: buildOfflinePracticeBatch(subject, mix, batchIndex, clampedSize),
+      questions: buildOfflinePracticeBatch(
+        subject,
+        mix,
+        batchIndex,
+        exactCount,
+        customTopic
+      ),
       fallback: true,
     });
   } catch (err) {

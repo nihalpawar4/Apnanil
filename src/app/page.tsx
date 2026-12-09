@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { User } from 'firebase/auth';
+import { Loader2 } from 'lucide-react';
 import {
   AISkill,
   AppTab,
@@ -9,6 +10,7 @@ import {
   ChatThread,
   MasteryStage,
   MistakeCategory,
+  PyqSolution,
   Question,
   SavedNote,
   TestAttempt,
@@ -29,6 +31,7 @@ import {
   loadChatThreads,
   loadNotes,
   loadProfile,
+  loadPyqSolutions,
   loadQuestionBank,
   loadSkills,
   loadSyllabusMastery,
@@ -37,6 +40,7 @@ import {
   saveCustomSkill,
   saveNote,
   saveProfile,
+  savePyqSolution,
   saveQuestionsToBank,
   saveTestRecord,
   setGuestUser,
@@ -44,6 +48,7 @@ import {
   subscribeTests,
   updateSubtopicStage,
 } from '@/lib/storageService';
+import { GateRPyqItem } from '@/lib/pyqLoader';
 import { runParallelTestGeneration } from '@/lib/testRunner';
 import { evaluateTestAttempt, isQuestionCorrect } from '@/lib/scoring';
 import { DEFAULT_SKILLS } from '@/data/defaultSkills';
@@ -55,6 +60,7 @@ import { TestsHubView } from '@/components/TestsHubView';
 import { VaultView } from '@/components/VaultView';
 import { ExamArenaView } from '@/components/ExamArenaView';
 import { ReviewReportView } from '@/components/ReviewReportView';
+import { AvatarPickerModal } from '@/components/AvatarPickerModal';
 import {
   AddSkillModal,
   PersonalizationModal,
@@ -78,6 +84,9 @@ export default function ApnaNilPage() {
   const [questionBank, setQuestionBank] = useState<Question[]>([]);
   const [notes, setNotes] = useState<SavedNote[]>([]);
   const [skills, setSkills] = useState<AISkill[]>(DEFAULT_SKILLS);
+  const [pyqSolutions, setPyqSolutions] = useState<Record<string, PyqSolution>>(
+    {}
+  );
 
   // Chat workspace state
   const [threads, setThreads] = useState<ChatThread[]>([]);
@@ -95,12 +104,14 @@ export default function ApnaNilPage() {
   const [loadingBatches, setLoadingBatches] = useState(false);
   const [loadedBatches, setLoadedBatches] = useState(0);
   const [totalBatches, setTotalBatches] = useState(1);
+  const [evaluatingPyqExam, setEvaluatingPyqExam] = useState(false);
   const [reviewTestId, setReviewTestId] = useState<string | null>(null);
 
-  // Modals & Firestore error state
+  // Modals & Firestore error banner
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [personalizationOpen, setPersonalizationOpen] = useState(false);
   const [addSkillOpen, setAddSkillOpen] = useState(false);
+  const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const [firestoreIssue, setFirestoreIssue] = useState<FirestoreSyncIssue | null>(
     null
   );
@@ -138,7 +149,7 @@ export default function ApnaNilPage() {
     if (!isAuthenticated) return;
     let active = true;
     (async () => {
-      const [p, syl, t, qb, n, sk, ch] = await Promise.all([
+      const [p, syl, t, qb, n, sk, ch, pyqSols] = await Promise.all([
         loadProfile(uid),
         loadSyllabusMastery(uid),
         loadTests(uid),
@@ -146,6 +157,7 @@ export default function ApnaNilPage() {
         loadNotes(uid),
         loadSkills(uid),
         loadChatThreads(uid),
+        loadPyqSolutions(uid),
       ]);
       if (!active) return;
       setProfile({
@@ -153,6 +165,7 @@ export default function ApnaNilPage() {
         displayName:
           firebaseUser?.displayName || guestUser?.displayName || p.displayName,
         email: firebaseUser?.email || guestUser?.email || p.email,
+        userPhotoUrl: p.userPhotoUrl || firebaseUser?.photoURL || undefined,
       });
       setSyllabusMap(syl);
       setTests(t);
@@ -160,6 +173,7 @@ export default function ApnaNilPage() {
       setNotes(n);
       setSkills(sk);
       setThreads(ch);
+      setPyqSolutions(pyqSols);
       if (ch.length > 0) {
         setActiveThreadId(ch[0].id);
         const msgs = await loadChatMessages(ch[0].id, uid);
@@ -195,6 +209,65 @@ export default function ApnaNilPage() {
   const handleUpdateProfile = async (next: UserProfile) => {
     setProfile(next);
     await saveProfile(next, uid);
+  };
+
+  const solveSinglePyqViaApi = async (params: {
+    id: string;
+    title: string;
+    subject: string;
+    year?: number;
+    type: string;
+    marks: number;
+    question: string;
+    options?: string[];
+    link?: string;
+    forceRegenerate?: boolean;
+  }): Promise<PyqSolution | null> => {
+    const existing = pyqSolutions[params.id];
+    if (existing && !params.forceRegenerate) return existing;
+
+    const res = await fetch('/api/ai/solve-pyq', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        pyqId: params.id,
+        title: params.title,
+        subject: params.subject,
+        year: params.year,
+        type: params.type,
+        marks: params.marks,
+        question: params.question,
+        options: params.options,
+        link: params.link,
+      }),
+    });
+
+    const data = (await res.json()) as { solution?: PyqSolution; error?: string };
+    if (!res.ok || !data.solution) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+
+    const updated = await savePyqSolution(data.solution, uid);
+    setPyqSolutions(updated);
+    return data.solution;
+  };
+
+  const handleSolvePyqFromTab = async (
+    pyq: GateRPyqItem,
+    forceRegenerate = false
+  ): Promise<PyqSolution | null> => {
+    return solveSinglePyqViaApi({
+      id: pyq.id,
+      title: pyq.title,
+      subject: pyq.subject,
+      year: pyq.year,
+      type: pyq.type,
+      marks: pyq.marks,
+      question: pyq.stemHtml,
+      options: pyq.optionsHtml,
+      link: pyq.link,
+      forceRegenerate,
+    });
   };
 
   const handleStartAiTest = async (config: TestConfig) => {
@@ -290,7 +363,7 @@ export default function ApnaNilPage() {
         topic: 'Mistake Elimination Drill',
         questionCount: wrong.length,
         questionMix: ['MCQ', 'MSQ', 'NAT'],
-        durationMinutes: Math.max(10, wrong.length * 2),
+        durationMinutes: Math.max(5, wrong.length * 3),
       },
       wrong
     );
@@ -306,6 +379,70 @@ export default function ApnaNilPage() {
     setLoadingBatches(false);
     if (!examConfig) return;
 
+    // Auto-solve GateR PYQs that don't have a stored answer key (reusing cached solutions first!)
+    const missingKeyQuestions = examQuestions.filter((q) => {
+      const keyStr = Array.isArray(q.correctAnswer)
+        ? q.correctAnswer[0] || ''
+        : String(q.correctAnswer || '');
+      return keyStr.startsWith('Verify on');
+    });
+
+    let enrichedQuestions = [...examQuestions];
+    if (missingKeyQuestions.length > 0) {
+      setEvaluatingPyqExam(true);
+      const localSols: Record<string, PyqSolution> = { ...pyqSolutions };
+      const toFetch = missingKeyQuestions.filter((q) => !localSols[q.id]).slice(0, 15);
+
+      // Parallel concurrency = 3 for uncached PYQ answers
+      const queue = [...toFetch];
+      const worker = async () => {
+        while (queue.length > 0) {
+          const q = queue.shift();
+          if (!q) break;
+          try {
+            const sol = await solveSinglePyqViaApi({
+              id: q.id,
+              title: `GATE ${q.year || ''} ${q.questionNumber || ''}`.trim(),
+              subject: q.subject,
+              year: q.year,
+              type: q.type,
+              marks: q.marks,
+              question: q.question,
+              options: q.options,
+              link: q.gateOverflowLink,
+            });
+            if (sol) localSols[q.id] = sol;
+          } catch {
+            // Keep GateOverflow link fallback cleanly if AI call fails
+          }
+        }
+      };
+
+      await Promise.all(Array.from({ length: Math.min(3, queue.length) }, worker));
+
+      enrichedQuestions = examQuestions.map((q) => {
+        const sol = localSols[q.id];
+        if (!sol) return q;
+        const normalizedAns =
+          q.type === 'MSQ'
+            ? sol.finalAnswer
+                .split(',')
+                .map((s) => s.trim().toUpperCase())
+                .filter(Boolean)
+            : sol.finalAnswer.trim();
+
+        return {
+          ...q,
+          correctAnswer: normalizedAns,
+          explanation: sol.stepByStepSolution,
+          wrongOptionReasons: sol.wrongOptionReasons,
+          gateTrap: sol.gateTrapAlert,
+          shortcutFormula: sol.shortcutTrickAndFormula,
+        };
+      });
+      setEvaluatingPyqExam(false);
+    }
+
     const testId = examTestId || `test-${Date.now()}`;
     const evaluated = evaluateTestAttempt({
       id: testId,
@@ -315,7 +452,7 @@ export default function ApnaNilPage() {
       topic: examConfig.topic,
       dayNumber: profile.sprintDay,
       timeTakenSec: result.timeTakenSec,
-      questions: examQuestions,
+      questions: enrichedQuestions,
       answers: result.answers,
       questionTimes: result.questionTimes,
       markedForReview: result.markedForReview,
@@ -347,7 +484,6 @@ export default function ApnaNilPage() {
     const nextTests = await saveTestRecord(updatedAttempt, uid);
     setTests(nextTests);
 
-    // Auto-update weak-topic analytics when Conceptual or Calculation errors are logged
     const taggedQuestion = target.questions.find((q) => q.id === qId);
     if (
       taggedQuestion &&
@@ -356,10 +492,7 @@ export default function ApnaNilPage() {
     ) {
       handleUpdateProfile({
         ...profile,
-        weakSubjects: [taggedQuestion.subject, ...profile.weakSubjects].slice(
-          0,
-          12
-        ),
+        weakSubjects: [taggedQuestion.subject, ...profile.weakSubjects].slice(0, 12),
       });
     }
   };
@@ -389,6 +522,22 @@ export default function ApnaNilPage() {
     return <LoginView onGuestContinue={handleGuestContinue} />;
   }
 
+  if (evaluatingPyqExam) {
+    return (
+      <div className="min-h-dvh app-bg flex items-center justify-center px-4">
+        <div className="swiss-card p-6 max-w-[360px] w-full flex flex-col items-center text-center">
+          <Loader2 className="w-8 h-8 animate-spin text-[#3A42F8] mb-3" />
+          <h2 className="text-[17px] font-bold text-[#0E0E12]">
+            Solving &amp; Grading PYQs
+          </h2>
+          <p className="text-[12.5px] text-[#84889C] mt-1">
+            Reusing cached Firestore answers &amp; generating SubQ solutions...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   if (examConfig) {
     return (
       <ExamArenaView
@@ -416,11 +565,13 @@ export default function ApnaNilPage() {
     <div className="min-h-dvh app-bg md:pl-[84px] max-w-full overflow-x-hidden">
       <NavigationShell
         activeTab={activeTab}
+        avatarUrl={profile.avatarUrl}
         onSelectTab={(tab) => {
           setReviewTestId(null);
           setActiveTab(tab);
         }}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenAvatarPicker={() => setAvatarPickerOpen(true)}
       />
 
       <main className="max-w-[900px] mx-auto px-4 pt-[max(0.5rem,env(safe-area-inset-top))] min-w-0">
@@ -436,9 +587,11 @@ export default function ApnaNilPage() {
             </button>
           </div>
         )}
+
         {activeReviewAttempt ? (
           <ReviewReportView
             attempt={activeReviewAttempt}
+            avatarUrl={profile.avatarUrl}
             onBack={() => setReviewTestId(null)}
             onTagMistake={handleTagMistake}
             onRetakeWrong={handleRetakeWrong}
@@ -463,6 +616,7 @@ export default function ApnaNilPage() {
         ) : activeTab === 'home' ? (
           <HomeView
             profile={profile}
+            googlePhotoUrl={firebaseUser?.photoURL}
             tests={tests}
             syllabusMap={syllabusMap}
             weeklyAccuracy={weeklyAccuracy}
@@ -478,36 +632,43 @@ export default function ApnaNilPage() {
               setSyllabusMap(next);
             }}
             onOpenSettings={() => setSettingsOpen(true)}
+            onOpenAvatarPicker={() => setAvatarPickerOpen(true)}
             onOpenPersonalization={() => setPersonalizationOpen(true)}
-            onLaunchDailyTest={() =>
+            onLaunchDailyTest={() => {
+              setTestsSubTab('builder');
               handleStartAiTest({
-                mode: 'Subject Test 25Q',
+                mode: 'Subject-Wise',
                 title: `Daily Sprint: ${profile.focusSubject}`,
                 subject: profile.weakSubjects[0] || 'Operating Systems',
                 topic: 'All Topics (High-Yield Mix)',
-                questionCount: 25,
+                difficulty: 'GATE Standard',
+                questionCount: 15,
                 questionMix: ['MCQ', 'MSQ', 'NAT'],
-                durationMinutes: 60,
-              })
-            }
+                durationMinutes: 45,
+              });
+            }}
             onResumeMistakes={() => {
               const withWrong = tests.find((t) =>
                 t.questions.some((q) => !isQuestionCorrect(q, t.answers[q.id]))
               );
               if (withWrong) handleRetakeWrong(withWrong);
-              else setActiveTab('tests');
+              else {
+                setTestsSubTab('pyqs');
+                setActiveTab('tests');
+              }
             }}
             onAskTopicInAi={(prompt) => handleAskInAi(prompt, 'air10-academy')}
             onStartSubjectTest={(subName) => {
               setTestsSubTab('builder');
               handleStartAiTest({
-                mode: 'Subject Test 25Q',
+                mode: 'Subject-Wise',
                 title: `${subName} Test (25Q)`,
                 subject: subName,
                 topic: 'All Topics (High-Yield Mix)',
+                difficulty: 'GATE Standard',
                 questionCount: 25,
                 questionMix: ['MCQ', 'MSQ', 'NAT'],
-                durationMinutes: 60,
+                durationMinutes: 75,
               });
             }}
           />
@@ -551,21 +712,24 @@ export default function ApnaNilPage() {
             }}
             onGenerateTopicTest={(topicHint) =>
               handleStartAiTest({
-                mode: 'Topic Drill 15Q',
+                mode: 'Topic-Wise',
                 title: `Quick 5Q Drill: ${topicHint}`,
                 subject: topicHint.split('•')[0]?.trim() || 'Operating Systems',
                 topic: topicHint,
+                difficulty: 'GATE Standard',
                 questionCount: 5,
                 questionMix: ['MCQ', 'MSQ', 'NAT'],
-                durationMinutes: 12,
+                durationMinutes: 15,
               })
             }
             onOpenAddSkill={() => setAddSkillOpen(true)}
             onOpenPersonalization={() => setPersonalizationOpen(true)}
+            onOpenAvatarPicker={() => setAvatarPickerOpen(true)}
           />
         ) : activeTab === 'tests' ? (
           <TestsHubView
             questionBank={questionBank}
+            pyqSolutions={pyqSolutions}
             initialSubTab={testsSubTab}
             onStartAiTest={handleStartAiTest}
             onStartPreloadedTest={handleStartPreloadedTest}
@@ -583,6 +747,11 @@ export default function ApnaNilPage() {
             onBookmarkPyq={async (q) => {
               const updated = await saveQuestionsToBank([{ ...q, bookmarked: true }], uid);
               setQuestionBank(updated);
+            }}
+            onSolvePyq={handleSolvePyqFromTab}
+            onSaveNote={async (note) => {
+              const next = await saveNote(note, uid);
+              setNotes(next);
             }}
           />
         ) : (
@@ -623,6 +792,7 @@ export default function ApnaNilPage() {
         onClose={() => setSettingsOpen(false)}
         onUpdateProfile={handleUpdateProfile}
         onOpenPersonalization={() => setPersonalizationOpen(true)}
+        onOpenAvatarPicker={() => setAvatarPickerOpen(true)}
         onSignOut={handleSignOut}
       />
 
@@ -631,6 +801,14 @@ export default function ApnaNilPage() {
         profile={profile}
         onClose={() => setPersonalizationOpen(false)}
         onSave={handleUpdateProfile}
+      />
+
+      <AvatarPickerModal
+        open={avatarPickerOpen}
+        profile={profile}
+        googlePhotoUrl={firebaseUser?.photoURL}
+        onClose={() => setAvatarPickerOpen(false)}
+        onSaveProfile={handleUpdateProfile}
       />
 
       <AddSkillModal

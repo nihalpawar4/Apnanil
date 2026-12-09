@@ -51,6 +51,7 @@ interface AiWorkspaceViewProps {
   onGenerateTopicTest: (topicHint: string) => void;
   onOpenAddSkill: () => void;
   onOpenPersonalization: () => void;
+  onOpenAvatarPicker: () => void;
 }
 
 interface BrowserSpeechRec {
@@ -83,6 +84,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
   onGenerateTopicTest,
   onOpenAddSkill,
   onOpenPersonalization,
+  onOpenAvatarPicker,
 }) => {
   const [input, setInput] = useState('');
   const [activeSkillId, setActiveSkillId] = useState<string>(
@@ -327,7 +329,13 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
       <header className="pt-2 pb-2.5 space-y-2 shrink-0 min-w-0">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <ApnaNilAvatar size={44} state={avatarState} />
+            <ApnaNilAvatar
+              src={profile.avatarUrl}
+              fallbackLabel="AN"
+              size={44}
+              state={avatarState}
+              onClick={onOpenAvatarPicker}
+            />
             <div className="min-w-0">
               <h1 className="text-[18px] font-extrabold tracking-tight text-[#0E0E12] truncate">
                 ApnaNil AI

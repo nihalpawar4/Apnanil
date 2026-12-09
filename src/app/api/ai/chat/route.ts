@@ -191,7 +191,6 @@ ${skipDiagrams ? '' : '[MERMAID]valid mermaid flowchart LR or TD diagram without
       body: JSON.stringify({
         model,
         stream: true,
-        temperature: isSprintFast ? 0.3 : 0.45,
         messages: [
           { role: 'system', content: systemPrompt },
           ...recentMessages,

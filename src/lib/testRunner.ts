@@ -11,10 +11,10 @@ export interface ParallelRunCallbacks {
 }
 
 /**
- * Parallel Batch Test Runner (SubQ Server API):
- * - Splits into <= 5 questions per LLM request.
- * - Executes Batch 0 immediately (~2–4s) so the GATE CBT Exam Window opens instantly.
- * - Runs remaining batches concurrently (maxConcurrency = 3).
+ * Exact-Count Dynamic Parallel Test Runner (SubQ Server API):
+ * - If total <= 5 (e.g., 1, 2, 3), executes 1 single fast request for that exact count.
+ * - If total > 5 (e.g., 12 -> [5, 5, 2]), splits into chunks <= 5 with maxConcurrency = 3.
+ * - Opens CBT Exam Window immediately when Batch 0 arrives.
  */
 export async function runParallelTestGeneration(params: {
   testConfig: TestConfig;
@@ -22,12 +22,12 @@ export async function runParallelTestGeneration(params: {
   callbacks: ParallelRunCallbacks;
 }): Promise<Question[]> {
   const { testConfig, signal, callbacks } = params;
-  const total = testConfig.questionCount;
-  const batchSize = 5;
+  const total = Math.min(65, Math.max(1, testConfig.questionCount));
+  const maxBatch = 5;
 
   const sizes: number[] = [];
-  for (let left = total; left > 0; left -= batchSize) {
-    sizes.push(Math.min(batchSize, left));
+  for (let left = total; left > 0; left -= maxBatch) {
+    sizes.push(Math.min(maxBatch, left));
   }
 
   const totalBatches = sizes.length;
@@ -43,6 +43,9 @@ export async function runParallelTestGeneration(params: {
         mode: testConfig.mode,
         subject: testConfig.subject,
         topic: testConfig.topic,
+        selectedTopics: testConfig.selectedTopics,
+        customTopic: testConfig.customTopic,
+        difficulty: testConfig.difficulty,
         mix: testConfig.questionMix,
         batchIndex: batchIdx,
         batchSize: count,
@@ -56,7 +59,7 @@ export async function runParallelTestGeneration(params: {
     if (!Array.isArray(data.questions) || data.questions.length === 0) {
       throw new Error('Empty batch returned');
     }
-    return data.questions;
+    return data.questions.slice(0, count);
   };
 
   try {
@@ -96,5 +99,5 @@ export async function runParallelTestGeneration(params: {
   };
 
   await Promise.all(Array.from({ length: workerCount }, () => worker()));
-  return batchStore.flatMap((b) => b || []);
+  return batchStore.flatMap((b) => b || []).slice(0, total);
 }

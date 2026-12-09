@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, SlidersHorizontal, Plus, LogOut, Download, Settings } from 'lucide-react';
+import { X, SlidersHorizontal, Plus, LogOut, Download, Settings, Image as ImageIcon } from 'lucide-react';
 import { AISkill, SkillColorTone, UserProfile } from '@/types';
 import {
   BeforeInstallPromptEvent,
@@ -20,6 +20,7 @@ interface SettingsModalProps {
   onClose: () => void;
   onUpdateProfile: (next: UserProfile) => void;
   onOpenPersonalization: () => void;
+  onOpenAvatarPicker: () => void;
   onSignOut: () => void;
 }
 
@@ -30,6 +31,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   onUpdateProfile,
   onOpenPersonalization,
+  onOpenAvatarPicker,
   onSignOut,
 }) => {
   const [standalone, setStandalone] = useState(false);
@@ -167,6 +169,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {profile.responseMode === 'AIR 10 Professor' ? 'Professor' : 'Sprint'}
                 </button>
               </div>
+
+              {/* Customize Avatars */}
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenAvatarPicker();
+                }}
+                className="w-full h-11 rounded-full bg-[#F4F5FA] hover:bg-[#ECECFD] text-[#0E0E12] text-[13px] font-bold flex items-center justify-center gap-2 transition-colors"
+              >
+                <ImageIcon className="w-4 h-4 text-[#3A42F8]" />
+                Customize Avatars &amp; Upload Photo
+              </button>
 
               {/* Personalization Button */}
               <button

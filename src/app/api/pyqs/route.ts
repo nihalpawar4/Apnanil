@@ -68,6 +68,7 @@ export async function GET(req: NextRequest) {
     year: item.year,
     paperSet: item.paperSet,
     questionNumber: item.title.split('Question:')[1]?.trim(),
+    gateOverflowLink: item.link,
   }));
 
   const combined = [...VERIFIED_PYQ_FALLBACK_PACK, ...converted];
