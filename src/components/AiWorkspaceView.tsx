@@ -18,14 +18,21 @@ import {
   RefreshCw,
   Check,
   Sparkles,
+  ChevronLeft,
 } from 'lucide-react';
 import {
   AISkill,
+  AiReturnTarget,
   ChatMessage,
   ChatThread,
+  PendingAiQuestion,
   SavedNote,
   UserProfile,
 } from '@/types';
+import {
+  buildQuestionAiPrompt,
+  formatSourcePillLabel,
+} from '@/lib/questionFormat';
 import { ApnaNilAvatar } from './ApnaNilAvatar';
 import { MathMarkdown } from './MathMarkdown';
 import { MermaidDiagram } from './MermaidDiagram';
@@ -38,13 +45,17 @@ interface AiWorkspaceViewProps {
   messages: ChatMessage[];
   pendingPrompt: string | null;
   pendingSkillId: string | null;
+  pendingQuestion?: PendingAiQuestion | null;
   onClearPending: () => void;
+  onClearPendingQuestion?: () => void;
+  onReturnFromAi?: (target: AiReturnTarget) => void;
   onSelectThread: (threadId: string) => void;
   onNewThread: () => void;
   onPersistTurn: (params: {
     thread: ChatThread;
     newMessages: ChatMessage[];
     allMessages: ChatMessage[];
+    activateThread?: boolean;
   }) => void;
   onUpdateProfile: (next: UserProfile) => void;
   onSaveNote: (note: SavedNote) => void;
@@ -75,7 +86,10 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
   messages,
   pendingPrompt,
   pendingSkillId,
+  pendingQuestion,
   onClearPending,
+  onClearPendingQuestion,
+  onReturnFromAi,
   onSelectThread,
   onNewThread,
   onPersistTurn,
@@ -97,10 +111,13 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [savedToast, setSavedToast] = useState<string | null>(null);
+  const [activeReturnTarget, setActiveReturnTarget] =
+    useState<AiReturnTarget | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const recRef = useRef<BrowserSpeechRec | null>(null);
+  const processedRequestIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (pendingSkillId) setActiveSkillId(pendingSkillId);
@@ -112,6 +129,30 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
       onClearPending();
     }
   }, [pendingPrompt, onClearPending]);
+
+  useEffect(() => {
+    if (!pendingQuestion) return;
+    if (processedRequestIdRef.current === pendingQuestion.requestId) return;
+
+    processedRequestIdRef.current = pendingQuestion.requestId;
+    const targetSkillId =
+      pendingQuestion.source === 'pyq' ? 'pyq-deconstructor' : 'air10-academy';
+    setActiveSkillId(targetSkillId);
+    setActiveReturnTarget(pendingQuestion.returnTarget);
+
+    const promptText = buildQuestionAiPrompt(pendingQuestion);
+    const sourceLabel = formatSourcePillLabel(pendingQuestion);
+    onClearPendingQuestion?.();
+
+    void sendMessage(promptText, {
+      newThreadId: `chat-${Date.now()}`,
+      sourceLabel,
+      subjectOverride: pendingQuestion.subject,
+      skillIdOverride: targetSkillId,
+      isAutoQuestion: true,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingQuestion]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({
@@ -170,10 +211,25 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
     rec.start();
   };
 
-  const sendMessage = async (overrideText?: string) => {
+  const sendMessage = async (
+    overrideText?: string,
+    autoOpts?: {
+      newThreadId?: string;
+      sourceLabel?: string;
+      subjectOverride?: string;
+      skillIdOverride?: string;
+      isAutoQuestion?: boolean;
+    }
+  ) => {
     const text = (overrideText ?? input).trim();
     if (!text && !imageDataUrl) return;
-    if (sending) return;
+    if (sending && !autoOpts?.isAutoQuestion) return;
+
+    const targetThreadId = autoOpts?.newThreadId || activeThreadId;
+    const baseMessages = autoOpts?.newThreadId ? [] : messages;
+    const usedSkill =
+      skills.find((s) => s.id === (autoOpts?.skillIdOverride || activeSkillId)) ||
+      activeSkill;
 
     setErrorMsg(null);
     setStreamingContent('');
@@ -181,24 +237,27 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
       id: `u-${Date.now()}`,
       role: 'user',
       content: text || 'Analyze this GATE CSE question image.',
-      imageDataUrl,
+      imageDataUrl: autoOpts?.newThreadId ? undefined : imageDataUrl,
+      sourceLabel: autoOpts?.sourceLabel,
+      isAutoQuestion: autoOpts?.isAutoQuestion,
       createdAt: new Date().toISOString(),
     };
 
-    const nextAll = [...messages, userMsg];
+    const nextAll = [...baseMessages, userMsg];
     const currentThread: ChatThread = {
-      id: activeThreadId,
-      title:
-        messages.length === 0
+      id: targetThreadId,
+      title: autoOpts?.sourceLabel
+        ? `${autoOpts.sourceLabel}`
+        : baseMessages.length === 0
           ? userMsg.content.slice(0, 48)
-          : threads.find((t) => t.id === activeThreadId)?.title ||
+          : threads.find((t) => t.id === targetThreadId)?.title ||
             userMsg.content.slice(0, 48),
-      skillId: activeSkill?.id || 'air10-academy',
-      subject: profile.focusSubject,
+      skillId: usedSkill?.id || 'air10-academy',
+      subject: autoOpts?.subjectOverride || profile.focusSubject,
       messageCount: nextAll.length,
       lastMessagePreview: userMsg.content.slice(0, 120),
       createdAt:
-        threads.find((t) => t.id === activeThreadId)?.createdAt ||
+        threads.find((t) => t.id === targetThreadId)?.createdAt ||
         new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -207,11 +266,12 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
       thread: currentThread,
       newMessages: [userMsg],
       allMessages: nextAll,
+      activateThread: Boolean(autoOpts?.newThreadId),
     });
 
     if (!overrideText) setInput('');
-    const imgPayload = imageDataUrl;
-    setImageDataUrl(undefined);
+    const imgPayload = autoOpts?.newThreadId ? undefined : imageDataUrl;
+    if (!autoOpts?.newThreadId) setImageDataUrl(undefined);
     setSending(true);
 
     try {
@@ -222,7 +282,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
           history: nextAll,
           userText: userMsg.content,
           imageDataUrl: imgPayload,
-          activeSkill,
+          activeSkill: usedSkill,
           profile,
         }),
       });
@@ -288,7 +348,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
         syllabusTag: finalParsed?.syllabusTag,
         revisionNote: finalParsed?.revisionNote,
         mermaidCode: finalParsed?.mermaidCode,
-        skillName: activeSkill?.name,
+        skillName: usedSkill?.name,
         createdAt: new Date().toISOString(),
       };
 
@@ -303,6 +363,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
         },
         newMessages: [botMsg],
         allMessages: finalAll,
+        activateThread: Boolean(autoOpts?.newThreadId),
       });
     } catch (err) {
       setStreamingContent('');
@@ -378,6 +439,20 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
 
         {/* Mode / Diagram / Language Quick Toggles */}
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {activeReturnTarget && onReturnFromAi && (
+            <button
+              type="button"
+              onClick={() => onReturnFromAi(activeReturnTarget)}
+              className="h-7 px-3 rounded-full bg-[#0B0B0F] text-white text-[11px] font-bold shrink-0 flex items-center gap-1"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+              {activeReturnTarget.reviewTestId
+                ? 'Back to Review'
+                : activeReturnTarget.resumeExam
+                  ? 'Back to Test'
+                  : 'Back to PYQ Bank'}
+            </button>
+          )}
           <button
             type="button"
             onClick={() =>
@@ -489,11 +564,16 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
             </div>
           </div>
         ) : (
-          messages.map((msg) => {
+          messages.map((msg, msgIdx) => {
             if (msg.role === 'user') {
               return (
-                <div key={msg.id} className="flex justify-end min-w-0">
-                  <div className="max-w-[85%] rounded-[22px] bg-[#0B0B0F] text-white px-4 py-3 text-[13.5px] leading-relaxed shadow-sm space-y-2 break-words">
+                <div key={msg.id} className="flex justify-end min-w-0 max-w-full">
+                  <div className="max-w-[90%] rounded-[22px] bg-[#0B0B0F] text-white px-4 py-3 text-[13.5px] leading-relaxed shadow-sm space-y-2 min-w-0 overflow-x-hidden">
+                    {msg.sourceLabel && (
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[10.5px] font-bold">
+                        {msg.sourceLabel}
+                      </span>
+                    )}
                     {msg.imageDataUrl && (
                       <img
                         src={msg.imageDataUrl}
@@ -501,11 +581,19 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                         className="rounded-[14px] max-h-52 object-contain bg-white/10"
                       />
                     )}
-                    <p className="whitespace-pre-wrap">{msg.content}</p>
+                    <MathMarkdown
+                      content={msg.content}
+                      inverse
+                      className="text-[13.5px]"
+                    />
                   </div>
                 </div>
               );
             }
+
+            const isLatestBotWithAuto =
+              msgIdx === messages.length - 1 &&
+              messages.some((m) => m.isAutoQuestion);
 
             return (
               <motion.div
@@ -650,6 +738,41 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                       Different Analogy
                     </button>
                   </div>
+
+                  {isLatestBotWithAuto && (
+                    <div className="flex items-center gap-1.5 flex-wrap pt-1.5">
+                      {[
+                        {
+                          label: 'Explain Simpler',
+                          tone: 'bg-[#EBF4FF] text-[#2648B8]',
+                          prompt:
+                            'Explain this exact question much more simply from fundamentals using an everyday analogy and zero skipped steps.',
+                        },
+                        {
+                          label: 'Shortcut / Formula Only',
+                          tone: 'bg-[#ECECFD] text-[#3A42F8]',
+                          prompt:
+                            'Give ONLY the fastest exam-hall shortcut, core KaTeX formula, and edge-case check for this question.',
+                        },
+                        {
+                          label: 'Give 1 Similar Practice Q',
+                          tone: 'bg-[#FCECF4] text-[#9F1764]',
+                          prompt:
+                            'Create 1 similar GATE-level practice question testing this exact concept and trap (wait for my answer before showing the solution).',
+                        },
+                      ].map((chip) => (
+                        <button
+                          key={chip.label}
+                          type="button"
+                          disabled={sending}
+                          onClick={() => sendMessage(chip.prompt)}
+                          className={`h-7 px-3 rounded-full text-[11px] font-bold ${chip.tone}`}
+                        >
+                          {chip.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </motion.div>
             );

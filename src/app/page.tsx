@@ -1,15 +1,17 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { User } from 'firebase/auth';
-import { Loader2 } from 'lucide-react';
+import { CheckCircle2, X } from 'lucide-react';
 import {
   AISkill,
+  AiReturnTarget,
   AppTab,
   ChatMessage,
   ChatThread,
   MasteryStage,
   MistakeCategory,
+  PendingAiQuestion,
   PyqSolution,
   Question,
   SavedNote,
@@ -51,7 +53,16 @@ import {
 } from '@/lib/storageService';
 import { GateRPyqItem } from '@/lib/pyqLoader';
 import { runParallelTestGeneration } from '@/lib/testRunner';
-import { evaluateTestAttempt, isQuestionCorrect } from '@/lib/scoring';
+import {
+  evaluateTestAttempt,
+  isKeyPendingQuestion,
+  isQuestionCorrect,
+} from '@/lib/scoring';
+import {
+  cleanQuestionHtmlForAi,
+  createPendingQuestionFromPyq,
+  generateAiRequestId,
+} from '@/lib/questionFormat';
 import { DEFAULT_SKILLS } from '@/data/defaultSkills';
 import { LoginView } from '@/components/LoginView';
 import { NavigationShell } from '@/components/NavigationShell';
@@ -59,8 +70,12 @@ import { HomeView } from '@/components/HomeView';
 import { AiWorkspaceView } from '@/components/AiWorkspaceView';
 import { TestsHubView } from '@/components/TestsHubView';
 import { VaultView } from '@/components/VaultView';
-import { ExamArenaView } from '@/components/ExamArenaView';
+import {
+  ExamArenaSnapshot,
+  ExamArenaView,
+} from '@/components/ExamArenaView';
 import { ReviewReportView } from '@/components/ReviewReportView';
+import { PyqSubmittedView } from '@/components/PyqSubmittedView';
 import { AvatarPickerModal } from '@/components/AvatarPickerModal';
 import {
   AddSkillModal,
@@ -97,16 +112,32 @@ export default function ApnaNilPage() {
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [pendingAiPrompt, setPendingAiPrompt] = useState<string | null>(null);
   const [pendingSkillId, setPendingSkillId] = useState<string | null>(null);
+  const [pendingAiQuestion, setPendingAiQuestion] =
+    useState<PendingAiQuestion | null>(null);
 
   // Exam & Review full-screen modes
   const [examConfig, setExamConfig] = useState<TestConfig | null>(null);
   const [examTestId, setExamTestId] = useState<string | null>(null);
   const [examQuestions, setExamQuestions] = useState<Question[]>([]);
+  const [examHiddenForAi, setExamHiddenForAi] = useState(false);
+  const [examSnapshot, setExamSnapshot] = useState<ExamArenaSnapshot | null>(
+    null
+  );
   const [loadingBatches, setLoadingBatches] = useState(false);
   const [loadedBatches, setLoadedBatches] = useState(0);
   const [totalBatches, setTotalBatches] = useState(1);
-  const [evaluatingPyqExam, setEvaluatingPyqExam] = useState(false);
+  const [submittedConfirmTestId, setSubmittedConfirmTestId] = useState<
+    string | null
+  >(null);
+  const [evaluatingTestIds, setEvaluatingTestIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [resultReadyToast, setResultReadyToast] = useState<{
+    testId: string;
+    title: string;
+  } | null>(null);
   const [reviewTestId, setReviewTestId] = useState<string | null>(null);
+  const [reviewQuestionIndex, setReviewQuestionIndex] = useState<number>(0);
 
   // Modals & Firestore error banner
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -116,11 +147,14 @@ export default function ApnaNilPage() {
   const [firestoreIssue, setFirestoreIssue] = useState<FirestoreSyncIssue | null>(
     null
   );
-  const [testsSubTab, setTestsSubTab] = useState<'builder' | 'pyqs' | 'bank'>(
-    'pyqs'
-  );
+  const [testsSubTab, setTestsSubTab] = useState<
+    'builder' | 'pyqs' | 'bank' | 'review'
+  >('pyqs');
 
   const abortRef = useRef<AbortController | null>(null);
+  const pyqSolutionsRef = useRef<Record<string, PyqSolution>>({});
+  const activeEvalIdsRef = useRef<Set<string>>(new Set());
+  const uidRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -149,6 +183,8 @@ export default function ApnaNilPage() {
 
   const isAuthenticated = Boolean(firebaseUser || guestUser);
   const uid = firebaseUser?.uid;
+  uidRef.current = uid;
+  pyqSolutionsRef.current = pyqSolutions;
   const userLabel =
     firebaseUser?.displayName ||
     firebaseUser?.email ||
@@ -184,15 +220,26 @@ export default function ApnaNilPage() {
       setSkills(sk);
       setThreads(ch);
       setPyqSolutions(pyqSols);
+      pyqSolutionsRef.current = pyqSols;
       if (ch.length > 0) {
         setActiveThreadId(ch[0].id);
         const msgs = await loadChatMessages(ch[0].id, uid);
         if (active) setChatMessages(msgs);
       }
+
+      // Recover any test whose background PYQ evaluation was interrupted before completion
+      const pendingAttempts = t.filter(
+        (item) => item.evaluationStatus === 'evaluating'
+      );
+      if (pendingAttempts.length > 0) {
+        pendingAttempts.forEach((item) => {
+          void startBackgroundEvaluation(item, pyqSols);
+        });
+      }
     })();
 
     const unsubTests = subscribeTests(uid, (liveTests) => {
-      if (active) setTests(liveTests);
+      if (active && activeEvalIdsRef.current.size === 0) setTests(liveTests);
     });
 
     return () => {
@@ -222,46 +269,219 @@ export default function ApnaNilPage() {
     await saveProfile(next, uid);
   };
 
-  const solveSinglePyqViaApi = async (params: {
-    id: string;
-    title: string;
-    subject: string;
-    year?: number;
-    type: string;
-    marks: number;
-    question: string;
-    options?: string[];
-    link?: string;
-    forceRegenerate?: boolean;
-  }): Promise<PyqSolution | null> => {
-    const existing = pyqSolutions[params.id];
-    if (existing && !params.forceRegenerate) return existing;
+  const solveSinglePyqViaApi = useCallback(
+    async (params: {
+      id: string;
+      title: string;
+      subject: string;
+      year?: number;
+      type: string;
+      marks: number;
+      question: string;
+      options?: string[];
+      link?: string;
+      forceRegenerate?: boolean;
+      timeoutMs?: number;
+    }): Promise<PyqSolution | null> => {
+      const existing = pyqSolutionsRef.current[params.id];
+      if (existing && !params.forceRegenerate) return existing;
 
-    const res = await fetch('/api/ai/solve-pyq', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        pyqId: params.id,
-        title: params.title,
-        subject: params.subject,
-        year: params.year,
-        type: params.type,
-        marks: params.marks,
-        question: params.question,
-        options: params.options,
-        link: params.link,
-      }),
-    });
+      const controller = new AbortController();
+      const timeoutHandle = window.setTimeout(
+        () => controller.abort(),
+        params.timeoutMs ?? 25000
+      );
 
-    const data = (await res.json()) as { solution?: PyqSolution; error?: string };
-    if (!res.ok || !data.solution) {
-      throw new Error(data.error || `HTTP ${res.status}`);
-    }
+      try {
+        const res = await fetch('/api/ai/solve-pyq', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            pyqId: params.id,
+            title: params.title,
+            subject: params.subject,
+            year: params.year,
+            type: params.type,
+            marks: params.marks,
+            question: params.question,
+            options: params.options,
+            link: params.link,
+          }),
+          signal: controller.signal,
+        });
 
-    const updated = await savePyqSolution(data.solution, uid);
-    setPyqSolutions(updated);
-    return data.solution;
+        const data = (await res.json()) as {
+          solution?: PyqSolution;
+          error?: string;
+        };
+        if (!res.ok || !data.solution) {
+          throw new Error(data.error || `HTTP ${res.status}`);
+        }
+
+        const updated = await savePyqSolution(
+          data.solution,
+          uidRef.current
+        );
+        pyqSolutionsRef.current = updated;
+        setPyqSolutions(updated);
+        return data.solution;
+      } finally {
+        window.clearTimeout(timeoutHandle);
+      }
+    },
+    []
+  );
+
+  const applyPyqSolutionToQuestion = (
+    q: Question,
+    sol: PyqSolution
+  ): Question => {
+    const normalizedAns =
+      q.type === 'MSQ'
+        ? sol.finalAnswer
+            .split(',')
+            .map((s) => s.trim().toUpperCase())
+            .filter(Boolean)
+        : sol.finalAnswer.trim();
+
+    return {
+      ...q,
+      correctAnswer: normalizedAns || q.correctAnswer,
+      explanation: sol.stepByStepSolution,
+      wrongOptionReasons: sol.wrongOptionReasons,
+      gateTrap: sol.gateTrapAlert,
+      shortcutFormula: sol.shortcutTrickAndFormula,
+    };
   };
+
+  const startBackgroundEvaluation = useCallback(
+    async (
+      attempt: TestAttempt,
+      initialCache?: Record<string, PyqSolution>
+    ) => {
+      if (activeEvalIdsRef.current.has(attempt.id)) return;
+      activeEvalIdsRef.current.add(attempt.id);
+      setEvaluatingTestIds(new Set(activeEvalIdsRef.current));
+
+      const cacheLookup = initialCache || pyqSolutionsRef.current;
+      const workingQuestions = [...attempt.questions];
+      const evaluatedSet = new Set<string>(attempt.evaluatedQuestionIds || []);
+
+      // First resolve any cached solutions or non-pending keys instantaneously
+      workingQuestions.forEach((q, idx) => {
+        if (!isKeyPendingQuestion(q)) {
+          evaluatedSet.add(q.id);
+          return;
+        }
+        const cached = cacheLookup[q.id] || pyqSolutionsRef.current[q.id];
+        if (cached) {
+          workingQuestions[idx] = applyPyqSolutionToQuestion(q, cached);
+          evaluatedSet.add(q.id);
+        }
+      });
+
+      const queue = workingQuestions
+        .map((q, idx) => ({ q, idx }))
+        .filter(({ q }) => !evaluatedSet.has(q.id));
+
+      let persistChain = Promise.resolve();
+      const enqueuePersist = (allDone: boolean) => {
+        persistChain = persistChain.then(async () => {
+          const evaluated = evaluateTestAttempt({
+            id: attempt.id,
+            title: attempt.title,
+            mode: attempt.mode,
+            subject: attempt.subject,
+            topic: attempt.topic,
+            dayNumber: attempt.dayNumber,
+            timeTakenSec: attempt.timeTakenSec,
+            questions: [...workingQuestions],
+            answers: attempt.answers,
+            questionTimes: attempt.questionTimes,
+            markedForReview: attempt.markedForReview,
+            mistakeTags: attempt.mistakeTags,
+            evaluationStatus: allDone ? 'completed' : 'evaluating',
+            evaluatedCount: evaluatedSet.size,
+            totalToEvaluate: workingQuestions.length,
+            evaluatedQuestionIds: Array.from(evaluatedSet),
+            createdAt: attempt.createdAt,
+          });
+          const nextTests = await saveTestRecord(evaluated, uidRef.current);
+          setTests(nextTests);
+        });
+        return persistChain;
+      };
+
+      const solveOneWithRetry = async (
+        q: Question
+      ): Promise<PyqSolution | null> => {
+        for (let attemptIdx = 0; attemptIdx < 2; attemptIdx++) {
+          try {
+            const sol = await solveSinglePyqViaApi({
+              id: q.id,
+              title: `GATE ${q.year || ''} ${q.questionNumber || ''}`.trim(),
+              subject: q.subject,
+              year: q.year,
+              type: q.type,
+              marks: q.marks,
+              question: q.question,
+              options: q.options,
+              link: q.gateOverflowLink,
+              timeoutMs: 25000,
+            });
+            if (sol) return sol;
+          } catch {
+            // Retry once if first call times out or transiently fails
+          }
+        }
+        return null;
+      };
+
+      try {
+        if (queue.length > 0) {
+          const worker = async () => {
+            while (queue.length > 0) {
+              const item = queue.shift();
+              if (!item) break;
+              const sol = await solveOneWithRetry(item.q);
+              if (sol) {
+                workingQuestions[item.idx] = applyPyqSolutionToQuestion(
+                  item.q,
+                  sol
+                );
+              } else {
+                workingQuestions[item.idx] = {
+                  ...item.q,
+                  correctAnswer: 'Verify on GateOverflow',
+                  explanation:
+                    item.q.explanation ||
+                    'Background check timed out for this question — tap **GateOverflow Discussion ↗** below to verify the official key.',
+                };
+              }
+              evaluatedSet.add(item.q.id);
+              await enqueuePersist(false);
+            }
+          };
+
+          await Promise.all(
+            Array.from({ length: Math.min(3, queue.length) }, worker)
+          );
+        }
+
+        await enqueuePersist(true);
+        setResultReadyToast({ testId: attempt.id, title: attempt.title });
+        window.setTimeout(() => {
+          setResultReadyToast((prev) =>
+            prev?.testId === attempt.id ? null : prev
+          );
+        }, 9000);
+      } finally {
+        activeEvalIdsRef.current.delete(attempt.id);
+        setEvaluatingTestIds(new Set(activeEvalIdsRef.current));
+      }
+    },
+    [solveSinglePyqViaApi]
+  );
 
   const handleSolvePyqFromTab = async (
     pyq: GateRPyqItem,
@@ -290,6 +510,9 @@ export default function ApnaNilPage() {
     setExamTestId(newTestId);
     setExamConfig(config);
     setExamQuestions([]);
+    setExamHiddenForAi(false);
+    setExamSnapshot(null);
+    setSubmittedConfirmTestId(null);
     setLoadingBatches(true);
     setLoadedBatches(0);
     setTotalBatches(Math.ceil(config.questionCount / 5));
@@ -353,6 +576,9 @@ export default function ApnaNilPage() {
     setExamTestId(newTestId);
     setExamConfig(config);
     setExamQuestions(qs);
+    setExamHiddenForAi(false);
+    setExamSnapshot(null);
+    setSubmittedConfirmTestId(null);
     setLoadingBatches(false);
     setLoadedBatches(1);
     setTotalBatches(1);
@@ -390,72 +616,19 @@ export default function ApnaNilPage() {
     setLoadingBatches(false);
     if (!examConfig) return;
 
-    // Auto-solve GateR PYQs that don't have a stored answer key (reusing cached solutions first!)
-    const missingKeyQuestions = examQuestions.filter((q) => {
-      const keyStr = Array.isArray(q.correctAnswer)
-        ? q.correctAnswer[0] || ''
-        : String(q.correctAnswer || '');
-      return keyStr.startsWith('Verify on');
+    const testId = examTestId || `test-${Date.now()}`;
+    const resolvedQuestions = examQuestions.map((q) => {
+      if (!isKeyPendingQuestion(q)) return q;
+      const cached = pyqSolutionsRef.current[q.id];
+      return cached ? applyPyqSolutionToQuestion(q, cached) : q;
     });
 
-    let enrichedQuestions = [...examQuestions];
-    if (missingKeyQuestions.length > 0) {
-      setEvaluatingPyqExam(true);
-      const localSols: Record<string, PyqSolution> = { ...pyqSolutions };
-      const toFetch = missingKeyQuestions.filter((q) => !localSols[q.id]).slice(0, 15);
+    const resolvedIds = resolvedQuestions
+      .filter((q) => !isKeyPendingQuestion(q))
+      .map((q) => q.id);
+    const hasPending = resolvedIds.length < resolvedQuestions.length;
 
-      // Parallel concurrency = 3 for uncached PYQ answers
-      const queue = [...toFetch];
-      const worker = async () => {
-        while (queue.length > 0) {
-          const q = queue.shift();
-          if (!q) break;
-          try {
-            const sol = await solveSinglePyqViaApi({
-              id: q.id,
-              title: `GATE ${q.year || ''} ${q.questionNumber || ''}`.trim(),
-              subject: q.subject,
-              year: q.year,
-              type: q.type,
-              marks: q.marks,
-              question: q.question,
-              options: q.options,
-              link: q.gateOverflowLink,
-            });
-            if (sol) localSols[q.id] = sol;
-          } catch {
-            // Keep GateOverflow link fallback cleanly if AI call fails
-          }
-        }
-      };
-
-      await Promise.all(Array.from({ length: Math.min(3, queue.length) }, worker));
-
-      enrichedQuestions = examQuestions.map((q) => {
-        const sol = localSols[q.id];
-        if (!sol) return q;
-        const normalizedAns =
-          q.type === 'MSQ'
-            ? sol.finalAnswer
-                .split(',')
-                .map((s) => s.trim().toUpperCase())
-                .filter(Boolean)
-            : sol.finalAnswer.trim();
-
-        return {
-          ...q,
-          correctAnswer: normalizedAns,
-          explanation: sol.stepByStepSolution,
-          wrongOptionReasons: sol.wrongOptionReasons,
-          gateTrap: sol.gateTrapAlert,
-          shortcutFormula: sol.shortcutTrickAndFormula,
-        };
-      });
-      setEvaluatingPyqExam(false);
-    }
-
-    const testId = examTestId || `test-${Date.now()}`;
-    const evaluated = evaluateTestAttempt({
+    const attempt = evaluateTestAttempt({
       id: testId,
       title: examConfig.title,
       mode: examConfig.mode,
@@ -463,16 +636,31 @@ export default function ApnaNilPage() {
       topic: examConfig.topic,
       dayNumber: profile.sprintDay,
       timeTakenSec: result.timeTakenSec,
-      questions: enrichedQuestions,
+      questions: resolvedQuestions,
       answers: result.answers,
       questionTimes: result.questionTimes,
       markedForReview: result.markedForReview,
+      evaluationStatus: hasPending ? 'evaluating' : 'completed',
+      evaluatedCount: resolvedIds.length,
+      totalToEvaluate: resolvedQuestions.length,
+      evaluatedQuestionIds: resolvedIds,
     });
 
-    const updatedTests = await saveTestRecord(evaluated, uid);
+    const updatedTests = await saveTestRecord(attempt, uid);
     setTests(updatedTests);
     setExamConfig(null);
-    setReviewTestId(evaluated.id);
+    setExamHiddenForAi(false);
+    setExamSnapshot(null);
+
+    if (hasPending) {
+      // Non-blocking submit confirmation + background evaluation
+      setReviewTestId(null);
+      setSubmittedConfirmTestId(attempt.id);
+      void startBackgroundEvaluation(attempt);
+    } else {
+      setReviewQuestionIndex(0);
+      setReviewTestId(attempt.id);
+    }
 
     const today = new Date().toISOString().slice(0, 10);
     if (profile.lastActiveDate !== today) {
@@ -510,9 +698,36 @@ export default function ApnaNilPage() {
 
   const handleAskInAi = (prompt: string, skillId?: string) => {
     setReviewTestId(null);
+    setSubmittedConfirmTestId(null);
     setPendingAiPrompt(prompt);
     if (skillId) setPendingSkillId(skillId);
     setActiveTab('ai');
+  };
+
+  const handleOpenQuestionInAi = (pending: PendingAiQuestion) => {
+    setReviewTestId(null);
+    setSubmittedConfirmTestId(null);
+    setPendingAiQuestion(pending);
+    setActiveTab('ai');
+  };
+
+  const handleReturnFromAi = (target: AiReturnTarget) => {
+    if (target.resumeExam && examConfig) {
+      setExamHiddenForAi(false);
+      return;
+    }
+    if (target.reviewTestId) {
+      setReviewQuestionIndex(target.questionIndex ?? 0);
+      setReviewTestId(target.reviewTestId);
+      setActiveTab(target.tab);
+      return;
+    }
+    if (target.pyqId) {
+      setTestsSubTab('pyqs');
+      setActiveTab('tests');
+      return;
+    }
+    setActiveTab(target.tab);
   };
 
   const weeklyAccuracy = DEFAULT_WEEKLY_ACCURACY.map((pt, i) =>
@@ -533,23 +748,29 @@ export default function ApnaNilPage() {
     return <LoginView onGuestContinue={handleGuestContinue} />;
   }
 
-  if (evaluatingPyqExam) {
+  const submittedAttempt = submittedConfirmTestId
+    ? tests.find((t) => t.id === submittedConfirmTestId) || null
+    : null;
+
+  if (submittedAttempt) {
     return (
-      <div className="min-h-dvh app-bg flex items-center justify-center px-4">
-        <div className="swiss-card p-6 max-w-[360px] w-full flex flex-col items-center text-center">
-          <Loader2 className="w-8 h-8 animate-spin text-[#3A42F8] mb-3" />
-          <h2 className="text-[17px] font-bold text-[#0E0E12]">
-            Solving &amp; Grading PYQs
-          </h2>
-          <p className="text-[12.5px] text-[#84889C] mt-1">
-            Reusing cached Firestore answers &amp; generating SubQ solutions...
-          </p>
-        </div>
-      </div>
+      <PyqSubmittedView
+        attempt={submittedAttempt}
+        onGoBack={() => {
+          setSubmittedConfirmTestId(null);
+          setTestsSubTab('pyqs');
+          setActiveTab('tests');
+        }}
+        onOpenReviewSection={() => {
+          setSubmittedConfirmTestId(null);
+          setTestsSubTab('review');
+          setActiveTab('tests');
+        }}
+      />
     );
   }
 
-  if (examConfig) {
+  if (examConfig && !examHiddenForAi) {
     return (
       <ExamArenaView
         config={examConfig}
@@ -558,10 +779,33 @@ export default function ApnaNilPage() {
         loadingBatches={loadingBatches}
         loadedBatches={loadedBatches}
         totalBatches={totalBatches}
+        initialSnapshot={examSnapshot}
         onExit={() => {
           abortRef.current?.abort();
           setLoadingBatches(false);
+          setExamHiddenForAi(false);
+          setExamSnapshot(null);
           setExamConfig(null);
+        }}
+        onAskApnaNilQuestion={(q, qIndex, userAns, snapshot) => {
+          setExamSnapshot(snapshot);
+          setExamHiddenForAi(true);
+          handleOpenQuestionInAi({
+            requestId: generateAiRequestId(),
+            source: 'test',
+            subject: q.subject,
+            topic: q.topic,
+            year: q.year,
+            questionType: q.type,
+            questionText: cleanQuestionHtmlForAi(q.question),
+            options: q.options?.map(cleanQuestionHtmlForAi),
+            userAnswer: userAns,
+            returnTarget: {
+              tab: activeTab,
+              resumeExam: true,
+              questionIndex: qIndex,
+            },
+          });
         }}
         onSubmitTest={handleSubmitExam}
       />
@@ -579,6 +823,7 @@ export default function ApnaNilPage() {
         avatarUrl={profile.avatarUrl}
         onSelectTab={(tab) => {
           setReviewTestId(null);
+          setSubmittedConfirmTestId(null);
           setActiveTab(tab);
         }}
         onOpenSettings={() => setSettingsOpen(true)}
@@ -586,6 +831,34 @@ export default function ApnaNilPage() {
       />
 
       <main className="max-w-[900px] mx-auto px-4 pt-[max(0.5rem,env(safe-area-inset-top))] min-w-0">
+        {resultReadyToast && (
+          <div className="mb-3 rounded-[18px] bg-[#0B0B0F] text-white px-4 py-2.5 flex items-center justify-between gap-2.5 shadow-pill text-[12px]">
+            <button
+              type="button"
+              onClick={() => {
+                const targetId = resultReadyToast.testId;
+                setResultReadyToast(null);
+                setReviewQuestionIndex(0);
+                setReviewTestId(targetId);
+              }}
+              className="flex items-center gap-2 font-bold text-left min-w-0 flex-1"
+            >
+              <CheckCircle2 className="w-4 h-4 text-[#4ADE80] shrink-0" />
+              <span className="truncate">
+                PYQ Test Result Ready — View Review →
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setResultReadyToast(null)}
+              aria-label="Dismiss result notification"
+              className="w-6 h-6 rounded-full bg-white/15 flex items-center justify-center shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {firestoreIssue && (
           <div className="mb-3 rounded-[18px] bg-[#FCECF4] border border-[#EA36A5]/30 px-4 py-2.5 flex items-center justify-between gap-3 text-[12px] text-[#9F1764] font-medium">
             <span>{firestoreIssue.message}</span>
@@ -603,25 +876,34 @@ export default function ApnaNilPage() {
           <ReviewReportView
             attempt={activeReviewAttempt}
             avatarUrl={profile.avatarUrl}
+            initialQuestionIndex={reviewQuestionIndex}
+            isEvaluatingActively={evaluatingTestIds.has(activeReviewAttempt.id)}
             onBack={() => setReviewTestId(null)}
             onTagMistake={handleTagMistake}
             onRetakeWrong={handleRetakeWrong}
+            onResumeEvaluation={(att) => void startBackgroundEvaluation(att)}
             onBookmarkQuestion={async (q) => {
               const updated = await saveQuestionsToBank([q], uid);
               setQuestionBank(updated);
             }}
-            onAskApnaNil={(q, userAns) => {
-              const formattedAns = Array.isArray(userAns)
-                ? userAns.join(', ')
-                : userAns || 'Unattempted';
-              handleAskInAi(
-                `Analyze this GATE CSE question (${q.subject} • ${q.topic}):\n\n${q.question}\n\nMy answer: ${formattedAns}\nExpected answer: ${
-                  Array.isArray(q.correctAnswer)
-                    ? q.correctAnswer.join(', ')
-                    : q.correctAnswer
-                }\n\nBreak down why my error happened, the examiner trap, and shortcut method.`,
-                'pyq-deconstructor'
-              );
+            onAskApnaNil={(q, userAns, questionIndex) => {
+              handleOpenQuestionInAi({
+                requestId: generateAiRequestId(),
+                source: 'review',
+                subject: q.subject,
+                topic: q.topic,
+                year: q.year,
+                questionType: q.type,
+                questionText: cleanQuestionHtmlForAi(q.question),
+                options: q.options?.map(cleanQuestionHtmlForAi),
+                userAnswer: userAns,
+                correctAnswer: q.correctAnswer,
+                returnTarget: {
+                  tab: activeTab,
+                  reviewTestId: activeReviewAttempt.id,
+                  questionIndex,
+                },
+              });
             }}
           />
         ) : activeTab === 'home' ? (
@@ -692,10 +974,13 @@ export default function ApnaNilPage() {
             messages={chatMessages}
             pendingPrompt={pendingAiPrompt}
             pendingSkillId={pendingSkillId}
+            pendingQuestion={pendingAiQuestion}
             onClearPending={() => {
               setPendingAiPrompt(null);
               setPendingSkillId(null);
             }}
+            onClearPendingQuestion={() => setPendingAiQuestion(null)}
+            onReturnFromAi={handleReturnFromAi}
             onSelectThread={async (id) => {
               setActiveThreadId(id);
               const msgs = await loadChatMessages(id, uid);
@@ -706,7 +991,15 @@ export default function ApnaNilPage() {
               setActiveThreadId(id);
               setChatMessages([]);
             }}
-            onPersistTurn={async ({ thread, newMessages, allMessages }) => {
+            onPersistTurn={async ({
+              thread,
+              newMessages,
+              allMessages,
+              activateThread,
+            }) => {
+              if (activateThread) {
+                setActiveThreadId(thread.id);
+              }
               setChatMessages(allMessages);
               const nextThreads = await persistChatTurn({
                 thread,
@@ -740,20 +1033,20 @@ export default function ApnaNilPage() {
         ) : activeTab === 'tests' ? (
           <TestsHubView
             questionBank={questionBank}
+            tests={tests}
+            evaluatingTestIds={evaluatingTestIds}
             pyqSolutions={pyqSolutions}
             initialSubTab={testsSubTab}
             onStartAiTest={handleStartAiTest}
             onStartPreloadedTest={handleStartPreloadedTest}
-            onAskPyqInAi={(pyq) => {
-              const prompt = `Provide a complete 8-Point PYQ Analysis for this official GATE question (${pyq.title} • ${pyq.subject}):\n\n${pyq.stemHtml}${
-                pyq.optionsHtml
-                  ? '\n\nOptions:\n' +
-                    pyq.optionsHtml
-                      .map((o, idx) => `${String.fromCharCode(65 + idx)}. ${o}`)
-                      .join('\n')
-                  : ''
-              }`;
-              handleAskInAi(prompt, 'pyq-deconstructor');
+            onAskPyqInAi={(pyq, cachedAnswer) => {
+              handleOpenQuestionInAi(
+                createPendingQuestionFromPyq(
+                  pyq,
+                  { tab: 'tests', pyqId: pyq.id },
+                  cachedAnswer
+                )
+              );
             }}
             onBookmarkPyq={async (q) => {
               const updated = await saveQuestionsToBank([{ ...q, bookmarked: true }], uid);
@@ -764,15 +1057,26 @@ export default function ApnaNilPage() {
               const next = await saveNote(note, uid);
               setNotes(next);
             }}
+            onOpenReview={(id) => {
+              setReviewQuestionIndex(0);
+              setReviewTestId(id);
+            }}
+            onRetakeWrong={handleRetakeWrong}
+            onResumeEvaluation={(att) => void startBackgroundEvaluation(att)}
           />
         ) : (
           <VaultView
             tests={tests}
+            evaluatingTestIds={evaluatingTestIds}
             questionBank={questionBank}
             notes={notes}
             skills={skills}
-            onOpenReview={(id) => setReviewTestId(id)}
+            onOpenReview={(id) => {
+              setReviewQuestionIndex(0);
+              setReviewTestId(id);
+            }}
             onRetakeWrong={handleRetakeWrong}
+            onResumeEvaluation={(att) => void startBackgroundEvaluation(att)}
             onDeleteNote={async (noteId) => {
               const next = await deleteNote(noteId, uid);
               setNotes(next);
@@ -787,10 +1091,18 @@ export default function ApnaNilPage() {
               setActiveTab('ai');
             }}
             onAskQuestionInAi={(q) =>
-              handleAskInAi(
-                `Explain this ${q.subject} question in full IIT-GATE depth:\n\n${q.question}`,
-                'air10-academy'
-              )
+              handleOpenQuestionInAi({
+                requestId: generateAiRequestId(),
+                source: q.source === 'VERIFIED_PYQ' ? 'pyq' : 'review',
+                subject: q.subject,
+                topic: q.topic,
+                year: q.year,
+                questionType: q.type,
+                questionText: cleanQuestionHtmlForAi(q.question),
+                options: q.options?.map(cleanQuestionHtmlForAi),
+                correctAnswer: q.correctAnswer,
+                returnTarget: { tab: 'vault' },
+              })
             }
           />
         )}

@@ -113,6 +113,10 @@ export interface TestAttempt {
   questionTimes: Record<string, number>;
   markedForReview: string[];
   mistakeTags: Record<string, MistakeCategory>;
+  evaluationStatus?: 'evaluating' | 'completed';
+  evaluatedCount?: number;
+  totalToEvaluate?: number;
+  evaluatedQuestionIds?: string[];
   createdAt: string;
   updatedAt?: string;
 }
@@ -151,7 +155,31 @@ export interface ChatMessage {
   revisionNote?: string;
   mermaidCode?: string;
   skillName?: string;
+  sourceLabel?: string;
+  isAutoQuestion?: boolean;
   createdAt: string;
+}
+
+export interface AiReturnTarget {
+  tab: AppTab;
+  reviewTestId?: string;
+  questionIndex?: number;
+  pyqId?: string;
+  resumeExam?: boolean;
+}
+
+export interface PendingAiQuestion {
+  requestId: string;
+  source: 'review' | 'test' | 'pyq';
+  subject: string;
+  topic?: string;
+  year?: number;
+  questionType: QuestionType;
+  questionText: string;
+  options?: string[];
+  userAnswer?: string | string[];
+  correctAnswer?: string | string[];
+  returnTarget: AiReturnTarget;
 }
 
 export type NoteCategory = 'Note' | 'Trap' | 'Formula' | 'Recall';

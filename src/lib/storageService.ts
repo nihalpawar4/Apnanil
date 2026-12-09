@@ -541,6 +541,10 @@ export async function saveTestRecord(
           questionTimes: attempt.questionTimes || {},
           markedForReview: attempt.markedForReview.slice(0, 65),
           mistakeTags: attempt.mistakeTags || {},
+          evaluationStatus: attempt.evaluationStatus || 'completed',
+          evaluatedCount: attempt.evaluatedCount ?? attempt.questions.length,
+          totalToEvaluate: attempt.totalToEvaluate ?? attempt.questions.length,
+          evaluatedQuestionIds: (attempt.evaluatedQuestionIds || []).slice(0, 65),
           createdAt: toIsoString(attempt.createdAt),
         },
         true

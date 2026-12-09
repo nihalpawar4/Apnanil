@@ -13,10 +13,13 @@ import {
   AlertTriangle,
   Sparkles,
   ExternalLink,
+  Loader2,
+  RefreshCw,
 } from 'lucide-react';
 import { MistakeCategory, Question, TestAttempt } from '@/types';
 import {
   hasAttemptedQuestion,
+  isKeyPendingQuestion,
   isQuestionCorrect,
   normalizeAnswerText,
   optionIndexToLetter,
@@ -29,11 +32,18 @@ import { MermaidDiagram } from './MermaidDiagram';
 interface ReviewReportViewProps {
   attempt: TestAttempt;
   avatarUrl?: string;
+  initialQuestionIndex?: number;
+  isEvaluatingActively?: boolean;
   onBack: () => void;
   onTagMistake: (questionId: string, category: MistakeCategory) => void;
-  onAskApnaNil: (question: Question, userAnswer: string | string[] | undefined) => void;
+  onAskApnaNil: (
+    question: Question,
+    userAnswer: string | string[] | undefined,
+    questionIndex: number
+  ) => void;
   onRetakeWrong: (attempt: TestAttempt) => void;
   onBookmarkQuestion: (question: Question) => void;
+  onResumeEvaluation?: (attempt: TestAttempt) => void;
 }
 
 const MISTAKE_TYPES: MistakeCategory[] = ['Conceptual', 'Calculation', 'Guessing'];
@@ -41,40 +51,43 @@ const MISTAKE_TYPES: MistakeCategory[] = ['Conceptual', 'Calculation', 'Guessing
 export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
   attempt,
   avatarUrl,
+  initialQuestionIndex,
+  isEvaluatingActively = false,
   onBack,
   onTagMistake,
   onAskApnaNil,
   onRetakeWrong,
   onBookmarkQuestion,
+  onResumeEvaluation,
 }) => {
-  const [qIdx, setQIdx] = useState(0);
+  const [qIdx, setQIdx] = useState(initialQuestionIndex ?? 0);
 
   useEffect(() => {
-    setQIdx(0);
-  }, [attempt.id]);
+    setQIdx(initialQuestionIndex ?? 0);
+  }, [attempt.id, initialQuestionIndex]);
 
   const currentQ = attempt.questions[qIdx] || attempt.questions[0];
   const userAns = currentQ ? attempt.answers[currentQ.id] : undefined;
   const attempted = hasAttemptedQuestion(userAns);
-  const keyPending =
-    currentQ &&
-    String(
-      Array.isArray(currentQ.correctAnswer)
-        ? currentQ.correctAnswer[0]
-        : currentQ.correctAnswer
-    ).startsWith('Verify on');
+  const keyPending = currentQ ? isKeyPendingQuestion(currentQ) : false;
   const correct = currentQ && !keyPending ? isQuestionCorrect(currentQ, userAns) : false;
 
+  const isStillEvaluating = attempt.evaluationStatus === 'evaluating';
+  const evaluatedCount = attempt.evaluatedCount ?? 0;
+  const totalToEvaluate = attempt.totalToEvaluate ?? attempt.totalQuestions;
+
   const wrongQuestions = attempt.questions.filter(
-    (q) => !isQuestionCorrect(q, attempt.answers[q.id])
+    (q) => !isKeyPendingQuestion(q) && !isQuestionCorrect(q, attempt.answers[q.id])
   );
   const skippedCount = attempt.questions.filter(
     (q) => !hasAttemptedQuestion(attempt.answers[q.id])
   ).length;
-  const wrongCount = Math.max(
-    0,
-    attempt.totalQuestions - attempt.correctCount - skippedCount
-  );
+  const wrongCount = attempt.questions.filter(
+    (q) =>
+      !isKeyPendingQuestion(q) &&
+      hasAttemptedQuestion(attempt.answers[q.id]) &&
+      !isQuestionCorrect(q, attempt.answers[q.id])
+  ).length;
 
   const scoreRatio = attempt.maxScore > 0 ? attempt.score / attempt.maxScore : 0;
   const airBand = predictGateAirBand(attempt.accuracy, scoreRatio);
@@ -131,6 +144,33 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
           </div>
         </div>
       </header>
+
+      {/* Live Background Evaluation Banner (if still checking PYQs) */}
+      {isStillEvaluating && (
+        <div className="rounded-[22px] bg-[#ECECFD] border border-[#3A42F8]/20 p-4 flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Loader2 className="w-4 h-4 animate-spin text-[#3A42F8] shrink-0" />
+            <div className="min-w-0">
+              <p className="text-[13px] font-bold text-[#0E0E12]">
+                Checking answers in background ({evaluatedCount} / {totalToEvaluate})
+              </p>
+              <p className="text-[11.5px] text-[#2B2D38]">
+                Checked questions and GateOverflow links below are ready to inspect right now.
+              </p>
+            </div>
+          </div>
+          {!isEvaluatingActively && onResumeEvaluation && (
+            <button
+              type="button"
+              onClick={() => onResumeEvaluation(attempt)}
+              className="h-8 px-3.5 rounded-full bg-[#0B0B0F] text-white text-[11.5px] font-bold flex items-center gap-1.5 shrink-0"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Resume Checking
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Vibrant Blue-to-Pink Score Summary Banner */}
       <motion.div
@@ -215,7 +255,8 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
         {attempt.questions.map((q, idx) => {
           const att = hasAttemptedQuestion(attempt.answers[q.id]);
-          const ok = isQuestionCorrect(q, attempt.answers[q.id]);
+          const qPending = isKeyPendingQuestion(q);
+          const ok = !qPending && isQuestionCorrect(q, attempt.answers[q.id]);
           const active = idx === qIdx;
           return (
             <button
@@ -223,11 +264,13 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
               type="button"
               onClick={() => setQIdx(idx)}
               className={`h-8 px-3 rounded-full text-[12px] font-bold shrink-0 border tabular-nums ${
-                ok
-                  ? 'bg-[#E7F8EE] text-[#177A48] border-[#177A48]/20'
-                  : att
-                    ? 'bg-[#FCECF4] text-[#9F1764] border-[#EA36A5]/25'
-                    : 'bg-white text-[#84889C] border-black/[0.06]'
+                qPending && isStillEvaluating
+                  ? 'bg-[#EBF4FF] text-[#2648B8] border-[#3A42F8]/20'
+                  : ok
+                    ? 'bg-[#E7F8EE] text-[#177A48] border-[#177A48]/20'
+                    : att && !qPending
+                      ? 'bg-[#FCECF4] text-[#9F1764] border-[#EA36A5]/25'
+                      : 'bg-white text-[#84889C] border-black/[0.06]'
               } ${active ? 'ring-2 ring-[#3A42F8]' : ''}`}
             >
               Q{idx + 1}
@@ -483,7 +526,7 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => onAskApnaNil(currentQ, userAns)}
+                  onClick={() => onAskApnaNil(currentQ, userAns, qIdx)}
                   className="h-9 px-4 rounded-full bg-[#0B0B0F] text-white text-[12px] font-semibold flex items-center gap-1.5"
                 >
                   <MessageSquare className="w-3.5 h-3.5" />

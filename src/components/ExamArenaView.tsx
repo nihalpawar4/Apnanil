@@ -14,6 +14,7 @@ import {
   X,
   Loader2,
   Eraser,
+  MessageSquare,
 } from 'lucide-react';
 import { Question, TestConfig } from '@/types';
 import {
@@ -26,6 +27,16 @@ import { MathMarkdown } from './MathMarkdown';
 import { MermaidDiagram } from './MermaidDiagram';
 import { GateCalculatorModal } from './GateCalculatorModal';
 
+export interface ExamArenaSnapshot {
+  currentIndex: number;
+  visitedIds: string[];
+  answers: Record<string, string | string[]>;
+  markedIds: string[];
+  questionTimes: Record<string, number>;
+  remainingSec: number;
+  elapsedUntimedSec: number;
+}
+
 interface ExamArenaViewProps {
   config: TestConfig;
   questions: Question[];
@@ -33,7 +44,14 @@ interface ExamArenaViewProps {
   loadingBatches: boolean;
   loadedBatches: number;
   totalBatches: number;
+  initialSnapshot?: ExamArenaSnapshot | null;
   onExit: () => void;
+  onAskApnaNilQuestion?: (
+    question: Question,
+    index: number,
+    userAnswer: string | string[] | undefined,
+    snapshot: ExamArenaSnapshot
+  ) => void;
   onSubmitTest: (result: {
     answers: Record<string, string | string[]>;
     questionTimes: Record<string, number>;
@@ -49,22 +67,38 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
   loadingBatches,
   loadedBatches,
   totalBatches,
+  initialSnapshot,
   onExit,
+  onAskApnaNilQuestion,
   onSubmitTest,
 }) => {
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [visitedIds, setVisitedIds] = useState<string[]>([]);
-  const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
-  const [markedIds, setMarkedIds] = useState<string[]>([]);
-  const [questionTimes, setQuestionTimes] = useState<Record<string, number>>({});
+  const [currentIndex, setCurrentIndex] = useState(
+    initialSnapshot?.currentIndex ?? 0
+  );
+  const [visitedIds, setVisitedIds] = useState<string[]>(
+    initialSnapshot?.visitedIds ?? []
+  );
+  const [answers, setAnswers] = useState<Record<string, string | string[]>>(
+    initialSnapshot?.answers ?? {}
+  );
+  const [markedIds, setMarkedIds] = useState<string[]>(
+    initialSnapshot?.markedIds ?? []
+  );
+  const [questionTimes, setQuestionTimes] = useState<Record<string, number>>(
+    initialSnapshot?.questionTimes ?? {}
+  );
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [calcOpen, setCalcOpen] = useState(false);
   const [summaryModalOpen, setSummaryModalOpen] = useState(false);
 
   const isUntimed = Boolean(config.untimed);
   const totalSec = Math.max(60, config.durationMinutes * 60);
-  const [remainingSec, setRemainingSec] = useState(totalSec);
-  const [elapsedUntimedSec, setElapsedUntimedSec] = useState(0);
+  const [remainingSec, setRemainingSec] = useState(
+    initialSnapshot?.remainingSec ?? totalSec
+  );
+  const [elapsedUntimedSec, setElapsedUntimedSec] = useState(
+    initialSnapshot?.elapsedUntimedSec ?? 0
+  );
   const qStartRef = useRef<number>(Date.now());
 
   useEffect(() => {
@@ -480,6 +514,30 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
                   Calc
                 </button>
               </div>
+            </div>
+          )}
+
+          {onAskApnaNilQuestion && (
+            <div className="pt-2 border-t border-black/[0.05] flex justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  const updatedTimes = recordTimeForCurrent();
+                  onAskApnaNilQuestion(currentQ, currentIndex, currentAns, {
+                    currentIndex,
+                    visitedIds,
+                    answers,
+                    markedIds,
+                    questionTimes: updatedTimes,
+                    remainingSec,
+                    elapsedUntimedSec,
+                  });
+                }}
+                className="h-9 px-3.5 rounded-full bg-[#ECECFD] hover:bg-[#3A42F8] hover:text-white text-[#3A42F8] text-[12px] font-bold flex items-center gap-1.5 transition-colors"
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                Ask ApnaNil About This Q
+              </button>
             </div>
           )}
         </motion.div>

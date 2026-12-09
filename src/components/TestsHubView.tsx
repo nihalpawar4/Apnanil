@@ -17,12 +17,14 @@ import {
   AlertTriangle,
   BookMarked,
   Clock,
+  RotateCcw,
 } from 'lucide-react';
 import {
   PyqSolution,
   Question,
   QuestionType,
   SavedNote,
+  TestAttempt,
   TestConfig,
   TestDifficulty,
 } from '@/types';
@@ -32,18 +34,24 @@ import {
   gaterItemToExamQuestion,
   loadGateRPyqs,
 } from '@/lib/pyqLoader';
+import { isKeyPendingQuestion, isQuestionCorrect } from '@/lib/scoring';
 import { MathContent } from './MathContent';
 
 interface TestsHubViewProps {
   questionBank: Question[];
+  tests?: TestAttempt[];
+  evaluatingTestIds?: Set<string>;
   pyqSolutions: Record<string, PyqSolution>;
-  initialSubTab?: 'builder' | 'pyqs' | 'bank';
+  initialSubTab?: 'builder' | 'pyqs' | 'bank' | 'review';
   onStartAiTest: (config: TestConfig) => void;
   onStartPreloadedTest: (config: TestConfig, questions: Question[]) => void;
-  onAskPyqInAi: (pyq: GateRPyqItem) => void;
+  onAskPyqInAi: (pyq: GateRPyqItem, cachedAnswer?: string) => void;
   onBookmarkPyq: (question: Question) => void;
   onSolvePyq: (pyq: GateRPyqItem, forceRegenerate?: boolean) => Promise<PyqSolution | null>;
   onSaveNote: (note: SavedNote) => void;
+  onOpenReview?: (testId: string) => void;
+  onRetakeWrong?: (attempt: TestAttempt) => void;
+  onResumeEvaluation?: (attempt: TestAttempt) => void;
 }
 
 const PAGE_SIZE = 15;
@@ -58,6 +66,8 @@ const DIFFICULTIES: TestDifficulty[] = [
 
 export const TestsHubView: React.FC<TestsHubViewProps> = ({
   questionBank,
+  tests = [],
+  evaluatingTestIds,
   pyqSolutions,
   initialSubTab = 'pyqs',
   onStartAiTest,
@@ -66,8 +76,13 @@ export const TestsHubView: React.FC<TestsHubViewProps> = ({
   onBookmarkPyq,
   onSolvePyq,
   onSaveNote,
+  onOpenReview,
+  onRetakeWrong,
+  onResumeEvaluation,
 }) => {
-  const [subTab, setSubTab] = useState<'builder' | 'pyqs' | 'bank'>(initialSubTab);
+  const [subTab, setSubTab] = useState<'builder' | 'pyqs' | 'bank' | 'review'>(
+    initialSubTab
+  );
 
   // Upgraded Test Builder State
   const [builderMode, setBuilderMode] = useState<
@@ -252,6 +267,7 @@ export const TestsHubView: React.FC<TestsHubViewProps> = ({
           { id: 'pyqs', label: `PYQ Archive (${allPyqs.length || '...'})` },
           { id: 'builder', label: 'Create Test' },
           { id: 'bank', label: `Saved Bank (${questionBank.length})` },
+          { id: 'review', label: `Review (${tests.length})` },
         ].map((t) => (
           <button
             key={t.id}
@@ -510,11 +526,11 @@ export const TestsHubView: React.FC<TestsHubViewProps> = ({
 
                       <button
                         type="button"
-                        onClick={() => onAskPyqInAi(pyq)}
-                        className="h-8 px-3 rounded-full bg-[#F4F5FA] text-[11.5px] font-semibold text-[#0E0E12] flex items-center gap-1"
+                        onClick={() => onAskPyqInAi(pyq, cachedSolution?.finalAnswer)}
+                        className="h-8 px-3 rounded-full bg-[#ECECFD] text-[11.5px] font-bold text-[#3A42F8] flex items-center gap-1"
                       >
-                        <MessageSquare className="w-3.5 h-3.5 text-[#3A42F8]" />
-                        Chat
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        Ask ApnaNil
                       </button>
 
                       <button
@@ -1039,6 +1055,90 @@ export const TestsHubView: React.FC<TestsHubViewProps> = ({
             <Sparkles className="w-4 h-4" />
             Start Zero-Cost Revision Test ({Math.min(20, questionBank.length)} Qs)
           </button>
+        </div>
+      )}
+
+      {/* 4. Review / Past Tests Live List */}
+      {subTab === 'review' && (
+        <div className="space-y-2.5 min-w-0">
+          {tests.length === 0 ? (
+            <div className="swiss-card p-6 text-center text-[13px] text-[#84889C]">
+              No completed or submitted tests yet. Launch a mock or timed PYQ test above.
+            </div>
+          ) : (
+            tests.map((attempt) => {
+              const isEvaluating = attempt.evaluationStatus === 'evaluating';
+              const isActivelyRunning = Boolean(evaluatingTestIds?.has(attempt.id));
+              const evalDone = attempt.evaluatedCount ?? 0;
+              const evalTotal = attempt.totalToEvaluate ?? attempt.totalQuestions;
+              const wrongCount = attempt.questions.filter(
+                (q) => !isKeyPendingQuestion(q) && !isQuestionCorrect(q, attempt.answers[q.id])
+              ).length;
+              return (
+                <div
+                  key={attempt.id}
+                  className="swiss-card p-4 flex items-center justify-between gap-3 flex-wrap sm:flex-nowrap"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onOpenReview?.(attempt.id)}
+                    className="text-left min-w-0 flex-1"
+                  >
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="text-[14.5px] font-bold text-[#0E0E12] truncate">
+                        {attempt.title}
+                      </p>
+                      {isEvaluating ? (
+                        <span className="px-2 py-0.5 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[10.5px] font-bold flex items-center gap-1 animate-pulse">
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                          Checking {evalDone}/{evalTotal}...
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full bg-[#E7F8EE] text-[#177A48] text-[10.5px] font-bold">
+                          Result Ready • Score {attempt.score}/{attempt.maxScore}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[12px] text-[#84889C] mt-0.5 tabular-nums">
+                      {isEvaluating
+                        ? `Evaluating answers in background • ${attempt.totalQuestions} Qs`
+                        : `Accuracy ${attempt.accuracy}% • ${attempt.totalQuestions} Qs`}
+                    </p>
+                  </button>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isEvaluating && !isActivelyRunning && onResumeEvaluation && (
+                      <button
+                        type="button"
+                        onClick={() => onResumeEvaluation(attempt)}
+                        className="h-8 px-3 rounded-full bg-[#0B0B0F] text-white text-[11.5px] font-bold flex items-center gap-1"
+                      >
+                        <RefreshCw className="w-3 h-3" />
+                        Resume
+                      </button>
+                    )}
+                    {!isEvaluating && wrongCount > 0 && onRetakeWrong && (
+                      <button
+                        type="button"
+                        onClick={() => onRetakeWrong(attempt)}
+                        className="h-8 px-3 rounded-full bg-[#FCECF4] text-[#9F1764] text-[11.5px] font-bold flex items-center gap-1"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        Retake ({wrongCount})
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onOpenReview?.(attempt.id)}
+                      className="h-8 px-3 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[11.5px] font-bold"
+                    >
+                      Review
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
         </div>
       )}
     </div>

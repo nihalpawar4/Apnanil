@@ -20,11 +20,19 @@ export function hasAttemptedQuestion(userAnswer: string | string[] | undefined):
   return userAnswer.trim().length > 0;
 }
 
+export function isKeyPendingQuestion(question: Question): boolean {
+  const key = Array.isArray(question.correctAnswer)
+    ? question.correctAnswer[0] || ''
+    : String(question.correctAnswer || '');
+  return !key.trim() || key.startsWith('Verify on');
+}
+
 export function isQuestionCorrect(
   question: Question,
   userAnswer: string | string[] | undefined
 ): boolean {
   if (userAnswer === undefined) return false;
+  if (isKeyPendingQuestion(question)) return false;
 
   if (question.type === 'MCQ') {
     return (
@@ -82,12 +90,17 @@ export function evaluateTestAttempt(params: {
   questionTimes: Record<string, number>;
   markedForReview: string[];
   mistakeTags?: Record<string, MistakeCategory>;
+  evaluationStatus?: 'evaluating' | 'completed';
+  evaluatedCount?: number;
+  totalToEvaluate?: number;
+  evaluatedQuestionIds?: string[];
   createdAt?: string;
 }): TestAttempt {
   let score = 0;
   let maxScore = 0;
   let correctCount = 0;
   let attemptedCount = 0;
+  let resolvedAttemptedCount = 0;
 
   for (const q of params.questions) {
     maxScore += q.marks;
@@ -95,6 +108,12 @@ export function evaluateTestAttempt(params: {
     if (!hasAttemptedQuestion(ans)) continue;
 
     attemptedCount++;
+    if (isKeyPendingQuestion(q)) {
+      // Do not penalize questions awaiting background answer verification
+      continue;
+    }
+
+    resolvedAttemptedCount++;
     if (isQuestionCorrect(q, ans)) {
       correctCount++;
       score += q.marks;
@@ -106,7 +125,9 @@ export function evaluateTestAttempt(params: {
 
   const roundedScore = Math.round(score * 100) / 100;
   const accuracy =
-    attemptedCount > 0 ? Math.round((correctCount / attemptedCount) * 100) : 0;
+    resolvedAttemptedCount > 0
+      ? Math.round((correctCount / resolvedAttemptedCount) * 100)
+      : 0;
 
   return {
     id: params.id,
@@ -128,6 +149,10 @@ export function evaluateTestAttempt(params: {
     questionTimes: params.questionTimes,
     markedForReview: params.markedForReview,
     mistakeTags: params.mistakeTags || {},
+    evaluationStatus: params.evaluationStatus || 'completed',
+    evaluatedCount: params.evaluatedCount ?? params.questions.length,
+    totalToEvaluate: params.totalToEvaluate ?? params.questions.length,
+    evaluatedQuestionIds: params.evaluatedQuestionIds,
     createdAt: params.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };

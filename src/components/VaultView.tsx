@@ -8,18 +8,22 @@ import {
   RotateCcw,
   BookOpen,
   MessageSquare,
+  Loader2,
+  RefreshCw,
 } from 'lucide-react';
 import { AISkill, Question, SavedNote, TestAttempt } from '@/types';
-import { isQuestionCorrect } from '@/lib/scoring';
+import { isKeyPendingQuestion, isQuestionCorrect } from '@/lib/scoring';
 import { MathMarkdown } from './MathMarkdown';
 
 interface VaultViewProps {
   tests: TestAttempt[];
+  evaluatingTestIds?: Set<string>;
   questionBank: Question[];
   notes: SavedNote[];
   skills: AISkill[];
   onOpenReview: (testId: string) => void;
   onRetakeWrong: (attempt: TestAttempt) => void;
+  onResumeEvaluation?: (attempt: TestAttempt) => void;
   onDeleteNote: (noteId: string) => void;
   onOpenAddSkill: () => void;
   onDeleteSkill: (skillId: string) => void;
@@ -29,11 +33,13 @@ interface VaultViewProps {
 
 export const VaultView: React.FC<VaultViewProps> = ({
   tests,
+  evaluatingTestIds,
   questionBank,
   notes,
   skills,
   onOpenReview,
   onRetakeWrong,
+  onResumeEvaluation,
   onDeleteNote,
   onOpenAddSkill,
   onDeleteSkill,
@@ -87,30 +93,57 @@ export const VaultView: React.FC<VaultViewProps> = ({
       {section === 'history' && (
         <div className="space-y-2.5">
           {tests.map((attempt) => {
+            const isEvaluating = attempt.evaluationStatus === 'evaluating';
+            const isActivelyRunning = Boolean(evaluatingTestIds?.has(attempt.id));
+            const evalDone = attempt.evaluatedCount ?? 0;
+            const evalTotal = attempt.totalToEvaluate ?? attempt.totalQuestions;
             const wrongCount = attempt.questions.filter(
-              (q) => !isQuestionCorrect(q, attempt.answers[q.id])
+              (q) => !isKeyPendingQuestion(q) && !isQuestionCorrect(q, attempt.answers[q.id])
             ).length;
             return (
               <div
                 key={attempt.id}
-                className="swiss-card p-4 flex items-center justify-between gap-3"
+                className="swiss-card p-4 flex items-center justify-between gap-3 flex-wrap sm:flex-nowrap"
               >
                 <button
                   type="button"
                   onClick={() => onOpenReview(attempt.id)}
                   className="text-left min-w-0 flex-1"
                 >
-                  <p className="text-[14.5px] font-bold text-[#0E0E12] truncate">
-                    {attempt.title}
-                  </p>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <p className="text-[14.5px] font-bold text-[#0E0E12] truncate">
+                      {attempt.title}
+                    </p>
+                    {isEvaluating ? (
+                      <span className="px-2 py-0.5 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[10.5px] font-bold flex items-center gap-1 animate-pulse">
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                        Checking {evalDone}/{evalTotal}...
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full bg-[#E7F8EE] text-[#177A48] text-[10.5px] font-bold">
+                        Result Ready • Score {attempt.score}/{attempt.maxScore}
+                      </span>
+                    )}
+                  </div>
                   <p className="text-[12px] text-[#84889C] mt-0.5 tabular-nums">
-                    Score: {attempt.score}/{attempt.maxScore} • {attempt.accuracy}% •{' '}
-                    {attempt.totalQuestions} Qs
+                    {isEvaluating
+                      ? `Evaluating answers in background • ${attempt.totalQuestions} Qs`
+                      : `Accuracy ${attempt.accuracy}% • ${attempt.totalQuestions} Qs`}
                   </p>
                 </button>
 
                 <div className="flex items-center gap-1.5 shrink-0">
-                  {wrongCount > 0 && (
+                  {isEvaluating && !isActivelyRunning && onResumeEvaluation && (
+                    <button
+                      type="button"
+                      onClick={() => onResumeEvaluation(attempt)}
+                      className="h-8 px-3 rounded-full bg-[#0B0B0F] text-white text-[11.5px] font-bold flex items-center gap-1"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      Resume
+                    </button>
+                  )}
+                  {!isEvaluating && wrongCount > 0 && (
                     <button
                       type="button"
                       onClick={() => onRetakeWrong(attempt)}
@@ -197,7 +230,7 @@ export const VaultView: React.FC<VaultViewProps> = ({
                     className="h-8 px-3 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[11.5px] font-bold flex items-center gap-1"
                   >
                     <MessageSquare className="w-3 h-3" />
-                    Deep Study in AI
+                    Ask ApnaNil About This Q
                   </button>
                 </div>
               </div>
