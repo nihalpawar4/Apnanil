@@ -1,14 +1,14 @@
 import {
+  GlobalSubqBatchPool,
+  PoolTaskError,
+  sharedBatchPool,
+} from '@/lib/globalBatchPool';
+import {
   buildTestBlueprint,
   groupBlueprintIntoMicroBatches,
   resolveBlueprintMode,
 } from '@/lib/testBlueprint';
-import {
-  MicroBatchSpec,
-  Question,
-  SlotSpec,
-  TestConfig,
-} from '@/types';
+import { Question, SlotSpec, TestConfig } from '@/types';
 import {
   createUniqueQuestionId,
   isDuplicateQuestionStem,
@@ -22,29 +22,26 @@ export interface ParallelRunCallbacks {
     latestBatch: Question[],
     remainingSlots: SlotSpec[]
   ) => Promise<void> | void;
+  onStatusNotice?: (notice: string | null) => void;
   onError?: (msg: string) => Promise<void> | void;
-}
-
-class RetryableBatchError extends Error {
-  status: number;
-  constructor(message: string, status: number) {
-    super(message);
-    this.status = status;
-  }
 }
 
 const CLIENT_BATCH_TIMEOUT_MS = 55000;
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function formatCleanRunnerError(rawMsg: string): string {
+  const clean = (rawMsg || '')
+    .replace(/[{}"[\]]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return clean || 'SubQ AI generation failed before completing the test.';
 }
 
 /**
- * High-Concurrency Adaptive Wave Runner for subq-savant-1.4:
- * - Splits Elite modes into 1-question parallel micro-calls across 5-8 workers
- *   and Standard tests into 3-question batches across up to 8-9 workers.
- * - Enforces strict 55s AbortController per-request timeout + max 1 retry per failed slot.
- * - Never hangs silently: transitions immediately to onError when all workers fail.
+ * Shared-Pool Adaptive Wave Runner:
+ * - Dispatches ALL micro-batches into the shared global 6-slot Fast-Lane pool
+ *   so simultaneous 5Q & 65Q jobs never exceed SubQ's 10-concurrent limit.
+ * - Keeps 55s AbortController per-request timeout + upstream cancellation cleanup.
+ * - Handles 429 rate-limit self-healing via GlobalSubqBatchPool (6->3->2 + 4 retries).
  */
 export async function runWaveTestGeneration(params: {
   testConfig: TestConfig;
@@ -52,6 +49,7 @@ export async function runWaveTestGeneration(params: {
   existingQuestions?: Question[];
   resumeSlots?: SlotSpec[];
   signal?: AbortSignal;
+  pool?: GlobalSubqBatchPool;
   callbacks: ParallelRunCallbacks;
 }): Promise<Question[]> {
   const {
@@ -60,6 +58,7 @@ export async function runWaveTestGeneration(params: {
     existingQuestions = [],
     resumeSlots,
     signal,
+    pool = sharedBatchPool,
     callbacks,
   } = params;
 
@@ -165,14 +164,16 @@ export async function runWaveTestGeneration(params: {
         (err instanceof Error &&
           (err.name === 'AbortError' || /abort/i.test(err.message)));
       if (isAbort) {
-        throw new RetryableBatchError(
+        throw new PoolTaskError(
           'Request timed out after 55s waiting for AI batch.',
-          504
+          504,
+          { retryableTransient: true }
         );
       }
-      throw new RetryableBatchError(
+      throw new PoolTaskError(
         err instanceof Error ? err.message : 'Network error calling AI batch.',
-        502
+        502,
+        { retryableTransient: true }
       );
     } finally {
       clearTimeout(timeoutTimer);
@@ -185,23 +186,36 @@ export async function runWaveTestGeneration(params: {
       detail?: string;
     };
 
-    if (res.status === 429 || res.status === 502 || res.status === 504) {
-      throw new RetryableBatchError(
+    if (res.status === 429) {
+      throw new PoolTaskError(
+        bodyJson.error || 'SubQ 429: Concurrent requests limit exceeded.',
+        429,
+        { retryable429: true }
+      );
+    }
+
+    if (res.status === 502 || res.status === 504) {
+      throw new PoolTaskError(
         bodyJson.error || `Upstream HTTP ${res.status}`,
-        res.status
+        res.status,
+        { retryableTransient: true }
       );
     }
 
     if (!res.ok) {
-      throw new Error(
-        bodyJson.error || bodyJson.detail || `Server HTTP ${res.status}`
+      throw new PoolTaskError(
+        formatCleanRunnerError(
+          bodyJson.error || bodyJson.detail || `Server HTTP ${res.status}`
+        ),
+        res.status
       );
     }
 
     if (!Array.isArray(bodyJson.questions) || bodyJson.questions.length === 0) {
-      throw new RetryableBatchError(
+      throw new PoolTaskError(
         bodyJson.error || 'Empty question batch returned',
-        502
+        502,
+        { retryableTransient: true }
       );
     }
 
@@ -214,196 +228,101 @@ export async function runWaveTestGeneration(params: {
     return persistChain;
   };
 
-  interface QueuedBatch {
-    spec: MicroBatchSpec;
-    attempt: number;
-  }
-
-  const queue: QueuedBatch[] = microBatches.map((spec) => ({
-    spec,
-    attempt: 0,
-  }));
-
-  const maxConcurrency = total >= 30 ? 9 : 8;
-  let allowedConcurrency = Math.min(maxConcurrency, queue.length);
-  let inFlight = 0;
-  let consecutiveSuccesses = 0;
-  let hardErrorMsg: string | null = null;
-  let delayedRetries = 0;
-  const activeTimers = new Set<ReturnType<typeof setTimeout>>();
-
-  await new Promise<void>((resolveAll) => {
-    let resolved = false;
-    const finishWave = () => {
-      if (resolved) return;
-      resolved = true;
-      activeTimers.forEach((t) => clearTimeout(t));
-      activeTimers.clear();
-      signal?.removeEventListener('abort', onCancelWave);
-      resolveAll();
-    };
-
-    const onCancelWave = () => {
-      queue.length = 0;
-      finishWave();
-    };
-
-    if (signal?.aborted) {
-      finishWave();
-      return;
-    }
-    signal?.addEventListener('abort', onCancelWave, { once: true });
-
-    const checkDoneOrDispatch = () => {
-      if (resolved) return;
-      if (signal?.aborted) {
-        finishWave();
-        return;
-      }
-
-      if (queue.length === 0 && inFlight === 0 && delayedRetries === 0) {
-        finishWave();
-        return;
-      }
-
-      while (
-        inFlight < allowedConcurrency &&
-        queue.length > 0 &&
-        !signal?.aborted &&
-        !resolved
-      ) {
-        const item = queue.shift();
-        if (!item) break;
-        inFlight++;
-
-        void (async () => {
-          try {
-            const rawQuestions = await fetchMicroBatch(
-              item.spec.slots,
-              usedStems.slice(-14)
-            );
-            if (signal?.aborted || resolved) return;
-
-            consecutiveSuccesses++;
-            if (
-              consecutiveSuccesses >= 3 &&
-              allowedConcurrency < maxConcurrency
-            ) {
-              allowedConcurrency = Math.min(
-                maxConcurrency,
-                allowedConcurrency + 1
-              );
-              consecutiveSuccesses = 0;
-            }
-
-            await enqueueMerge(async () => {
-              if (signal?.aborted || resolved) return;
-              const added = mergeUniqueBatch(rawQuestions, item.spec.slots);
-              const satisfiedCount = Math.min(
-                added.length,
-                item.spec.slots.length
-              );
-              for (let sIdx = 0; sIdx < satisfiedCount; sIdx++) {
-                pendingSlots.delete(item.spec.slots[sIdx].slotNumber);
-              }
-              await callbacks.onBatchReady(
-                [...accepted],
-                accepted.length,
-                total,
-                added,
-                Array.from(pendingSlots.values())
-              );
-            });
-          } catch (err) {
-            if (signal?.aborted || resolved) return;
-            consecutiveSuccesses = 0;
-
-            // Max 1 retry per failed slot strictly on retryable 429/502/504 errors
-            if (err instanceof RetryableBatchError && item.attempt < 1) {
-              allowedConcurrency = Math.max(
-                4,
-                Math.min(5, allowedConcurrency - 3)
-              );
-              const delayMs = 1500 + Math.floor(Math.random() * 400);
-              delayedRetries++;
-              const timer = setTimeout(() => {
-                activeTimers.delete(timer);
-                delayedRetries = Math.max(0, delayedRetries - 1);
-                if (!signal?.aborted && !resolved) {
-                  queue.push({
-                    spec: item.spec,
-                    attempt: item.attempt + 1,
-                  });
-                  checkDoneOrDispatch();
-                } else {
-                  checkDoneOrDispatch();
-                }
-              }, delayMs);
-              activeTimers.add(timer);
-            } else {
-              const errMsg =
-                err instanceof Error
-                  ? err.message
-                  : 'Micro-batch generation failed';
-              hardErrorMsg = hardErrorMsg || errMsg;
-            }
-          } finally {
-            inFlight = Math.max(0, inFlight - 1);
-            checkDoneOrDispatch();
-          }
-        })();
-      }
-    };
-
-    checkDoneOrDispatch();
+  const poolJobKey = testId;
+  pool.registerJob({
+    jobId: poolJobKey,
+    totalQuestions: total,
+    onStatusNotice: callbacks.onStatusNotice,
   });
 
-  await persistChain;
+  const onAbortPool = () => {
+    pool.unregisterJob(poolJobKey);
+  };
+  signal?.addEventListener('abort', onAbortPool, { once: true });
 
-  if (signal?.aborted) {
-    return accepted;
-  }
+  let hardErrorMsg: string | null = null;
 
-  // Targeted 1-round parallel top-up ONLY if at least 1 Q succeeded and gaps remain
-  if (accepted.length > 0 && accepted.length < total && !signal?.aborted) {
-    const missingTotal = total - accepted.length;
-    const leftover = Array.from(pendingSlots.values());
-    const neededSlots: SlotSpec[] = [];
+  try {
+    await Promise.all(
+      microBatches.map(async (batch) => {
+        if (signal?.aborted) return;
+        try {
+          const rawQuestions = await pool.enqueue(
+            poolJobKey,
+            batch.batchId,
+            () => fetchMicroBatch(batch.slots, usedStems.slice(-14))
+          );
+          if (signal?.aborted) return;
 
-    for (let i = 0; i < missingTotal; i++) {
-      if (i < leftover.length) {
-        const s = leftover[i];
-        neededSlots.push({
-          ...s,
-          angleHint: `${s.angleHint} — fresh angle top-up`,
-        });
-      } else {
-        const fallbackSlot =
-          fullBlueprint[(accepted.length + i) % fullBlueprint.length];
-        neededSlots.push({
-          ...fallbackSlot,
-          slotNumber: accepted.length + i + 1,
-          angleHint: `${fallbackSlot.angleHint} — distinct top-up #${i + 1}`,
-        });
-      }
+          await enqueueMerge(async () => {
+            if (signal?.aborted) return;
+            const added = mergeUniqueBatch(rawQuestions, batch.slots);
+            const satisfiedCount = Math.min(added.length, batch.slots.length);
+            for (let sIdx = 0; sIdx < satisfiedCount; sIdx++) {
+              pendingSlots.delete(batch.slots[sIdx].slotNumber);
+            }
+            await callbacks.onBatchReady(
+              [...accepted],
+              accepted.length,
+              total,
+              added,
+              Array.from(pendingSlots.values())
+            );
+          });
+        } catch (err) {
+          if (signal?.aborted) return;
+          const msg =
+            err instanceof Error
+              ? formatCleanRunnerError(err.message)
+              : 'Micro-batch generation failed';
+          hardErrorMsg = hardErrorMsg || msg;
+        }
+      })
+    );
+
+    await persistChain;
+
+    if (signal?.aborted) {
+      return accepted;
     }
 
-    const topUpBatches = groupBlueprintIntoMicroBatches(neededSlots, eliteMode);
-    const topUpQueue = [...topUpBatches];
-    const topUpWorkers = Math.min(5, topUpQueue.length);
+    // Targeted 1-round top-up via shared pool ONLY if >= 1 Q succeeded and gaps remain
+    if (accepted.length > 0 && accepted.length < total && !signal?.aborted) {
+      const missingTotal = total - accepted.length;
+      const leftover = Array.from(pendingSlots.values());
+      const neededSlots: SlotSpec[] = [];
 
-    await Promise.all(
-      Array.from({ length: topUpWorkers }, async () => {
-        while (topUpQueue.length > 0 && accepted.length < total && !signal?.aborted) {
-          const batch = topUpQueue.shift();
-          if (!batch) break;
+      for (let i = 0; i < missingTotal; i++) {
+        if (i < leftover.length) {
+          const s = leftover[i];
+          neededSlots.push({
+            ...s,
+            angleHint: `${s.angleHint} — fresh angle top-up`,
+          });
+        } else {
+          const fallbackSlot =
+            fullBlueprint[(accepted.length + i) % fullBlueprint.length];
+          neededSlots.push({
+            ...fallbackSlot,
+            slotNumber: accepted.length + i + 1,
+            angleHint: `${fallbackSlot.angleHint} — distinct top-up #${i + 1}`,
+          });
+        }
+      }
+
+      const topUpBatches = groupBlueprintIntoMicroBatches(neededSlots, eliteMode);
+      await Promise.all(
+        topUpBatches.map(async (batch, idx) => {
+          if (signal?.aborted || accepted.length >= total) return;
           try {
-            const topUpRaw = await fetchMicroBatch(
-              batch.slots,
-              usedStems.slice(-14)
+            const topUpRaw = await pool.enqueue(
+              poolJobKey,
+              `topup-${idx}-${batch.batchId}`,
+              () => fetchMicroBatch(batch.slots, usedStems.slice(-14))
             );
-            if (signal?.aborted) break;
+            if (signal?.aborted) return;
             await enqueueMerge(async () => {
+              if (signal?.aborted || accepted.length >= total) return;
               const added = mergeUniqueBatch(topUpRaw, batch.slots);
               for (
                 let sIdx = 0;
@@ -423,25 +342,33 @@ export async function runWaveTestGeneration(params: {
           } catch (err) {
             hardErrorMsg =
               hardErrorMsg ||
-              (err instanceof Error ? err.message : 'Top-up batch failed');
+              (err instanceof Error
+                ? formatCleanRunnerError(err.message)
+                : 'Top-up batch failed');
           }
-        }
-      })
-    );
-  }
+        })
+      );
 
-  if (accepted.length === 0 && !signal?.aborted) {
-    await callbacks.onError?.(
-      hardErrorMsg ||
-        'All AI generation requests failed or timed out without returning questions.'
-    );
-    return [];
-  }
+      await persistChain;
+    }
 
-  return accepted.slice(0, total).map((q, idx) => ({
-    ...q,
-    questionNumber: String(idx + 1),
-  }));
+    if (accepted.length === 0 && !signal?.aborted) {
+      await callbacks.onError?.(
+        hardErrorMsg ||
+          'All AI generation requests failed after retries. Please check Settings -> Test AI Speed.'
+      );
+      return [];
+    }
+
+    return accepted.slice(0, total).map((q, idx) => ({
+      ...q,
+      questionNumber: String(idx + 1),
+    }));
+  } finally {
+    signal?.removeEventListener('abort', onAbortPool);
+    pool.unregisterJob(poolJobKey);
+    callbacks.onStatusNotice?.(null);
+  }
 }
 
 export const runParallelTestGeneration = runWaveTestGeneration;

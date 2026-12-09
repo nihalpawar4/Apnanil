@@ -74,6 +74,7 @@ import {
   stripUnwantedBracketMarkers,
 } from '@/lib/aiTags';
 import { GateRPyqItem } from '@/lib/pyqLoader';
+import { sharedBatchPool } from '@/lib/globalBatchPool';
 import { runWaveTestGeneration } from '@/lib/testRunner';
 import { evaluateTestAttempt, isKeyPendingQuestion } from '@/lib/scoring';
 import { DEFAULT_SKILLS } from '@/data/defaultSkills';
@@ -186,6 +187,7 @@ interface BackgroundJobsContextValue {
   openGeneratedTestNow: (testId: string) => void;
   cancelJob: (jobId: string) => Promise<void>;
   dismissJob: (jobId: string) => Promise<void>;
+  clearFailedJobs: () => Promise<void>;
   retryTestJob: (job: BackgroundJob) => Promise<void>;
   resumeInProgressAttempt: (attempt: TestAttempt) => void;
   discardTestAttempt: (testId: string) => Promise<void>;
@@ -348,6 +350,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
       targetJob?.payload?.testId || targetJob?.resultId || ''
     );
     if (targetTestId) {
+      sharedBatchPool.unregisterJob(targetTestId);
       activeGenIdsRef.current.delete(targetTestId);
     }
     setJobs((prev) => prev.filter((j) => j.id !== jobId));
@@ -357,6 +360,17 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
   const dismissJob = useCallback(async (jobId: string) => {
     setJobs((prev) => prev.filter((j) => j.id !== jobId));
     await deleteJob(jobId, uidRef.current);
+  }, []);
+
+  const clearFailedJobs = useCallback(async () => {
+    const failedIds = jobsRef.current
+      .filter((j) => j.status === 'failed')
+      .map((j) => j.id);
+    if (failedIds.length === 0) return;
+    setJobs((prev) => prev.filter((j) => j.status !== 'failed'));
+    await Promise.all(
+      failedIds.map((id) => deleteJob(id, uidRef.current))
+    );
   }, []);
 
   const updateUserProfile = useCallback(async (next: UserProfile) => {
@@ -835,6 +849,16 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
                 updatedAt: new Date().toISOString(),
               });
             },
+            onStatusNotice: (notice) => {
+              if (abortController.signal.aborted) return;
+              setJobs((prev) =>
+                prev.map((j) =>
+                  j.id === jobId && j.status === 'running'
+                    ? { ...j, statusNotice: notice || undefined }
+                    : j
+                )
+              );
+            },
             onError: async (msg) => {
               recordedFailureMsg = msg;
               if (abortController.signal.aborted) return;
@@ -846,6 +870,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
                 completedCount: existingQuestions.length,
                 totalCount,
                 progressPercent: 0,
+                statusNotice: undefined,
                 resultId: testId,
                 targetTab: 'tests',
                 payload: {
@@ -1806,6 +1831,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
         openGeneratedTestNow,
         cancelJob,
         dismissJob,
+        clearFailedJobs,
         retryTestJob,
         resumeInProgressAttempt,
         discardTestAttempt,

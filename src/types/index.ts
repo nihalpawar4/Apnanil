@@ -323,6 +323,7 @@ export interface BackgroundJob {
   completedCount: number;
   totalCount: number;
   progressPercent: number;
+  statusNotice?: string;
   resultId?: string;
   targetTab?: AppTab;
   payload?: Record<string, unknown>;

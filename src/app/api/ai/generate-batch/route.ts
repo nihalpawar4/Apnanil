@@ -8,7 +8,12 @@ import {
 } from '@/lib/generateTestServer';
 import { sanitizeAndParseQuestionArray } from '@/lib/jsonRepair';
 import { isDuplicateQuestionStem } from '@/lib/questionDedupe';
-import { callSubqChatCompletion, hasSubqApiKey, SubqJsonSchemaFormat } from '@/lib/subqClient';
+import {
+  callSubqChatCompletion,
+  hasSubqApiKey,
+  humanizeSubqError,
+  SubqJsonSchemaFormat,
+} from '@/lib/subqClient';
 import {
   EliteModeKind,
   Question,
@@ -406,14 +411,23 @@ ${slotLines}${avoidBlock}`;
       reasoningEffort: 'low',
       responseFormat: jsonSchemaSpec,
       timeoutMs: 45000,
+      stream: true,
+      signal: req.signal,
       rawJsonInstruction:
         'Return strictly valid JSON {"questions":[...]} matching the exact slot keys. Escape backslashes as \\\\.',
     });
 
+    if (req.signal?.aborted || subqRes.status === 499) {
+      return NextResponse.json(
+        { error: 'Request cancelled by user.', status: 499 },
+        { status: 499 }
+      );
+    }
+
     if (!subqRes.ok) {
       return NextResponse.json(
         {
-          error: subqRes.error || `SubQ HTTP ${subqRes.status}`,
+          error: subqRes.error || humanizeSubqError(subqRes.status),
           status: subqRes.status,
           detail: subqRes.detail || subqRes.error,
           latencyMs: subqRes.latencyMs,

@@ -106,6 +106,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
     openGeneratedTestNow,
     cancelJob,
     dismissJob,
+    clearFailedJobs,
     retryTestJob,
     resumeInProgressAttempt,
     discardTestAttempt,
@@ -162,6 +163,10 @@ export const TestsView: React.FC<TestsViewProps> = ({
           (j.status === 'running' || j.status === 'failed')
       ),
     [jobs]
+  );
+  const failedJobsCount = useMemo(
+    () => activeTestGenJobs.filter((j) => j.status === 'failed').length,
+    [activeTestGenJobs]
   );
 
   const subjectObj = GATE_CSE_2027_SUBJECTS.find((s) => s.name === subject);
@@ -383,6 +388,22 @@ export const TestsView: React.FC<TestsViewProps> = ({
       {/* Active & Failed Wave Test Generation Cards */}
       {activeTestGenJobs.length > 0 && (
         <div className="space-y-2.5">
+          {failedJobsCount >= 2 && (
+            <div className="flex items-center justify-between px-1">
+              <span className="text-[11.5px] font-bold text-[#84889C]">
+                {failedJobsCount} failed test jobs
+              </span>
+              <button
+                type="button"
+                onClick={() => void clearFailedJobs()}
+                className="h-7 px-3 rounded-xl bg-white border border-[#EA36A5]/25 text-[#9F1764] text-[11.5px] font-bold inline-flex items-center gap-1 shadow-sm"
+              >
+                <Trash2 className="w-3 h-3" />
+                Clear Failed ({failedJobsCount})
+              </button>
+            </div>
+          )}
+
           {activeTestGenJobs.map((job) => {
             if (job.status === 'failed') {
               return (
@@ -452,6 +473,11 @@ export const TestsView: React.FC<TestsViewProps> = ({
                       <p className="text-[11.5px] text-[#3A42F8] font-semibold tabular-nums">
                         Generating {job.completedCount}/{job.totalCount} · {job.progressPercent}%
                       </p>
+                      {job.statusNotice && (
+                        <p className="text-[10.5px] font-semibold text-[#2648B8] bg-[#EBF4FF] px-2 py-0.5 rounded-lg inline-block mt-1">
+                          {job.statusNotice}
+                        </p>
+                      )}
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">

@@ -16,6 +16,9 @@ export interface SubqCallParams {
   responseFormat?: SubqJsonSchemaFormat;
   timeoutMs?: number;
   rawJsonInstruction?: string;
+  stream?: boolean;
+  signal?: AbortSignal;
+  noStore?: boolean;
 }
 
 export interface SubqCallResult {
@@ -50,18 +53,110 @@ export function hasSubqApiKey(): boolean {
   return Boolean((process.env.SUBQ_API_KEY || '').trim());
 }
 
-function summarizeSubqHttpError(status: number, bodyText: string): string {
-  const compact = bodyText.replace(/\s+/g, ' ').trim().slice(0, 180);
+/**
+ * Strips raw upstream JSON objects into concise human-readable diagnostic messages.
+ */
+export function humanizeSubqError(status: number, bodyText = ''): string {
+  let cleanMessage = '';
+  const trimmed = bodyText.trim();
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed) as {
+        error?: { message?: string } | string;
+        message?: string;
+      };
+      if (typeof parsed.error === 'string') cleanMessage = parsed.error;
+      else if (parsed.error && typeof parsed.error.message === 'string') {
+        cleanMessage = parsed.error.message;
+      } else if (typeof parsed.message === 'string') {
+        cleanMessage = parsed.message;
+      }
+    } catch {
+      // fall through to raw cleanup
+    }
+  }
+  const compact = (cleanMessage || trimmed)
+    .replace(/[{}"[\]]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 150);
+
   if (status === 401 || status === 403) {
-    return `SubQ ${status}: Invalid or unauthorized API key${compact ? ` (${compact})` : ''}`;
+    return 'SubQ 401: Invalid or unauthorized API key. Check SUBQ_API_KEY in Vercel.';
   }
   if (status === 429) {
-    return `SubQ 429: Rate limit exceeded${compact ? ` (${compact})` : ''}`;
+    return compact
+      ? `SubQ 429: ${compact}`
+      : 'SubQ 429: Concurrent requests limit exceeded. Auto-throttling and retrying.';
   }
   if (status === 529) {
-    return `SubQ 529: Upstream overloaded${compact ? ` (${compact})` : ''}`;
+    return 'SubQ 529: Upstream server temporarily overloaded.';
   }
-  return `SubQ HTTP ${status}${compact ? `: ${compact}` : ''}`;
+  if (status === 504) {
+    return 'SubQ timeout after 45s while generating response.';
+  }
+  return compact ? `SubQ ${status}: ${compact}` : `SubQ HTTP ${status}`;
+}
+
+async function readStreamedSubqResponse(
+  res: Response,
+  signal: AbortSignal
+): Promise<{ content: string; finishReason: string | null }> {
+  if (!res.body) {
+    return { content: '', finishReason: null };
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let sseBuf = '';
+  let content = '';
+  let finishReason: string | null = null;
+
+  try {
+    while (true) {
+      if (signal.aborted) {
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      const { done, value } = await reader.read();
+      if (done) break;
+      sseBuf += decoder.decode(value, { stream: true });
+      const lines = sseBuf.split('\n');
+      sseBuf = lines.pop() || '';
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line || !line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (payload === '[DONE]') continue;
+        try {
+          const parsed = JSON.parse(payload) as {
+            choices?: Array<{
+              finish_reason?: string | null;
+              delta?: { content?: string | null };
+              message?: { content?: string | null };
+            }>;
+          };
+          const choice = parsed?.choices?.[0];
+          if (choice?.finish_reason) finishReason = choice.finish_reason;
+          const chunk =
+            choice?.delta?.content ?? choice?.message?.content ?? '';
+          if (typeof chunk === 'string' && chunk) {
+            content += chunk;
+          }
+        } catch {
+          // ignore partial SSE line
+        }
+      }
+    }
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // already released
+    }
+  }
+
+  return { content, finishReason };
 }
 
 async function executeSingleSubqRequest(params: {
@@ -73,18 +168,37 @@ async function executeSingleSubqRequest(params: {
   userPrompt: string;
   responseFormat?: SubqJsonSchemaFormat;
   timeoutMs: number;
+  stream: boolean;
+  parentSignal?: AbortSignal;
+  noStore?: boolean;
 }): Promise<{
   ok: boolean;
   status: number;
   latencyMs: number;
   finishReason: string | null;
   content: string;
+  aborted?: boolean;
   error?: string;
   detail?: string;
 }> {
+  if (params.parentSignal?.aborted) {
+    return {
+      ok: false,
+      status: 499,
+      latencyMs: 0,
+      finishReason: null,
+      content: '',
+      aborted: true,
+      error: 'Cancelled by client',
+    };
+  }
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), params.timeoutMs);
-  const startedAt = Date.now();
+  const onParentAbort = () => controller.abort();
+  params.parentSignal?.addEventListener('abort', onParentAbort, { once: true });
+
+  const t0 = performance.now();
 
   try {
     // SubQ reasoning model requirement:
@@ -100,6 +214,9 @@ async function executeSingleSubqRequest(params: {
       ],
     };
 
+    if (params.stream) {
+      bodyPayload.stream = true;
+    }
     if (params.responseFormat) {
       bodyPayload.response_format = params.responseFormat;
     }
@@ -107,6 +224,7 @@ async function executeSingleSubqRequest(params: {
     const res = await fetch(params.endpoint, {
       method: 'POST',
       signal: controller.signal,
+      cache: params.noStore ? 'no-store' : 'default',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${params.apiKey}`,
@@ -114,32 +232,48 @@ async function executeSingleSubqRequest(params: {
       body: JSON.stringify(bodyPayload),
     });
 
-    const latencyMs = Date.now() - startedAt;
-
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
+      const latencyMs = Math.max(1, Math.round(performance.now() - t0));
       return {
         ok: false,
         status: res.status,
         latencyMs,
         finishReason: null,
         content: '',
-        error: summarizeSubqHttpError(res.status, errText),
+        error: humanizeSubqError(res.status, errText),
         detail: errText.slice(0, 300),
       };
     }
 
-    const json = (await res.json()) as {
-      choices?: Array<{
-        finish_reason?: string | null;
-        message?: { content?: string | null };
-      }>;
-    };
+    const contentType = res.headers?.get?.('content-type') || '';
+    let finishReason: string | null = null;
+    let rawContent = '';
 
-    const choice = json?.choices?.[0];
-    const finishReason = choice?.finish_reason ?? null;
-    const rawContent =
-      typeof choice?.message?.content === 'string' ? choice.message.content : '';
+    if (
+      params.stream &&
+      res.body &&
+      (contentType.includes('text/event-stream') || typeof res.json !== 'function')
+    ) {
+      const streamed = await readStreamedSubqResponse(res, controller.signal);
+      rawContent = streamed.content;
+      finishReason = streamed.finishReason;
+    } else {
+      const json = (await res.json()) as {
+        choices?: Array<{
+          finish_reason?: string | null;
+          message?: { content?: string | null };
+        }>;
+      };
+      const choice = json?.choices?.[0];
+      finishReason = choice?.finish_reason ?? null;
+      rawContent =
+        typeof choice?.message?.content === 'string'
+          ? choice.message.content
+          : '';
+    }
+
+    const latencyMs = Math.max(1, Math.round(performance.now() - t0));
 
     if (!rawContent.trim()) {
       return {
@@ -148,7 +282,7 @@ async function executeSingleSubqRequest(params: {
         latencyMs,
         finishReason,
         content: '',
-        error: `SubQ returned empty/null content (finish_reason=${finishReason || 'unknown'})`,
+        error: `SubQ returned empty content (finish_reason=${finishReason || 'unknown'})`,
       };
     }
 
@@ -160,10 +294,22 @@ async function executeSingleSubqRequest(params: {
       content: rawContent,
     };
   } catch (err) {
-    const latencyMs = Date.now() - startedAt;
+    const latencyMs = Math.max(1, Math.round(performance.now() - t0));
+    if (params.parentSignal?.aborted) {
+      return {
+        ok: false,
+        status: 499,
+        latencyMs,
+        finishReason: null,
+        content: '',
+        aborted: true,
+        error: 'Cancelled by client',
+      };
+    }
     const isAbort =
-      err instanceof Error &&
-      (err.name === 'AbortError' || /abort/i.test(err.message));
+      controller.signal.aborted ||
+      (err instanceof Error &&
+        (err.name === 'AbortError' || /abort/i.test(err.message)));
     const sec = Math.round(params.timeoutMs / 1000);
     return {
       ok: false,
@@ -179,12 +325,14 @@ async function executeSingleSubqRequest(params: {
     };
   } finally {
     clearTimeout(timeout);
+    params.parentSignal?.removeEventListener('abort', onParentAbort);
   }
 }
 
 /**
- * Calls SubQ chat completions with a strict 45s AbortController timeout
- * and automatic one-shot non-schema raw JSON retry on HTTP 400/422 or null content.
+ * Calls SubQ chat completions with upstream cancellation propagation,
+ * optional SSE streaming (`stream: true`), 45s timeout, and automatic
+ * non-schema raw JSON retry on HTTP 400/422 or null content.
  */
 export async function callSubqChatCompletion(
   params: SubqCallParams
@@ -197,6 +345,7 @@ export async function callSubqChatCompletion(
     params.reasoningEffort === 'high' || params.reasoningEffort === 'max'
       ? params.reasoningEffort
       : 'low';
+  const useStream = Boolean(params.stream);
 
   if (!apiKey) {
     return {
@@ -221,11 +370,14 @@ export async function callSubqChatCompletion(
     userPrompt: params.userPrompt,
     responseFormat: params.responseFormat,
     timeoutMs,
+    stream: useStream,
+    parentSignal: params.signal,
+    noStore: params.noStore,
   });
 
-  if (first.ok) {
+  if (first.ok || first.aborted) {
     return {
-      ok: true,
+      ok: first.ok,
       status: first.status,
       latencyMs: first.latencyMs,
       model,
@@ -233,10 +385,12 @@ export async function callSubqChatCompletion(
       finishReason: first.finishReason,
       content: first.content,
       usedSchemaFallback: false,
+      error: first.error,
+      detail: first.detail,
     };
   }
 
-  // Mandatory automatic non-schema fallback if strict json_schema triggered 400/422 or empty content
+  // Automatic non-schema fallback if strict json_schema triggered 400/422 or empty content
   const shouldBypassSchema =
     Boolean(params.responseFormat) &&
     (first.status === 400 ||
@@ -271,7 +425,7 @@ export async function callSubqChatCompletion(
 
   const fallbackPrompt = `${params.userPrompt}\n\n${
     params.rawJsonInstruction ||
-    'CRITICAL: Return ONLY a single valid raw JSON object (no markdown commentary outside JSON). Escape all LaTeX backslashes.'
+    'CRITICAL: Return ONLY a single valid raw JSON object (no commentary outside JSON). Escape LaTeX backslashes.'
   }`;
 
   const retry = await executeSingleSubqRequest({
@@ -283,16 +437,10 @@ export async function callSubqChatCompletion(
     userPrompt: fallbackPrompt,
     responseFormat: undefined,
     timeoutMs,
+    stream: useStream,
+    parentSignal: params.signal,
+    noStore: params.noStore,
   });
-
-  if (!retry.ok) {
-    console.error('[subqClient] raw JSON fallback also failed', {
-      status: retry.status,
-      latencyMs: retry.latencyMs,
-      finishReason: retry.finishReason,
-      error: retry.error,
-    });
-  }
 
   return {
     ok: retry.ok,
@@ -309,7 +457,8 @@ export async function callSubqChatCompletion(
 }
 
 /**
- * Lightweight 1-line SubQ diagnostic ping for Settings -> Test AI Speed.
+ * Uncached live SubQ diagnostic ping for Settings -> Test AI Speed.
+ * Includes unique nonce + no-store fetch so Vercel/SubQ never return 0.0s cached hits.
  */
 export async function pingSubqHealth(): Promise<{
   ok: boolean;
@@ -332,20 +481,23 @@ export async function pingSubqHealth(): Promise<{
     };
   }
 
+  const nonce = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const res = await callSubqChatCompletion({
-    systemPrompt: 'Reply strictly with {"ok":true}',
-    userPrompt: 'Ping',
+    systemPrompt: 'Reply strictly with OK.',
+    userPrompt: `Reply OK ${nonce}`,
     reasoningEffort: 'low',
-    timeoutMs: 20000,
+    timeoutMs: 25000,
+    stream: false,
+    noStore: true,
   });
 
   return {
     ok: res.ok,
     status: res.status,
-    latencyMs: res.latencyMs,
+    latencyMs: Math.max(1, res.latencyMs),
     model: res.model,
     keyConfigured: res.keyConfigured,
     finishReason: res.finishReason,
-    error: res.ok ? undefined : res.error || `SubQ HTTP ${res.status}`,
+    error: res.ok ? undefined : res.error || humanizeSubqError(res.status),
   };
 }

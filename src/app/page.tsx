@@ -513,7 +513,9 @@ export default function ApnaNilPage() {
                       <span className="text-[12px] font-bold text-[#0E0E12] truncate">
                         {job.type === 'ai_chat'
                           ? 'ApnaNil AI Writing...'
-                          : `${job.title} • ${job.progressPercent}% (${job.completedCount}/${job.totalCount})`}
+                          : job.statusNotice
+                            ? `${job.title} • ${job.statusNotice}`
+                            : `${job.title} • ${job.progressPercent}% (${job.completedCount}/${job.totalCount})`}
                       </span>
                     </button>
 

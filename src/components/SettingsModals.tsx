@@ -87,8 +87,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         });
         return;
       }
-      const res = await fetch('/api/ai/health', {
-        method: 'GET',
+      const res = await fetch(`/api/ai/health?t=${Date.now()}`, {
+        method: 'POST',
+        cache: 'no-store',
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -237,7 +238,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   )}
                   <span className="break-words">
                     {aiHealth.ok
-                      ? `SubQ Connected · ${((aiHealth.latencyMs || 0) / 1000).toFixed(1)}s (${aiHealth.model})`
+                      ? `SubQ Connected · ${
+                          (aiHealth.latencyMs || 1) < 1000
+                            ? `${aiHealth.latencyMs || 1} ms`
+                            : `${((aiHealth.latencyMs || 1000) / 1000).toFixed(2)} s`
+                        } (${aiHealth.model})`
                       : aiHealth.error || `SubQ HTTP ${aiHealth.status || 500}`}
                   </span>
                 </div>
