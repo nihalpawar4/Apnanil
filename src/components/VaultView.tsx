@@ -179,10 +179,15 @@ export const VaultView: React.FC<VaultViewProps> = ({
                   </span>
                 </div>
 
-                <MathMarkdown content={q.question} className="text-[13px]" />
+                <MathMarkdown
+                  content={q.question}
+                  isHtml={q.source === 'VERIFIED_PYQ' ? true : undefined}
+                  className="text-[13px]"
+                />
 
-                <div className="rounded-[14px] bg-[#F4F5FA] p-2.5 text-[12px]">
-                  <span className="font-bold text-[#0E0E12]">Trap:</span> {q.gateTrap}
+                <div className="rounded-[14px] bg-[#F4F5FA] p-2.5 text-[12px] space-y-0.5">
+                  <span className="font-bold text-[#0E0E12] block">Trap:</span>
+                  <MathMarkdown content={q.gateTrap} className="text-[12px]" />
                 </div>
 
                 <div className="flex justify-end">

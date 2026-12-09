@@ -49,6 +49,13 @@
 }
 
 /* Isolated horizontal scroll containment for long math equations & diagrams */
+.katex-display-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+
 .katex-display {
   margin: 0.65rem 0;
   max-width: 100%;
@@ -71,7 +78,7 @@
 .math-html-prose img {
   max-width: 100% !important;
   height: auto !important;
-  border-radius: 12px;
+  border-radius: 0.75rem;
   margin: 0.5rem auto;
   display: block;
 }
@@ -96,27 +103,32 @@
 .math-html-prose pre {
   max-width: 100%;
   overflow-x: auto;
+  white-space: pre;
   background-color: #f4f5fa;
   border: 1px solid rgba(14, 14, 18, 0.06);
-  border-radius: 14px;
-  padding: 12px;
-  font-size: 12.5px;
+  border-radius: 1rem;
+  padding: 0.75rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+  font-size: 0.75rem;
   line-height: 1.55;
   margin: 0.55rem 0;
+  -webkit-overflow-scrolling: touch;
 }
 
 .math-html-prose code {
   background-color: #f4f5fa;
-  padding: 1px 5px;
+  padding: 1px 6px;
   border-radius: 6px;
-  font-size: 12.5px;
+  font-size: 0.9em;
   word-break: break-word;
 }
 
 .math-html-prose pre code {
   background: transparent;
   padding: 0;
+  white-space: pre;
   word-break: normal;
+  font-size: inherit;
 }
 
 .math-html-prose ol,

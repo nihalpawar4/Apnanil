@@ -1,89 +1,137 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useMemo } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import DOMPurify from 'dompurify';
-import renderMathInElement from 'katex/contrib/auto-render';
 import {
-  decodeHtmlEntitiesBasic,
+  KATEX_OPTIONS,
   isRichHtmlContent,
   normalizeMathDelimiters,
+  renderHtmlWithMath,
 } from '@/lib/mathNormalize';
 
 interface MathContentProps {
   content: string;
+  isHtml?: boolean;
   className?: string;
   inverse?: boolean;
 }
 
+const ALLOWED_HTML_TAGS = [
+  'p',
+  'br',
+  'div',
+  'span',
+  'strong',
+  'b',
+  'em',
+  'i',
+  'u',
+  's',
+  'sub',
+  'sup',
+  'small',
+  'blockquote',
+  'pre',
+  'code',
+  'ul',
+  'ol',
+  'li',
+  'table',
+  'thead',
+  'tbody',
+  'tfoot',
+  'tr',
+  'th',
+  'td',
+  'caption',
+  'img',
+  'a',
+  'hr',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+];
+
+const ALLOWED_HTML_ATTRS = [
+  'class',
+  'style',
+  'src',
+  'alt',
+  'title',
+  'width',
+  'height',
+  'href',
+  'target',
+  'rel',
+  'colspan',
+  'rowspan',
+  'type',
+  'start',
+];
+
 export const MathContent: React.FC<MathContentProps> = ({
   content,
+  isHtml,
   className = '',
   inverse = false,
 }) => {
-  const normalized = useMemo(() => normalizeMathDelimiters(content || ''), [content]);
-  const htmlMode = useMemo(() => isRichHtmlContent(normalized), [normalized]);
-  const htmlContainerRef = useRef<HTMLDivElement>(null);
+  const rawContent = content || '';
+  const htmlMode = useMemo(() => {
+    if (typeof isHtml === 'boolean') return isHtml;
+    return isRichHtmlContent(rawContent);
+  }, [isHtml, rawContent]);
 
-  const sanitizedHtml = useMemo(() => {
-    if (!htmlMode || typeof window === 'undefined') return '';
-    // Keep math delimiters intact while preserving safe GateR HTML tags
-    const prepped = normalized.replace(/\n\n/g, '<br />');
-    return DOMPurify.sanitize(prepped, {
-      ADD_TAGS: ['math', 'annotation', 'semantics', 'mrow', 'mi', 'mo', 'mn'],
-      ADD_ATTR: ['style', 'type', 'target', 'width', 'height', 'alt', 'src'],
-    });
-  }, [htmlMode, normalized]);
+  const renderedHtml = useMemo(() => {
+    if (!htmlMode) return '';
+    const sanitizer =
+      typeof window !== 'undefined' && typeof DOMPurify?.sanitize === 'function'
+        ? (unsafe: string) =>
+            DOMPurify.sanitize(unsafe, {
+              ALLOWED_TAGS: ALLOWED_HTML_TAGS,
+              ALLOWED_ATTR: ALLOWED_HTML_ATTRS,
+            })
+        : undefined;
 
-  useEffect(() => {
-    if (!htmlMode || !htmlContainerRef.current) return;
-    try {
-      renderMathInElement(htmlContainerRef.current, {
-        delimiters: [
-          { left: '$$', right: '$$', display: true },
-          { left: '$', right: '$', display: false },
-          { left: '\\[', right: '\\]', display: true },
-          { left: '\\(', right: '\\)', display: false },
-        ],
-        throwOnError: false,
-        strict: false,
-        trust: true,
-      });
-    } catch {
-      // Never crash rendering if a legacy macro fails
-    }
-  }, [htmlMode, sanitizedHtml]);
+    return renderHtmlWithMath(rawContent, sanitizer);
+  }, [htmlMode, rawContent]);
+
+  const normalizedMarkdown = useMemo(() => {
+    if (htmlMode) return '';
+    return normalizeMathDelimiters(rawContent);
+  }, [htmlMode, rawContent]);
 
   const baseText = inverse ? 'text-white' : 'text-[#2B2D38]';
-  const strongText = inverse ? 'text-white font-bold' : 'text-[#0E0E12] font-semibold';
+  const strongText = inverse
+    ? 'text-white font-bold'
+    : 'text-[#0E0E12] font-semibold';
   const codeInline = inverse
-    ? 'bg-white/15 text-white px-1.5 py-0.5 rounded-md text-[13px] font-mono break-words'
-    : 'bg-[#F4F5FA] text-[#0E0E12] px-1.5 py-0.5 rounded-md text-[13px] font-mono break-words';
+    ? 'bg-white/15 text-white px-1.5 py-0.5 rounded-md text-[0.9em] font-mono break-words'
+    : 'bg-[#F4F5FA] text-[#0E0E12] px-1.5 py-0.5 rounded-md text-[0.9em] font-mono break-words';
 
   if (htmlMode) {
     return (
       <div
-        ref={htmlContainerRef}
-        className={`math-html-prose ${baseText} max-w-full min-w-0 overflow-hidden break-words leading-relaxed text-[14.5px] ${className}`}
-        dangerouslySetInnerHTML={{
-          __html:
-            sanitizedHtml ||
-            decodeHtmlEntitiesBasic(normalized).replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, ''),
-        }}
+        suppressHydrationWarning
+        className={`math-html-prose ${baseText} max-w-full min-w-0 overflow-x-hidden break-words leading-relaxed text-[14.5px] ${className}`}
+        dangerouslySetInnerHTML={{ __html: renderedHtml }}
       />
     );
   }
 
   return (
     <div
-      className={`${baseText} max-w-full min-w-0 overflow-hidden break-words leading-relaxed text-[14.5px] space-y-2.5 ${className}`}
+      className={`${baseText} max-w-full min-w-0 overflow-x-hidden break-words leading-relaxed text-[14.5px] space-y-2.5 ${className}`}
     >
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
-        rehypePlugins={[[rehypeKatex, { strict: false, throwOnError: false }]]}
+        rehypePlugins={[[rehypeKatex, KATEX_OPTIONS]]}
         components={{
           h1: ({ children }) => (
             <h3
@@ -112,19 +160,27 @@ export const MathContent: React.FC<MathContentProps> = ({
               {children}
             </h5>
           ),
-          p: ({ children }) => <p className="leading-[1.62] max-w-full">{children}</p>,
+          p: ({ children }) => (
+            <p className="leading-[1.62] max-w-full">{children}</p>
+          ),
           ul: ({ children }) => (
-            <ul className="list-disc pl-5 space-y-1 text-[14px] max-w-full">{children}</ul>
+            <ul className="list-disc pl-5 space-y-1 text-[14px] max-w-full">
+              {children}
+            </ul>
           ),
           ol: ({ children }) => (
-            <ol className="list-decimal pl-5 space-y-1 text-[14px] max-w-full">{children}</ol>
+            <ol className="list-decimal pl-5 space-y-1 text-[14px] max-w-full">
+              {children}
+            </ol>
           ),
-          strong: ({ children }) => <strong className={strongText}>{children}</strong>,
+          strong: ({ children }) => (
+            <strong className={strongText}>{children}</strong>
+          ),
           img: ({ src, alt }) => (
             <img
               src={src}
               alt={alt || 'GATE Diagram'}
-              className="max-w-full h-auto rounded-[12px] my-2"
+              className="max-w-full h-auto rounded-xl my-2"
             />
           ),
           table: ({ children }) => (
@@ -135,7 +191,9 @@ export const MathContent: React.FC<MathContentProps> = ({
             </div>
           ),
           thead: ({ children }) => (
-            <thead className="bg-[#F4F5FA] text-[#0E0E12] font-bold">{children}</thead>
+            <thead className="bg-[#F4F5FA] text-[#0E0E12] font-bold">
+              {children}
+            </thead>
           ),
           th: ({ children }) => (
             <th className="px-3 py-2 border-b border-black/[0.06] whitespace-nowrap">
@@ -147,20 +205,24 @@ export const MathContent: React.FC<MathContentProps> = ({
               {children}
             </td>
           ),
+          pre: ({ children }) => (
+            <pre className="w-full max-w-full bg-[#F4F5FA] border border-black/[0.05] rounded-2xl p-3 overflow-x-auto whitespace-pre text-xs leading-relaxed text-[#0E0E12] font-mono my-2">
+              {children}
+            </pre>
+          ),
           code: ({ className: codeClass, children }) => {
-            const isBlock = Boolean(codeClass && codeClass.includes('language-'));
+            const isBlock = Boolean(
+              (codeClass && codeClass.includes('language-')) ||
+                String(children).includes('\n')
+            );
             if (isBlock) {
-              return (
-                <pre className="w-full max-w-full bg-[#F4F5FA] border border-black/[0.05] rounded-[16px] p-3.5 overflow-x-auto text-[12.5px] leading-relaxed text-[#0E0E12] font-mono my-2">
-                  <code>{children}</code>
-                </pre>
-              );
+              return <code className="font-mono whitespace-pre">{children}</code>;
             }
             return <code className={codeInline}>{children}</code>;
           },
         }}
       >
-        {normalized}
+        {normalizedMarkdown}
       </ReactMarkdown>
     </div>
   );

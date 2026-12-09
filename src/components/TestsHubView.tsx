@@ -436,7 +436,7 @@ export const TestsHubView: React.FC<TestsHubViewProps> = ({
                       </span>
                     </div>
 
-                    <MathContent content={pyq.stemHtml} />
+                    <MathContent content={pyq.stemHtml} isHtml />
 
                     {pyq.optionsHtml && (
                       <div className="grid grid-cols-1 gap-2 pt-1">
@@ -451,7 +451,11 @@ export const TestsHubView: React.FC<TestsHubViewProps> = ({
                                 {letter}
                               </span>
                               <div className="flex-1 min-w-0">
-                                <MathContent content={optHtml} className="text-[13px]" />
+                                <MathContent
+                                  content={optHtml}
+                                  isHtml
+                                  className="text-[13px]"
+                                />
                               </div>
                             </div>
                           );

@@ -315,7 +315,11 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
             </div>
 
             <div className="rounded-[16px] bg-[#F4F5FA] p-3.5">
-              <MathMarkdown content={currentQ.question} className="text-[13px]" />
+              <MathMarkdown
+                content={currentQ.question}
+                isHtml={currentQ.source === 'VERIFIED_PYQ' ? true : undefined}
+                className="text-[13px]"
+              />
             </div>
 
             {currentQ.mermaidCode && <MermaidDiagram code={currentQ.mermaidCode} />}
@@ -379,7 +383,13 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
                       </div>
                       {currentQ.options && (
                         <div className="text-[12px] text-[#2B2D38] mb-1 opacity-80">
-                          <MathMarkdown content={optText} className="text-[12px]" />
+                          <MathMarkdown
+                            content={optText}
+                            isHtml={
+                              currentQ.source === 'VERIFIED_PYQ' ? true : undefined
+                            }
+                            className="text-[12px]"
+                          />
                         </div>
                       )}
                       <MathMarkdown content={reason} className="text-[12.5px]" />

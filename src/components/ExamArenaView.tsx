@@ -301,7 +301,10 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
           transition={{ duration: 0.16 }}
           className="swiss-card p-5 space-y-4"
         >
-          <MathMarkdown content={currentQ.question} />
+          <MathMarkdown
+            content={currentQ.question}
+            isHtml={currentQ.source === 'VERIFIED_PYQ' ? true : undefined}
+          />
 
           {currentQ.mermaidCode && <MermaidDiagram code={currentQ.mermaidCode} />}
 
@@ -334,7 +337,11 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
                       {letter}
                     </span>
                     <div className="flex-1 min-w-0 text-[13.5px]">
-                      <MathMarkdown content={optText} className="text-[13.5px]" />
+                      <MathMarkdown
+                        content={optText}
+                        isHtml={currentQ.source === 'VERIFIED_PYQ' ? true : undefined}
+                        className="text-[13.5px]"
+                      />
                     </div>
                   </button>
                 );
@@ -378,7 +385,11 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
                       {selected ? <Check className="w-4 h-4" /> : letter}
                     </span>
                     <div className="flex-1 min-w-0 text-[13.5px]">
-                      <MathMarkdown content={optText} className="text-[13.5px]" />
+                      <MathMarkdown
+                        content={optText}
+                        isHtml={currentQ.source === 'VERIFIED_PYQ' ? true : undefined}
+                        className="text-[13.5px]"
+                      />
                     </div>
                   </button>
                 );

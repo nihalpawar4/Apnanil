@@ -1,69 +1,19 @@
 rules_version = '2';
-
-// ===============================================================
-// Assumed Data Model — ApnaNil (GATE CSE 2027, Project: apna-nil)
-// ===============================================================
-//
-// Strict per-user owner-only namespace isolation under /users/{userId}:
-//
-// 1. User Root Document: /users/{userId}
-//    - Optional user metadata (uid, displayName, email, photoURL, lastActiveDate, timestamps)
-//
-// 2. User Nested Subcollections: /users/{userId}/{document=**}
-//    - profile/main                         : Sprint planner, study preferences, targetRank, weakSubjects
-//    - syllabus/{subjectId}                 : 8-stage GATE CSE mastery tracker map per subject
-//    - chats/{chatId}                       : AI tutor conversation thread metadata
-//    - chats/{chatId}/messages/{messageId}  : Individual chat messages, KaTeX/Mermaid/image attachments
-//    - tests/{testId}                       : In-progress & completed CBT mock test attempts & mistakeTags
-//    - questionBank/{qId}                   : Saved AI-generated & bookmarked PYQ questions
-//    - notes/{noteId}                       : Revision notes, GATE traps, formulas & recall cards
-//    - skills/{skillId}                     : Custom user-defined AI tutor prompt skills
-//
-// 3. Shared Read-Only Metadata:
-//    - /metadata/{document=**}              : Shared read-only app metadata (authenticated read, no client writes)
-//    - /public/{document=**}                : Shared read-only catalog/public data (authenticated read, no client writes)
-//
-// Note: Owner-only authorization is intentionally enforced at the /users/{userId} boundary without
-// rigid schema/timestamp locks so valid partial ({ merge: true }) updates, legacy field names,
-// and client Timestamp/ISO date strings work reliably across all nested paths.
-//
-// ===============================================================
-
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    // ===============================================================
-    // Helper Functions
-    // ===============================================================
-
-    // Check if the request comes from an authenticated Firebase Auth user
     function isAuthenticated() {
       return request.auth != null;
     }
-
-    // Check if the authenticated user owns the target userId path
     function isOwner(userId) {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
-    // ===============================================================
-    // Per-User Data Isolation (/users/{userId} and all nested paths)
-    // ===============================================================
-
     match /users/{userId} {
       allow read, write: if isOwner(userId);
-
-      // Covers profile/main, syllabus/{subjectId}, chats/{chatId},
-      // chats/{chatId}/messages/{messageId}, tests/{testId},
-      // questionBank/{qId}, notes/{noteId}, skills/{skillId}, etc.
       match /{document=**} {
         allow read, write: if isOwner(userId);
       }
     }
-
-    // ===============================================================
-    // Shared Read-Only Metadata (Authenticated Read, Client Write Denied)
-    // ===============================================================
 
     match /metadata/{document=**} {
       allow read: if isAuthenticated();
@@ -74,10 +24,6 @@ service cloud.firestore {
       allow read: if isAuthenticated();
       allow write: if false;
     }
-
-    // ===============================================================
-    // Default Deny All Other Paths
-    // ===============================================================
 
     match /{document=**} {
       allow read, write: if false;
