@@ -1,4 +1,4 @@
-import { getFirebaseClient } from '@/lib/firebase';
+import { fetchWithFirebaseAuth, getAuthHeaders } from '@/lib/authHeaders';
 
 let activeChatId = '';
 let activeThreadTitle = '';
@@ -8,28 +8,13 @@ export function setActiveAiChatMeta(chatId: string, title?: string): void {
   if (title !== undefined) activeThreadTitle = title;
 }
 
-async function getAuthHeaders(): Promise<Record<string, string>> {
-  try {
-    const { auth } = getFirebaseClient();
-    const token = await auth?.currentUser?.getIdToken();
-    if (!token) return {};
-    return { Authorization: `Bearer ${token}` };
-  } catch {
-    return {};
-  }
-}
-
 export async function invalidateServerMemoryCacheClient(): Promise<void> {
   if (typeof window === 'undefined') return;
   try {
-    const authHeaders = await getAuthHeaders();
-    if (!authHeaders.Authorization) return;
-    await fetch('/api/ai/memory/extract', {
+    const headers = await getAuthHeaders(false);
+    if (!headers.Authorization) return;
+    await fetchWithFirebaseAuth('/api/ai/memory/extract', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...authHeaders,
-      },
       body: JSON.stringify({ action: 'invalidate' }),
     });
   } catch {
@@ -45,14 +30,10 @@ async function triggerPostStreamExtraction(params: {
 }): Promise<void> {
   if (!params.userText.trim()) return;
   try {
-    const authHeaders = await getAuthHeaders();
-    if (!authHeaders.Authorization) return;
-    const res = await fetch('/api/ai/memory/extract', {
+    const headers = await getAuthHeaders(false);
+    if (!headers.Authorization) return;
+    const res = await fetchWithFirebaseAuth('/api/ai/memory/extract', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...authHeaders,
-      },
       body: JSON.stringify(params),
     });
     if (res.ok && typeof window !== 'undefined') {
@@ -92,10 +73,9 @@ function readUserTextFromBody(body: BodyInit | null | undefined): string {
 
 /**
  * Installs a strictly scoped fetch enhancer ONLY for `/api/ai/chat`:
- * - Attaches Firebase Auth Bearer ID token so /api/ai/chat verifies uid cleanly.
+ * - Guarantees Firebase Bearer token attachment + 401 refresh retry if not already handled.
  * - Passively observes completed SSE turns without adding latency and invokes
  *   fire-and-forget POST /api/ai/memory/extract in the background.
- * Leaves BackgroundJobsContext, /api/ai/generate-batch, Tests, and PYQs untouched.
  */
 export function installAiChatMemoryBridge(): () => void {
   if (typeof window === 'undefined') return () => {};
@@ -115,24 +95,40 @@ export function installAiChatMemoryBridge(): () => void {
         return nativeFetch(input, init);
       }
 
-      const authHeaders = await getAuthHeaders();
-      const mergedHeaders = new Headers(
-        init?.headers || (input instanceof Request ? input.headers : undefined)
-      );
-      if (authHeaders.Authorization && !mergedHeaders.has('Authorization')) {
-        mergedHeaders.set('Authorization', authHeaders.Authorization);
-      }
-
-      const nextInit: RequestInit = {
-        ...init,
-        headers: mergedHeaders,
+      const buildHeaders = async (forceRefresh: boolean) => {
+        const merged = new Headers(
+          init?.headers || (input instanceof Request ? input.headers : undefined)
+        );
+        if (forceRefresh || !merged.has('Authorization')) {
+          const authHeaders = await getAuthHeaders(forceRefresh);
+          if (authHeaders.Authorization) {
+            merged.set('Authorization', authHeaders.Authorization);
+          }
+        }
+        if (!merged.has('Content-Type')) {
+          merged.set('Content-Type', 'application/json');
+        }
+        return merged;
       };
 
       const userText = readUserTextFromBody(init?.body);
       const capturedChatId = activeChatId || `chat-${Date.now()}`;
       const capturedTitle = activeThreadTitle || '';
 
-      const res = await nativeFetch(input, nextInit);
+      let res = await nativeFetch(input, {
+        ...init,
+        headers: await buildHeaders(false),
+      });
+
+      if (res.status === 401) {
+        const retryHeaders = await buildHeaders(true);
+        if (retryHeaders.has('Authorization')) {
+          res = await nativeFetch(input, {
+            ...init,
+            headers: retryHeaders,
+          });
+        }
+      }
 
       if (
         !res.ok ||

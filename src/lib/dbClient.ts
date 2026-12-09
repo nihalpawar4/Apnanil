@@ -1,4 +1,7 @@
+import { getAuthHeaders } from './authHeaders';
 import { getFirebaseClient } from './firebase';
+
+export { getAuthHeaders };
 
 export type CloudSyncStatus =
   | 'checking'
@@ -39,7 +42,7 @@ interface DbCallResult<T> {
 }
 
 async function fetchWithTimeout(
-  token: string,
+  headers: Record<string, string>,
   payload: Record<string, unknown>
 ): Promise<Response> {
   const controller = new AbortController();
@@ -47,10 +50,7 @@ async function fetchWithTimeout(
   try {
     return await fetch('/api/db', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
+      headers,
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
@@ -64,20 +64,21 @@ async function postDb<T>(payload: Record<string, unknown>): Promise<DbCallResult
     return { fallback: true };
   }
 
+  let headers = await getAuthHeaders(false);
   const { auth } = getFirebaseClient();
-  const user = auth?.currentUser;
-  if (!user) {
+  if (!auth?.currentUser || !headers.Authorization) {
     updateCloudSyncStatus('local-fallback');
     return { fallback: true };
   }
 
-  let token = await user.getIdToken();
-  let res = await fetchWithTimeout(token, payload);
+  let res = await fetchWithTimeout(headers, payload);
 
   // Retry once with refreshed token if expired/rotated
   if (res.status === 401) {
-    token = await user.getIdToken(true);
-    res = await fetchWithTimeout(token, payload);
+    headers = await getAuthHeaders(true);
+    if (headers.Authorization) {
+      res = await fetchWithTimeout(headers, payload);
+    }
   }
 
   if (res.status === 503) {

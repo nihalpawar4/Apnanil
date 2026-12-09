@@ -81,10 +81,11 @@ function buildDeterministicExtraction(params: {
 
 export async function POST(req: NextRequest) {
   try {
-    const authHeader = req.headers.get('authorization') || '';
-    const token = authHeader.startsWith('Bearer ')
-      ? authHeader.slice(7).trim()
-      : '';
+    const authHeader =
+      req.headers.get('authorization') ||
+      req.headers.get('Authorization') ||
+      '';
+    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
 
     let uid = '';
     if (isAdminConfigured()) {
@@ -99,7 +100,7 @@ export async function POST(req: NextRequest) {
         uid = decoded.uid;
       } catch {
         return NextResponse.json(
-          { error: 'Invalid Firebase auth token' },
+          { error: 'Session expired — refreshing...' },
           { status: 401 }
         );
       }

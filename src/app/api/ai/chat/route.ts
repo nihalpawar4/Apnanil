@@ -53,10 +53,11 @@ export async function POST(req: NextRequest) {
   const encoder = new TextEncoder();
 
   try {
-    const authHeader = req.headers.get('authorization') || '';
-    const token = authHeader.startsWith('Bearer ')
-      ? authHeader.slice(7).trim()
-      : '';
+    const authHeader =
+      req.headers.get('authorization') ||
+      req.headers.get('Authorization') ||
+      '';
+    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
 
     let uid = '';
     if (isAdminConfigured()) {
@@ -71,7 +72,7 @@ export async function POST(req: NextRequest) {
         uid = decoded.uid;
       } catch {
         return new Response(
-          JSON.stringify({ error: 'Invalid or expired Firebase auth token' }),
+          JSON.stringify({ error: 'Session expired — refreshing...' }),
           { status: 401, headers: { 'Content-Type': 'application/json' } }
         );
       }

@@ -29,6 +29,7 @@ import {
   UserProfile,
 } from '@/types';
 import { subscribeAuthState, signOutUser } from '@/lib/firebase';
+import { fetchWithFirebaseAuth } from '@/lib/authHeaders';
 import { resetCloudSyncStatus } from '@/lib/dbClient';
 import {
   FirestoreSyncIssue,
@@ -1091,10 +1092,10 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
       });
 
       try {
-        const res = await fetch('/api/ai/chat', {
+        const res = await fetchWithFirebaseAuth('/api/ai/chat', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            uid: uidRef.current,
             history: nextAll,
             userText: userMsg.content,
             images: attached,
