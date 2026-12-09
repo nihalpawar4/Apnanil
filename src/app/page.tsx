@@ -425,6 +425,7 @@ export default function ApnaNilPage() {
   const runningJobs = jobs.filter((j) => j.status === 'running');
   const userLabel =
     firebaseUser.displayName || firebaseUser.email || 'GATE Aspirant';
+  const isAiTab = activeTab === 'ai';
 
   const handleOpenReadyToast = () => {
     if (!readyToast) return;
@@ -449,7 +450,13 @@ export default function ApnaNilPage() {
   };
 
   return (
-    <div className="min-h-dvh app-bg md:pl-[84px]">
+    <div
+      className={
+        isAiTab
+          ? 'h-dvh flex flex-col app-bg md:pl-[84px] overflow-hidden'
+          : 'min-h-dvh app-bg md:pl-[84px]'
+      }
+    >
       <NavigationShell
         activeTab={activeTab}
         onSelectTab={(t) => {
@@ -460,85 +467,93 @@ export default function ApnaNilPage() {
         onOpenAvatarPicker={() => setAvatarPickerOpen(true)}
       />
 
-      <main className="max-w-[780px] mx-auto px-4 pt-[max(0.75rem,env(safe-area-inset-top))] min-w-0">
-        {/* Global Persistent Background Jobs Live % Banner */}
-        {runningJobs.length > 0 && (
-          <div className="mb-3 space-y-1.5">
-            {runningJobs.map((job) => (
-              <button
-                key={job.id}
-                type="button"
-                onClick={() => {
-                  if (job.type === 'ai_chat' && job.resultId) {
-                    void selectThread(job.resultId);
-                    setActiveTab('ai');
-                  } else if (job.type === 'pyq_evaluation' && job.resultId) {
-                    setReviewQuestionIndex(0);
-                    setReviewTestId(job.resultId);
-                  } else if (job.type === 'test_generation' && job.resultId) {
-                    const attempt = tests.find((t) => t.id === job.resultId);
-                    if (attempt && attempt.questions.length > 0) {
-                      resumeInProgressAttempt(attempt);
-                    } else {
-                      setTestsSubTab('create');
-                      setActiveTab('tests');
+      <main
+        className={
+          isAiTab
+            ? 'flex-1 min-h-0 flex flex-col w-full max-w-[780px] mx-auto pt-[max(0.5rem,env(safe-area-inset-top))] min-w-0'
+            : 'max-w-[780px] mx-auto px-4 pt-[max(0.75rem,env(safe-area-inset-top))] min-w-0'
+        }
+      >
+        <div className={isAiTab ? 'shrink-0 px-4' : ''}>
+          {/* Global Persistent Background Jobs Live % Banner */}
+          {runningJobs.length > 0 && (
+            <div className="mb-3 space-y-1.5">
+              {runningJobs.map((job) => (
+                <button
+                  key={job.id}
+                  type="button"
+                  onClick={() => {
+                    if (job.type === 'ai_chat' && job.resultId) {
+                      void selectThread(job.resultId);
+                      setActiveTab('ai');
+                    } else if (job.type === 'pyq_evaluation' && job.resultId) {
+                      setReviewQuestionIndex(0);
+                      setReviewTestId(job.resultId);
+                    } else if (job.type === 'test_generation' && job.resultId) {
+                      const attempt = tests.find((t) => t.id === job.resultId);
+                      if (attempt && attempt.questions.length > 0) {
+                        resumeInProgressAttempt(attempt);
+                      } else {
+                        setTestsSubTab('create');
+                        setActiveTab('tests');
+                      }
                     }
-                  }
-                }}
-                className="w-full rounded-[18px] bg-white/95 border border-[#3A42F8]/20 shadow-sm px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#3A42F8] shrink-0" />
-                  <span className="text-[12px] font-bold text-[#0E0E12] truncate">
-                    {job.type === 'ai_chat'
-                      ? 'ApnaNil AI Writing...'
-                      : `${job.title} • ${job.progressPercent}% (${job.completedCount}/${job.totalCount})`}
+                  }}
+                  className="w-full rounded-[18px] bg-white/95 border border-[#3A42F8]/20 shadow-sm px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#3A42F8] shrink-0" />
+                    <span className="text-[12px] font-bold text-[#0E0E12] truncate">
+                      {job.type === 'ai_chat'
+                        ? 'ApnaNil AI Writing...'
+                        : `${job.title} • ${job.progressPercent}% (${job.completedCount}/${job.totalCount})`}
+                    </span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[10.5px] font-extrabold shrink-0 tabular-nums">
+                    {job.type === 'ai_chat' ? 'Live' : `${job.progressPercent}%`}
                   </span>
-                </div>
-                <span className="px-2 py-0.5 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[10.5px] font-extrabold shrink-0 tabular-nums">
-                  {job.type === 'ai_chat' ? 'Live' : `${job.progressPercent}%`}
-                </span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Completion Toast Pill */}
+          {readyToast && (
+            <div className="mb-3 rounded-[20px] bg-[#0B0B0F] text-white px-4 py-2.5 flex items-center justify-between gap-2 shadow-floating">
+              <button
+                type="button"
+                onClick={handleOpenReadyToast}
+                className="flex items-center gap-2 text-[12.5px] font-bold text-left min-w-0 flex-1"
+              >
+                <CheckCircle2 className="w-4 h-4 text-[#86EFAC] shrink-0" />
+                <span className="truncate">{readyToast.title} — Open Now</span>
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
               </button>
-            ))}
-          </div>
-        )}
+              <button
+                type="button"
+                onClick={dismissReadyToast}
+                aria-label="Dismiss notification"
+                className="w-6 h-6 rounded-full bg-white/15 flex items-center justify-center shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
-        {/* Completion Toast Pill */}
-        {readyToast && (
-          <div className="mb-3 rounded-[20px] bg-[#0B0B0F] text-white px-4 py-2.5 flex items-center justify-between gap-2 shadow-floating">
-            <button
-              type="button"
-              onClick={handleOpenReadyToast}
-              className="flex items-center gap-2 text-[12.5px] font-bold text-left min-w-0 flex-1"
-            >
-              <CheckCircle2 className="w-4 h-4 text-[#86EFAC] shrink-0" />
-              <span className="truncate">{readyToast.title} — Open Now</span>
-              <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-            </button>
-            <button
-              type="button"
-              onClick={dismissReadyToast}
-              aria-label="Dismiss notification"
-              className="w-6 h-6 rounded-full bg-white/15 flex items-center justify-center shrink-0"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
+          {/* Cloud / Server Sync Issue Banner (never hangs) */}
+          {firestoreIssue && (
+            <div className="mb-3 rounded-[18px] bg-[#FCECF4] border border-[#EA36A5]/25 px-4 py-2.5 text-[12px] text-[#9F1764] font-medium">
+              {firestoreIssue.message}
+            </div>
+          )}
 
-        {/* Cloud / Server Sync Issue Banner (never hangs) */}
-        {firestoreIssue && (
-          <div className="mb-3 rounded-[18px] bg-[#FCECF4] border border-[#EA36A5]/25 px-4 py-2.5 text-[12px] text-[#9F1764] font-medium">
-            {firestoreIssue.message}
-          </div>
-        )}
-
-        {dataLoading && tests.length === 0 && (
-          <div className="mb-3 rounded-[18px] bg-white/80 border border-black/[0.04] px-3.5 py-2 flex items-center gap-2 text-[12px] text-[#84889C]">
-            <Sparkles className="w-3.5 h-3.5 text-[#3A42F8] animate-pulse" />
-            Syncing real-time progress...
-          </div>
-        )}
+          {dataLoading && tests.length === 0 && (
+            <div className="mb-3 rounded-[18px] bg-white/80 border border-black/[0.04] px-3.5 py-2 flex items-center gap-2 text-[12px] text-[#84889C]">
+              <Sparkles className="w-3.5 h-3.5 text-[#3A42F8] animate-pulse" />
+              Syncing real-time progress...
+            </div>
+          )}
+        </div>
 
         {activeTab === 'home' && (
           <HomeView

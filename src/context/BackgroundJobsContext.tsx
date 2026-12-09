@@ -31,10 +31,12 @@ import {
   FirestoreSyncIssue,
   buildDefaultSyllabusMap,
   clearFirestoreIssue,
+  clearQuestionBankByFilter,
   createZeroProfile,
   deleteCustomSkill,
   deleteJob,
   deleteNote,
+  deleteQuestionFromBank,
   deleteTestRecord,
   loadChatMessages,
   loadChatThreads,
@@ -48,6 +50,7 @@ import {
   loadTests,
   persistChatTurn,
   recordUserActivity,
+  removeDuplicateQuestionsFromBank,
   resetAllUserProgress,
   saveCustomSkill,
   saveJob,
@@ -58,8 +61,13 @@ import {
   saveTestRecord,
   subscribeFirestoreIssues,
   subscribeTests,
+  toggleBookmarkQuestionInBank,
   updateSubtopicStage,
 } from '@/lib/storageService';
+import {
+  parseStructuredAiOutput,
+  stripUnwantedBracketMarkers,
+} from '@/lib/aiTags';
 import { GateRPyqItem } from '@/lib/pyqLoader';
 import { runParallelTestGeneration } from '@/lib/testRunner';
 import { evaluateTestAttempt, isKeyPendingQuestion } from '@/lib/scoring';
@@ -126,6 +134,12 @@ interface BackgroundJobsContextValue {
   addSkill: (skill: AISkill) => Promise<void>;
   removeSkill: (skillId: string) => Promise<void>;
   bookmarkQuestion: (q: Question) => Promise<void>;
+  toggleBookmarkQuestion: (q: Question) => Promise<boolean>;
+  deleteBankQuestion: (qId: string) => Promise<void>;
+  dedupeQuestionBank: () => Promise<number>;
+  clearQuestionBank: (
+    filter: 'ALL' | 'VERIFIED_PYQ' | 'APNANIL_AI'
+  ) => Promise<number>;
   selectThread: (threadId: string) => Promise<void>;
   createNewThread: () => string;
   solveSinglePyq: (params: {
@@ -246,6 +260,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
   const uidRef = useRef<string | undefined>(uid);
   const profileRef = useRef<UserProfile>(profile);
   const testsRef = useRef<TestAttempt[]>(tests);
+  const questionBankRef = useRef<Question[]>(questionBank);
   const pyqSolutionsRef = useRef<Record<string, PyqSolution>>(pyqSolutions);
   const activeThreadIdRef = useRef<string>(activeThreadId);
   const chatMessagesRef = useRef<ChatMessage[]>(chatMessages);
@@ -259,6 +274,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
   uidRef.current = uid;
   profileRef.current = profile;
   testsRef.current = tests;
+  questionBankRef.current = questionBank;
   pyqSolutionsRef.current = pyqSolutions;
   activeThreadIdRef.current = activeThreadId;
   chatMessagesRef.current = chatMessages;
@@ -914,16 +930,20 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
           }
         }
 
+        const fallbackParsed = parseStructuredAiOutput(rawStream);
+        const cleanedContent = stripUnwantedBracketMarkers(
+          finalParsed?.content || fallbackParsed.content || rawStream || 'Response ready.'
+        );
         const botMsg: ChatMessage = {
           id: `a-${Date.now()}`,
           role: 'assistant',
-          content: finalParsed?.content || rawStream || 'Response ready.',
-          trapAlert: finalParsed?.trapAlert,
-          formulaBlock: finalParsed?.formulaBlock,
-          shortcutLabel: finalParsed?.shortcutLabel,
-          syllabusTag: finalParsed?.syllabusTag,
-          revisionNote: finalParsed?.revisionNote,
-          mermaidCode: finalParsed?.mermaidCode,
+          content: cleanedContent || 'Response ready.',
+          trapAlert: finalParsed?.trapAlert || fallbackParsed.trapAlert,
+          formulaBlock: finalParsed?.formulaBlock || fallbackParsed.formulaBlock,
+          shortcutLabel: finalParsed?.shortcutLabel || fallbackParsed.shortcutLabel,
+          syllabusTag: finalParsed?.syllabusTag || fallbackParsed.syllabusTag,
+          revisionNote: finalParsed?.revisionNote || fallbackParsed.revisionNote,
+          mermaidCode: finalParsed?.mermaidCode || fallbackParsed.mermaidCode,
           skillName: params.activeSkill?.name,
           createdAt: new Date().toISOString(),
         };
@@ -1436,6 +1456,43 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
         bookmarkQuestion: async (q) => {
           const updated = await saveQuestionsToBank([q], uidRef.current);
           setQuestionBank(updated);
+        },
+        toggleBookmarkQuestion: async (q) => {
+          const { questions: updated, removed } =
+            await toggleBookmarkQuestionInBank(
+              q,
+              uidRef.current,
+              questionBankRef.current
+            );
+          setQuestionBank(updated);
+          return removed;
+        },
+        deleteBankQuestion: async (qId) => {
+          const updated = await deleteQuestionFromBank(
+            qId,
+            uidRef.current,
+            questionBankRef.current
+          );
+          setQuestionBank(updated);
+        },
+        dedupeQuestionBank: async () => {
+          const { questions: updated, removedCount } =
+            await removeDuplicateQuestionsFromBank(
+              questionBankRef.current,
+              uidRef.current
+            );
+          setQuestionBank(updated);
+          return removedCount;
+        },
+        clearQuestionBank: async (filter) => {
+          const { questions: updated, deletedCount } =
+            await clearQuestionBankByFilter(
+              filter,
+              questionBankRef.current,
+              uidRef.current
+            );
+          setQuestionBank(updated);
+          return deletedCount;
         },
         selectThread: async (id) => {
           setActiveThreadId(id);

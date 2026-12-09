@@ -236,7 +236,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
       )}
 
       {/* Sub-Tab Switcher (Pure Tests Controls Only) */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar flex-nowrap -mx-4 px-4 after:content-[''] after:w-2 after:shrink-0">
         {[
           { id: 'create', label: 'Create Test' },
           { id: 'review', label: `Past Tests & Review (${submittedTests.length})` },
@@ -246,7 +246,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
             key={t.id}
             type="button"
             onClick={() => setSubTab(t.id as typeof subTab)}
-            className={`h-9 px-3.5 rounded-full text-[12.5px] font-semibold shrink-0 transition-colors ${
+            className={`h-9 px-3.5 rounded-full text-[12.5px] font-semibold shrink-0 whitespace-nowrap transition-colors ${
               subTab === t.id
                 ? 'bg-[#0B0B0F] text-white'
                 : 'bg-white text-[#2B2D38] border border-black/[0.06]'
@@ -553,14 +553,14 @@ export const TestsView: React.FC<TestsViewProps> = ({
                     </p>
                   </button>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     {isEvaluating && !isActivelyRunning && (
                       <button
                         type="button"
                         onClick={() => startPyqEvaluationJob(attempt, pyqSolutions)}
-                        className="h-8 px-3 rounded-full bg-[#0B0B0F] text-white text-[11.5px] font-bold flex items-center gap-1"
+                        className="h-9 px-3.5 rounded-full bg-[#0B0B0F] text-white text-[11.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
                       >
-                        <RefreshCw className="w-3 h-3" />
+                        <RefreshCw className="w-3.5 h-3.5" />
                         Resume
                       </button>
                     )}
@@ -568,16 +568,16 @@ export const TestsView: React.FC<TestsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onRetakeWrong(attempt)}
-                        className="h-8 px-3 rounded-full bg-[#FCECF4] text-[#9F1764] text-[11.5px] font-bold flex items-center gap-1"
+                        className="h-9 px-3.5 rounded-full bg-[#FCECF4] text-[#9F1764] text-[11.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
                       >
-                        <RotateCcw className="w-3 h-3" />
+                        <RotateCcw className="w-3.5 h-3.5" />
                         Retake ({wrongCount})
                       </button>
                     )}
                     <button
                       type="button"
                       onClick={() => onOpenReview(attempt.id)}
-                      className="h-8 px-3 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[11.5px] font-bold"
+                      className="h-9 px-3.5 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[11.5px] font-bold whitespace-nowrap"
                     >
                       Review
                     </button>

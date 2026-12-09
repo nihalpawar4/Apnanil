@@ -19,6 +19,7 @@ import {
   dbListCollection,
   dbSetDoc,
 } from './dbClient';
+import { normalizeQuestionStem } from './questionDedupe';
 
 const KEYS = {
   PROFILE: 'apnanil_v2_profile',
@@ -630,16 +631,55 @@ export async function saveQuestionsToBank(
   uid?: string
 ): Promise<Question[]> {
   const current = safeReadLocal<Question[]>(KEYS.QBANK, []);
+  const seenStems = new Set<string>();
   const map = new Map<string, Question>();
-  [...questions, ...current].forEach((q) => {
-    map.set(q.id, { ...q, createdAt: q.createdAt || new Date().toISOString() });
-  });
-  const merged = Array.from(map.values()).slice(0, 250);
+
+  for (const existing of current) {
+    const norm = normalizeQuestionStem(existing.question);
+    if (norm) seenStems.add(norm);
+    map.set(existing.id, {
+      ...existing,
+      createdAt: existing.createdAt || new Date().toISOString(),
+    });
+  }
+
+  const newlyPersisted: Question[] = [];
+  for (const incoming of questions) {
+    if (!incoming || !incoming.id) continue;
+    const norm = normalizeQuestionStem(incoming.question);
+    const alreadyById = map.has(incoming.id);
+    const alreadyByStem = Boolean(norm && seenStems.has(norm));
+
+    if (alreadyById) {
+      // Allow explicit bookmark flag update on existing ID without duplicating
+      if (incoming.bookmarked) {
+        const updated = { ...map.get(incoming.id)!, ...incoming, bookmarked: true };
+        map.set(incoming.id, updated);
+        newlyPersisted.push(updated);
+      }
+      continue;
+    }
+
+    if (alreadyByStem) {
+      // Prevent duplicate question stem from ever being inserted again
+      continue;
+    }
+
+    if (norm) seenStems.add(norm);
+    const normalizedItem: Question = {
+      ...incoming,
+      createdAt: incoming.createdAt || new Date().toISOString(),
+    };
+    map.set(normalizedItem.id, normalizedItem);
+    newlyPersisted.push(normalizedItem);
+  }
+
+  const merged = sortByDateDesc(Array.from(map.values())).slice(0, 250);
   safeWriteLocal(KEYS.QBANK, merged);
 
-  if (uid && uid.trim()) {
+  if (uid && uid.trim() && newlyPersisted.length > 0) {
     await Promise.all(
-      questions.slice(0, 20).map(async (q) => {
+      newlyPersisted.slice(0, 25).map(async (q) => {
         try {
           const payload: Record<string, unknown> = {
             id: q.id,
@@ -676,6 +716,118 @@ export async function saveQuestionsToBank(
     );
   }
   return merged;
+}
+
+export async function deleteQuestionFromBank(
+  qId: string,
+  uid?: string,
+  currentBank?: Question[]
+): Promise<Question[]> {
+  const base = currentBank ?? safeReadLocal<Question[]>(KEYS.QBANK, []);
+  const next = base.filter((q) => q.id !== qId);
+  safeWriteLocal(KEYS.QBANK, next);
+
+  if (uid && uid.trim()) {
+    try {
+      await dbDeleteDoc(`users/${uid}/questionBank/${qId}`);
+    } catch (err) {
+      reportFirestoreError(err, 'deleteQuestionFromBank');
+    }
+  }
+  return next;
+}
+
+export async function toggleBookmarkQuestionInBank(
+  q: Question,
+  uid?: string,
+  currentBank?: Question[]
+): Promise<{ questions: Question[]; removed: boolean }> {
+  const base = currentBank ?? safeReadLocal<Question[]>(KEYS.QBANK, []);
+  const norm = normalizeQuestionStem(q.question);
+  const existing = base.find(
+    (item) =>
+      item.id === q.id ||
+      (norm && normalizeQuestionStem(item.question) === norm)
+  );
+
+  if (existing) {
+    const next = await deleteQuestionFromBank(existing.id, uid, base);
+    return { questions: next, removed: true };
+  }
+
+  const next = await saveQuestionsToBank([{ ...q, bookmarked: true }], uid);
+  return { questions: next, removed: false };
+}
+
+export async function removeDuplicateQuestionsFromBank(
+  currentBank: Question[],
+  uid?: string
+): Promise<{ questions: Question[]; removedCount: number }> {
+  const seen = new Set<string>();
+  const unique: Question[] = [];
+  const duplicateIds: string[] = [];
+
+  for (const q of currentBank) {
+    const norm = normalizeQuestionStem(q.question);
+    const key = norm || `id:${q.id}`;
+    if (seen.has(key)) {
+      duplicateIds.push(q.id);
+    } else {
+      seen.add(key);
+      unique.push(q);
+    }
+  }
+
+  safeWriteLocal(KEYS.QBANK, unique);
+
+  if (uid && uid.trim() && duplicateIds.length > 0) {
+    for (let i = 0; i < duplicateIds.length; i += 15) {
+      const slice = duplicateIds.slice(i, i + 15);
+      await Promise.all(
+        slice.map(async (id) => {
+          try {
+            await dbDeleteDoc(`users/${uid}/questionBank/${id}`);
+          } catch (err) {
+            reportFirestoreError(err, 'removeDuplicateQuestionsFromBank');
+          }
+        })
+      );
+    }
+  }
+
+  return { questions: unique, removedCount: duplicateIds.length };
+}
+
+export async function clearQuestionBankByFilter(
+  filter: 'ALL' | 'VERIFIED_PYQ' | 'APNANIL_AI',
+  currentBank: Question[],
+  uid?: string
+): Promise<{ questions: Question[]; deletedCount: number }> {
+  const toDelete = currentBank.filter((q) =>
+    filter === 'ALL' ? true : q.source === filter
+  );
+  const kept = currentBank.filter((q) =>
+    filter === 'ALL' ? false : q.source !== filter
+  );
+
+  safeWriteLocal(KEYS.QBANK, kept);
+
+  if (uid && uid.trim() && toDelete.length > 0) {
+    for (let i = 0; i < toDelete.length; i += 15) {
+      const slice = toDelete.slice(i, i + 15);
+      await Promise.all(
+        slice.map(async (q) => {
+          try {
+            await dbDeleteDoc(`users/${uid}/questionBank/${q.id}`);
+          } catch (err) {
+            reportFirestoreError(err, 'clearQuestionBankByFilter');
+          }
+        })
+      );
+    }
+  }
+
+  return { questions: kept, deletedCount: toDelete.length };
 }
 
 /* -------------------------------------------------------------------------- */

@@ -252,7 +252,7 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
       )}
 
       {/* Question Selector Strip */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar flex-nowrap -mx-4 px-4 py-0.5 after:content-[''] after:w-2 after:shrink-0">
         {attempt.questions.map((q, idx) => {
           const att = hasAttemptedQuestion(attempt.answers[q.id]);
           const qPending = isKeyPendingQuestion(q);
@@ -263,7 +263,7 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
               key={q.id}
               type="button"
               onClick={() => setQIdx(idx)}
-              className={`h-8 px-3 rounded-full text-[12px] font-bold shrink-0 border tabular-nums ${
+              className={`h-9 px-3.5 rounded-full text-[12px] font-bold shrink-0 whitespace-nowrap border tabular-nums ${
                 qPending && isStillEvaluating
                   ? 'bg-[#EBF4FF] text-[#2648B8] border-[#3A42F8]/20'
                   : ok

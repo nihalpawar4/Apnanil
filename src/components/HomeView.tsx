@@ -175,11 +175,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </header>
 
       {/* Soft Pill Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar flex-nowrap -mx-4 px-4 after:content-[''] after:w-2 after:shrink-0">
         <button
           type="button"
           onClick={() => setPillTab('sprint')}
-          className={`h-9 px-3.5 rounded-full text-[13px] font-semibold flex items-center gap-2 shrink-0 transition-colors ${
+          className={`h-9 px-3.5 rounded-full text-[13px] font-semibold flex items-center gap-2 shrink-0 whitespace-nowrap transition-colors ${
             pillTab === 'sprint'
               ? 'bg-[#FCECF4] text-[#0E0E12] border border-[#EA36A5]/20'
               : 'bg-white text-[#2B2D38] border border-black/[0.05]'
@@ -194,7 +194,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <button
           type="button"
           onClick={() => setPillTab('checklist')}
-          className={`h-9 pl-3.5 pr-2.5 rounded-full text-[13px] font-semibold flex items-center gap-2 shrink-0 transition-colors ${
+          className={`h-9 pl-3.5 pr-2.5 rounded-full text-[13px] font-semibold flex items-center gap-2 shrink-0 whitespace-nowrap transition-colors ${
             pillTab === 'checklist'
               ? 'bg-[#ECECFD] text-[#0E0E12] border border-[#3A42F8]/20'
               : 'bg-white text-[#2B2D38] border border-black/[0.05]'
@@ -209,7 +209,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <button
           type="button"
           onClick={onOpenPersonalization}
-          className="h-9 px-3.5 rounded-full bg-white text-[#2B2D38] border border-black/[0.05] text-[12.5px] font-semibold shrink-0 hover:bg-[#F4F5FA]"
+          className="h-9 px-3.5 rounded-full bg-white text-[#2B2D38] border border-black/[0.05] text-[12.5px] font-semibold shrink-0 whitespace-nowrap hover:bg-[#F4F5FA]"
         >
           {profile.focusSubject}
         </button>

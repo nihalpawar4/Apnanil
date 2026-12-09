@@ -11,6 +11,7 @@ import {
   LucideIcon,
 } from 'lucide-react';
 import { AppTab } from '@/types';
+import { useKeyboardOpen } from '@/hooks/useKeyboardOpen';
 import { ApnaNilLogo } from './ApnaNilLogo';
 
 interface NavigationShellProps {
@@ -34,6 +35,8 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
   onOpenSettings,
   onOpenAvatarPicker,
 }) => {
+  const keyboardOpen = useKeyboardOpen();
+
   return (
     <>
       <aside
@@ -85,7 +88,9 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
 
       <nav
         aria-label="Mobile Navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-30 px-2.5 pb-[max(0.6rem,env(safe-area-inset-bottom))]"
+        className={`md:hidden fixed bottom-0 left-0 right-0 z-30 px-2.5 pb-[max(0.6rem,env(safe-area-inset-bottom))] transition-opacity duration-150 ${
+          keyboardOpen ? 'hidden pointer-events-none' : ''
+        }`}
       >
         <div className="max-w-[460px] mx-auto bg-white/95 backdrop-blur-md border border-black/[0.05] shadow-floating rounded-[24px] px-1.5 py-1.5 grid grid-cols-5">
           {NAV_ITEMS.map((item) => {

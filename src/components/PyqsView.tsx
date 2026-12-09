@@ -23,6 +23,7 @@ import {
   gaterItemToExamQuestion,
   loadGateRPyqs,
 } from '@/lib/pyqLoader';
+import { normalizeQuestionStem } from '@/lib/questionDedupe';
 import { useBackgroundJobs } from '@/context/BackgroundJobsContext';
 import { MathContent } from './MathContent';
 
@@ -42,7 +43,7 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
     questionBank,
     pyqSolutions,
     solvePyqFromTab,
-    bookmarkQuestion,
+    toggleBookmarkQuestion,
     saveAndUpdateNote,
     markActivity,
   } = useBackgroundJobs();
@@ -60,11 +61,27 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
   const [openSolutionIds, setOpenSolutionIds] = useState<Set<string>>(new Set());
   const [solveErrors, setSolveErrors] = useState<Record<string, string>>({});
   const [savedNoteIds, setSavedNoteIds] = useState<Set<string>>(new Set());
+  const [pyqToast, setPyqToast] = useState<string | null>(null);
 
   const bookmarkedIds = useMemo(
     () => new Set(questionBank.map((q) => q.id)),
     [questionBank]
   );
+
+  const bookmarkedStems = useMemo(
+    () =>
+      new Set(
+        questionBank
+          .map((q) => normalizeQuestionStem(q.question))
+          .filter(Boolean)
+      ),
+    [questionBank]
+  );
+
+  const showPyqToast = (msg: string) => {
+    setPyqToast(msg);
+    window.setTimeout(() => setPyqToast(null), 2200);
+  };
 
   const solvedPyqSet = useMemo(
     () => new Set(profile.solvedPyqIds || []),
@@ -325,7 +342,11 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
       ) : (
         <div className="space-y-3 min-w-0">
           {pagedPyqs.map((pyq) => {
-            const isSaved = bookmarkedIds.has(pyq.id);
+            const examQ = gaterItemToExamQuestion(pyq);
+            const normStem = normalizeQuestionStem(examQ.question);
+            const isSaved =
+              bookmarkedIds.has(pyq.id) ||
+              (Boolean(normStem) && bookmarkedStems.has(normStem));
             const isPracticed = solvedPyqSet.has(pyq.id);
             const cachedSolution = pyqSolutions[pyq.id];
             const isSolving = solvingIds.has(pyq.id);
@@ -397,12 +418,12 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
                   </div>
                 )}
 
-                <div className="flex items-center gap-2 flex-wrap pt-1.5 border-t border-black/[0.05]">
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-black/[0.05]">
                   <button
                     type="button"
                     disabled={isSolving}
                     onClick={() => handleSolvePyqClick(pyq, false)}
-                    className="h-8 px-3.5 rounded-full bg-[#0B0B0F] text-white text-[11.5px] font-semibold flex items-center gap-1.5"
+                    className="h-9 px-3.5 rounded-full bg-[#0B0B0F] text-white text-[11.5px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
                     {isSolving ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -412,15 +433,15 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
                     {cachedSolution
                       ? isDrawerOpen
                         ? 'Hide AI Solution'
-                        : 'Show Cached AI Solution'
-                      : 'Solve with ApnaNil AI'}
+                        : 'Show AI Solution'
+                      : 'Solve with AI'}
                   </button>
 
                   <a
                     href={pyq.link}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="h-8 px-3 rounded-full bg-[#ECECFD] hover:bg-[#3A42F8] hover:text-white text-[#3A42F8] text-[11.5px] font-bold flex items-center gap-1.5 transition-colors"
+                    className="h-9 px-3 rounded-full bg-[#ECECFD] hover:bg-[#3A42F8] hover:text-white text-[#3A42F8] text-[11.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
                     GateOverflow ↗
@@ -432,7 +453,7 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
                       markActivity(pyq.id);
                       onAskPyqInAi(pyq, cachedSolution?.finalAnswer);
                     }}
-                    className="h-8 px-3 rounded-full bg-[#ECECFD] text-[11.5px] font-bold text-[#3A42F8] flex items-center gap-1"
+                    className="h-9 px-3 rounded-full bg-[#ECECFD] text-[11.5px] font-bold text-[#3A42F8] inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <MessageSquare className="w-3.5 h-3.5" />
                     Ask ApnaNil
@@ -440,20 +461,30 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => {
-                      bookmarkQuestion(gaterItemToExamQuestion(pyq));
-                      markActivity(pyq.id);
+                    onClick={async () => {
+                      const removed = await toggleBookmarkQuestion(examQ);
+                      if (!removed) await markActivity(pyq.id);
+                      showPyqToast(
+                        removed ? 'Removed from Question Bank' : 'Saved to Question Bank'
+                      );
                     }}
-                    className={`h-8 px-3 rounded-full text-[11.5px] font-semibold flex items-center gap-1 ml-auto ${
+                    aria-label={isSaved ? 'Remove saved PYQ' : 'Save PYQ'}
+                    className={`h-9 px-3 rounded-full text-[11.5px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap ml-auto ${
                       isSaved
                         ? 'bg-[#E7F8EE] text-[#177A48]'
                         : 'bg-[#F4F5FA] text-[#2B2D38]'
                     }`}
                   >
                     <Bookmark className="w-3.5 h-3.5" />
-                    {isSaved ? 'Saved' : 'Bookmark'}
+                    {isSaved ? 'Saved' : 'Save'}
                   </button>
                 </div>
+
+                {pyqToast && (
+                  <p className="text-[11px] font-bold text-[#177A48] text-right">
+                    {pyqToast}
+                  </p>
+                )}
 
                 {isDrawerOpen && (
                   <div className="pt-2 space-y-3 border-t border-black/[0.05] min-w-0">
@@ -565,7 +596,7 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
                             className="text-[12.5px]"
                           />
 
-                          <div className="flex items-center gap-2 flex-wrap pt-1">
+                          <div className="flex flex-wrap items-center gap-2 pt-1.5">
                             <button
                               type="button"
                               onClick={() => {
@@ -581,7 +612,7 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
                                 });
                                 setSavedNoteIds((prev) => new Set(prev).add(pyq.id));
                               }}
-                              className="h-8 px-3 rounded-full bg-[#0B0B0F] text-white text-[11.5px] font-semibold flex items-center gap-1.5"
+                              className="h-9 px-3.5 rounded-full bg-[#0B0B0F] text-white text-[11.5px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
                             >
                               <BookMarked className="w-3.5 h-3.5" />
                               {noteSaved ? 'Saved to Vault Notes' : 'Save to Vault Notes'}
@@ -591,7 +622,7 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
                               href={pyq.link}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="h-8 px-3 rounded-full bg-white text-[#3A42F8] text-[11.5px] font-bold flex items-center gap-1"
+                              className="h-9 px-3.5 rounded-full bg-white text-[#3A42F8] text-[11.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
                             >
                               <ExternalLink className="w-3.5 h-3.5" />
                               GateOverflow Discussion ↗

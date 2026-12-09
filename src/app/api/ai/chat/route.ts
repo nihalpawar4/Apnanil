@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { AISkill, ChatMessage, UserProfile } from '@/types';
+import { parseStructuredAiOutput } from '@/lib/aiTags';
 
 export const runtime = 'nodejs';
 
@@ -15,41 +16,6 @@ interface ChatRequestBody {
 function normalizeEndpoint(baseUrl: string): string {
   const clean = (baseUrl || 'https://api.subq.ai/v1').trim().replace(/\/+$/, '');
   return clean.endsWith('/chat/completions') ? clean : `${clean}/chat/completions`;
-}
-
-function parseStructuredOutput(raw: string) {
-  const extract = (tag: string, text: string) => {
-    const regex = new RegExp(`\\[${tag}\\]([\\s\\S]*?)\\[\\/${tag}\\]`, 'i');
-    const match = text.match(regex);
-    if (!match) return { val: undefined, rest: text };
-    return { val: match[1].trim(), rest: text.replace(regex, '').trim() };
-  };
-
-  let working = raw;
-  const trap = extract('GATE_TRAP', working);
-  working = trap.rest;
-  const formula = extract('FORMULA', working);
-  working = formula.rest;
-  const shortcut = extract('SHORTCUT', working);
-  working = shortcut.rest;
-  const syllabus = extract('SYLLABUS', working);
-  working = syllabus.rest;
-  const revision = extract('SHORT_REVISION', working);
-  working = revision.rest;
-  const mermaid = extract('MERMAID', working);
-  working = mermaid.rest;
-
-  return {
-    content: working.trim(),
-    trapAlert: trap.val,
-    formulaBlock: formula.val,
-    shortcutLabel: shortcut.val,
-    syllabusTag: syllabus.val,
-    revisionNote: revision.val,
-    mermaidCode: mermaid.val
-      ? mermaid.val.replace(/^```(?:mermaid)?/i, '').replace(/```$/i, '').trim()
-      : undefined,
-  };
 }
 
 function buildOfflineStructuredString(
@@ -96,7 +62,7 @@ export async function POST(req: NextRequest) {
 
     if (!apiKey) {
       const fullText = buildOfflineStructuredString(userText || '', profile, activeSkill);
-      const parsed = parseStructuredOutput(fullText);
+      const parsed = parseStructuredAiOutput(fullText);
       const stream = new ReadableStream({
         async start(controller) {
           const words = parsed.content.split(' ');
@@ -218,7 +184,7 @@ Highlight tags (optional): [GATE_TRAP]...[/GATE_TRAP], [FORMULA]...[/FORMULA], [
             }
           }
 
-          const finalParsed = parseStructuredOutput(fullAccumulated);
+          const finalParsed = parseStructuredAiOutput(fullAccumulated);
           controller.enqueue(
             encoder.encode(`data: ${JSON.stringify({ done: true, parsed: finalParsed })}\n\n`)
           );
