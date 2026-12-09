@@ -1,11 +1,31 @@
 {
+  "redirects": [
+    {
+      "source": "/download/ApnaNil.apk",
+      "destination": "/download/apnanil.apk",
+      "permanent": false
+    }
+  ],
   "headers": [
     {
       "source": "/.well-known/assetlinks.json",
       "headers": [
         { "key": "Content-Type", "value": "application/json; charset=utf-8" },
         { "key": "Access-Control-Allow-Origin", "value": "*" },
-        { "key": "Cache-Control", "value": "public, max-age=3600" }
+        { "key": "Cache-Control", "value": "no-cache" }
+      ]
+    },
+    {
+      "source": "/download/apnanil.apk",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/vnd.android.package-archive"
+        },
+        {
+          "key": "Content-Disposition",
+          "value": "attachment; filename=\"ApnaNil-GATE2027.apk\""
+        }
       ]
     },
     {

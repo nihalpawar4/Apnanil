@@ -7,11 +7,10 @@ import {
   Mail,
   Lock,
   User as UserIcon,
-  Download,
-  Smartphone,
   X,
 } from 'lucide-react';
 import { ApnaNilAvatar } from './ApnaNilAvatar';
+import { AndroidApkSection } from './AndroidApkSection';
 import {
   signInWithEmail,
   signInWithGoogle,
@@ -20,7 +19,6 @@ import {
 import {
   BeforeInstallPromptEvent,
   isRunningStandalone,
-  triggerApkOrPwaInstall,
 } from '@/lib/pwaInstall';
 
 interface LoginViewProps {
@@ -83,16 +81,6 @@ export const LoginView: React.FC<LoginViewProps> = ({ onGuestContinue }) => {
     }
   };
 
-  const handlePwaInstall = async () => {
-    if (deferredPrompt) {
-      await deferredPrompt.prompt();
-      await deferredPrompt.userChoice;
-      setDeferredPrompt(null);
-    } else {
-      setInstallGuideOpen(true);
-    }
-  };
-
   return (
     <div className="min-h-dvh app-bg flex items-center justify-center px-4 py-6">
       <motion.div
@@ -129,30 +117,12 @@ export const LoginView: React.FC<LoginViewProps> = ({ onGuestContinue }) => {
 
         {/* Direct App Install / Download Card (Hidden inside standalone APK/PWA) */}
         {!standalone && (
-          <div className="swiss-card p-4 space-y-2.5">
-            <button
-              type="button"
-              onClick={() =>
-                triggerApkOrPwaInstall({
-                  deferredPrompt,
-                  onPromptUsed: () => setDeferredPrompt(null),
-                  onShowGuide: () => setInstallGuideOpen(true),
-                })
-              }
-              className="w-full h-11 rounded-full bg-[#0B0B0F] text-white text-[13.5px] font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition-transform"
-            >
-              <Download className="w-4 h-4" />
-              Download Android APK
-            </button>
-
-            <button
-              type="button"
-              onClick={handlePwaInstall}
-              className="w-full h-10 rounded-full bg-[#F4F5FA] hover:bg-[#ECECFD] text-[#0E0E12] text-[12.5px] font-semibold flex items-center justify-center gap-1.5 transition-colors"
-            >
-              <Smartphone className="w-3.5 h-3.5 text-[#3A42F8]" />
-              Install Web App (PWA)
-            </button>
+          <div className="swiss-card p-4">
+            <AndroidApkSection
+              deferredPrompt={deferredPrompt}
+              onPromptUsed={() => setDeferredPrompt(null)}
+              onShowGuide={() => setInstallGuideOpen(true)}
+            />
           </div>
         )}
 

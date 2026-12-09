@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, SlidersHorizontal, Plus, LogOut, Download, Settings, Image as ImageIcon, Cloud, HardDrive } from 'lucide-react';
+import { X, SlidersHorizontal, Plus, LogOut, Settings, Image as ImageIcon, Cloud, HardDrive, Smartphone } from 'lucide-react';
 import { AISkill, SkillColorTone, UserProfile } from '@/types';
 import {
   CloudSyncStatus,
@@ -10,10 +10,11 @@ import {
   subscribeCloudSyncStatus,
 } from '@/lib/dbClient';
 import {
+  ANDROID_PACKAGE_ID,
   BeforeInstallPromptEvent,
   isRunningStandalone,
-  triggerApkOrPwaInstall,
 } from '@/lib/pwaInstall';
+import { AndroidApkSection } from './AndroidApkSection';
 
 /* -------------------------------------------------------------------------- */
 /* Clean Settings Modal (Personalization, Language, Diagrams, APK, Account)   */
@@ -76,7 +77,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 40, opacity: 0 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[430px] bg-white rounded-t-[30px] sm:rounded-[28px] p-5 pb-7 shadow-floating space-y-4"
+            className="w-full max-w-[430px] bg-white rounded-t-[30px] sm:rounded-[28px] p-5 pb-7 shadow-floating space-y-4 max-h-[90dvh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -230,23 +231,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 Edit Sprint Personalization (Day {profile.sprintDay}/50)
               </button>
 
-              {/* Download APK (Hidden in standalone PWA/APK) */}
-              {!standalone && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    triggerApkOrPwaInstall({
-                      deferredPrompt,
-                      onPromptUsed: () => setDeferredPrompt(null),
-                      onShowGuide: () => setGuideOpen(!guideOpen),
-                    })
-                  }
-                  className="w-full h-11 rounded-full bg-[#0B0B0F] text-white text-[13px] font-semibold flex items-center justify-center gap-2"
-                >
-                  <Download className="w-4 h-4" />
-                  Download Android APK / Install App
-                </button>
-              )}
+              {/* Android App / Download APK Section */}
+              <div className="rounded-[20px] bg-[#FAF9FE] border border-black/[0.04] p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[12.5px] font-bold text-[#0E0E12] flex items-center gap-1.5">
+                    <Smartphone className="w-3.5 h-3.5 text-[#3A42F8]" />
+                    Android App
+                  </p>
+                  {standalone && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#E7F8EE] text-[#177A48] text-[10.5px] font-bold">
+                      Installed App Mode
+                    </span>
+                  )}
+                </div>
+                <AndroidApkSection
+                  deferredPrompt={deferredPrompt}
+                  onPromptUsed={() => setDeferredPrompt(null)}
+                  onShowGuide={() => setGuideOpen(!guideOpen)}
+                  showSecondaryPwaButton={false}
+                />
+              </div>
 
               {guideOpen && (
                 <p className="rounded-[14px] bg-[#EBF4FF] p-3 text-[12px] text-[#2648B8]">
@@ -254,6 +258,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <strong>Add to Home Screen</strong> for full-screen standalone mode.
                 </p>
               )}
+
+              {/* App Info */}
+              <div className="rounded-[18px] bg-[#F4F5FA] p-3.5 flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-[12px] font-bold text-[#0E0E12]">App Info</span>
+                <span className="text-[11px] font-mono font-semibold text-[#84889C] break-all">
+                  Package ID: {ANDROID_PACKAGE_ID}
+                </span>
+              </div>
             </div>
 
             <button
@@ -319,7 +331,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 40, opacity: 0 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[430px] bg-white rounded-t-[30px] sm:rounded-[28px] p-5 pb-7 shadow-floating space-y-4"
+            className="w-full max-w-[430px] bg-white rounded-t-[30px] sm:rounded-[28px] p-5 pb-7 shadow-floating space-y-4 max-h-[90dvh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
