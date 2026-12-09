@@ -7,6 +7,12 @@ import {
   isDuplicateQuestionStem,
 } from '@/lib/questionDedupe';
 import {
+  callSubqChatCompletion,
+  hasSubqApiKey,
+  resolveSubqEndpoint as resolveSubqEndpointFromClient,
+  resolveSubqModel as resolveSubqModelFromClient,
+} from '@/lib/subqClient';
+import {
   EliteModeKind,
   NatWrongTrap,
   Question,
@@ -60,13 +66,12 @@ export interface RawAiQuestion {
 }
 
 export function resolveSubqModel(): string {
-  const raw = (process.env.SUBQ_MODEL || 'subq-savant-1.4').trim();
-  if (!raw || /subq-savant-latest/i.test(raw)) return 'subq-savant-1.4';
-  return raw;
+  return resolveSubqModelFromClient();
 }
 
-export function normalizeEndpoint(baseUrl: string): string {
-  const clean = (baseUrl || 'https://api.subq.ai/v1').trim().replace(/\/+$/, '');
+export function normalizeEndpoint(baseUrl?: string): string {
+  if (!baseUrl) return resolveSubqEndpointFromClient();
+  const clean = baseUrl.trim().replace(/\/+$/, '');
   return clean.endsWith('/chat/completions') ? clean : `${clean}/chat/completions`;
 }
 
@@ -636,13 +641,9 @@ export async function generateTestBatch(body: GenerateBatchBody): Promise<{
 
   const eliteMode = resolveEliteMode(body);
   const exactCount = Math.min(5, Math.max(1, Number(batchSize) || 1));
-  const apiKey = (process.env.SUBQ_API_KEY || '').trim();
-  const baseUrl = (process.env.SUBQ_BASE_URL || 'https://api.subq.ai/v1').trim();
-  const model = resolveSubqModel();
-
   const usedStems = [...(Array.isArray(avoidStems) ? avoidStems : [])];
 
-  if (!apiKey) {
+  if (!hasSubqApiKey()) {
     const offlineUnique = buildStrictUniqueFallback(
       eliteMode,
       subject,
@@ -658,7 +659,8 @@ export async function generateTestBatch(body: GenerateBatchBody): Promise<{
       return {
         status: 503,
         payload: {
-          error: 'SUBQ_API_KEY missing and unique offline pack exhausted.',
+          error: 'Missing SUBQ_API_KEY in server environment.',
+          status: 503,
         },
       };
     }
@@ -672,10 +674,11 @@ export async function generateTestBatch(body: GenerateBatchBody): Promise<{
   const topicInstruction =
     focusedTopics.length > 0 ? focusedTopics.join('; ') : topic;
 
-  const endpoint = normalizeEndpoint(baseUrl);
   const accepted: Question[] = [];
+  let lastErrorStatus = 502;
+  let lastErrorMessage = 'SubQ could not generate unique non-duplicate questions right now.';
 
-  for (let pass = 0; pass < 3 && accepted.length < exactCount; pass++) {
+  for (let pass = 0; pass < 2 && accepted.length < exactCount; pass++) {
     const needed = exactCount - accepted.length;
     const slotAngles = buildSlotAngles(
       subject,
@@ -700,76 +703,51 @@ export async function generateTestBatch(body: GenerateBatchBody): Promise<{
       avoidStems: usedStems,
     });
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 30000);
+    const subqRes = await callSubqChatCompletion({
+      systemPrompt,
+      userPrompt,
+      reasoningEffort: 'low',
+      timeoutMs: 45000,
+    });
 
-    try {
-      // SubQ reasoning model requirement: omit temperature, top_p, frequency_penalty, presence_penalty
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        signal: controller.signal,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model,
-          reasoning_effort: 'low',
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-          ],
-        }),
-      });
-      clearTimeout(timeout);
-
-      if (response.status === 429 || response.status >= 500) {
-        await new Promise((r) => setTimeout(r, 450 * Math.pow(2, pass)));
-        continue;
+    if (!subqRes.ok) {
+      lastErrorStatus = subqRes.status;
+      lastErrorMessage = subqRes.error || `SubQ HTTP ${subqRes.status}`;
+      if (subqRes.status === 401 || subqRes.status === 403 || subqRes.status === 400) {
+        break;
       }
-      if (!response.ok) {
-        const errDetail = await response.text().catch(() => '');
-        throw new Error(`HTTP ${response.status}: ${errDetail.slice(0, 120)}`);
-      }
+      continue;
+    }
 
-      const json = await response.json();
-      const rawContent = json?.choices?.[0]?.message?.content || '';
-      const parsed = sanitizeAndParseQuestionArray<RawAiQuestion>(rawContent);
+    const parsed = sanitizeAndParseQuestionArray<RawAiQuestion>(subqRes.content);
+    for (const item of parsed) {
+      if (accepted.length >= exactCount) break;
+      const candidateStem = String(item.question || '').trim();
+      if (!candidateStem || candidateStem.length < 15) continue;
+      if (isDuplicateQuestionStem(candidateStem, usedStems, 0.65)) continue;
 
-      for (const item of parsed) {
-        if (accepted.length >= exactCount) break;
-        const candidateStem = String(item.question || '').trim();
-        if (!candidateStem || candidateStem.length < 15) continue;
-        if (isDuplicateQuestionStem(candidateStem, usedStems, 0.65)) continue;
-
-        usedStems.push(candidateStem);
-        const zeroIdx = startNumber - 1 + accepted.length;
-        accepted.push(
-          normalizeAiQuestion(
-            item,
-            subject,
-            customTopic?.trim() || selectedTopics?.[0] || topic,
-            testId,
-            zeroIdx,
-            eliteMode,
-            secondarySubject
-          )
-        );
-      }
-    } catch {
-      clearTimeout(timeout);
-      if (pass < 2) {
-        await new Promise((r) => setTimeout(r, 400 * Math.pow(2, pass)));
-      }
+      usedStems.push(candidateStem);
+      const zeroIdx = startNumber - 1 + accepted.length;
+      accepted.push(
+        normalizeAiQuestion(
+          item,
+          subject,
+          customTopic?.trim() || selectedTopics?.[0] || topic,
+          testId,
+          zeroIdx,
+          eliteMode,
+          secondarySubject
+        )
+      );
     }
   }
 
   if (accepted.length === 0) {
     return {
-      status: 502,
+      status: lastErrorStatus >= 400 ? lastErrorStatus : 502,
       payload: {
-        error:
-          'SubQ could not generate unique non-duplicate questions right now. Please retry.',
+        error: lastErrorMessage,
+        status: lastErrorStatus,
       },
     };
   }

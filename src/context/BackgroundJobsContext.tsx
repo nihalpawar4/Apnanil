@@ -184,6 +184,9 @@ interface BackgroundJobsContextValue {
   ) => Promise<string>;
   startPreloadedTest: (config: TestConfig, qs: Question[]) => Promise<string>;
   openGeneratedTestNow: (testId: string) => void;
+  cancelJob: (jobId: string) => Promise<void>;
+  dismissJob: (jobId: string) => Promise<void>;
+  retryTestJob: (job: BackgroundJob) => Promise<void>;
   resumeInProgressAttempt: (attempt: TestAttempt) => void;
   discardTestAttempt: (testId: string) => Promise<void>;
   saveInProgressExam: (params: {
@@ -285,6 +288,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
   const threadsRef = useRef<ChatThread[]>(threads);
   const activeEvalIdsRef = useRef<Set<string>>(new Set());
   const activeGenIdsRef = useRef<Set<string>>(new Set());
+  const jobAbortControllersRef = useRef<Map<string, AbortController>>(new Map());
   const jobsRef = useRef<BackgroundJob[]>(jobs);
   const examConfigRef = useRef<TestConfig | null>(examConfig);
   const examTestIdRef = useRef<string | null>(examTestId);
@@ -331,6 +335,28 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
     );
     const saved = await saveJob(job, uidRef.current);
     setJobs(saved);
+  }, []);
+
+  const cancelJob = useCallback(async (jobId: string) => {
+    const controller = jobAbortControllersRef.current.get(jobId);
+    if (controller) {
+      controller.abort();
+      jobAbortControllersRef.current.delete(jobId);
+    }
+    const targetJob = jobsRef.current.find((j) => j.id === jobId);
+    const targetTestId = String(
+      targetJob?.payload?.testId || targetJob?.resultId || ''
+    );
+    if (targetTestId) {
+      activeGenIdsRef.current.delete(targetTestId);
+    }
+    setJobs((prev) => prev.filter((j) => j.id !== jobId));
+    await deleteJob(jobId, uidRef.current);
+  }, []);
+
+  const dismissJob = useCallback(async (jobId: string) => {
+    setJobs((prev) => prev.filter((j) => j.id !== jobId));
+    await deleteJob(jobId, uidRef.current);
   }, []);
 
   const updateUserProfile = useCallback(async (next: UserProfile) => {
@@ -693,6 +719,10 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
       const totalCount = config.questionCount;
       const createdAt = options?.resumeAttempt?.createdAt || new Date().toISOString();
 
+      const abortController = new AbortController();
+      jobAbortControllersRef.current.set(jobId, abortController);
+      let recordedFailureMsg: string | null = null;
+
       if (options?.openArena === true) {
         setExamTestId(testId);
         setExamConfig(config);
@@ -727,6 +757,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
           testId,
           existingQuestions,
           resumeSlots: options?.resumeSlots,
+          signal: abortController.signal,
           callbacks: {
             onBatchReady: async (
               allSoFar,
@@ -735,6 +766,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
               latestBatch,
               remainingSlots
             ) => {
+              if (abortController.signal.aborted) return;
               if (examTestIdRef.current === testId) {
                 setExamQuestions(allSoFar);
               }
@@ -804,6 +836,8 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
               });
             },
             onError: async (msg) => {
+              recordedFailureMsg = msg;
+              if (abortController.signal.aborted) return;
               await upsertJob({
                 id: jobId,
                 type: 'test_generation',
@@ -814,6 +848,11 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
                 progressPercent: 0,
                 resultId: testId,
                 targetTab: 'tests',
+                payload: {
+                  testConfig: config,
+                  testId,
+                  ...(options?.resumeSlots ? { remainingSlots: options.resumeSlots } : {}),
+                },
                 error: msg,
                 createdAt,
                 updatedAt: new Date().toISOString(),
@@ -821,6 +860,10 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
             },
           },
         });
+
+        if (abortController.signal.aborted) {
+          return testId;
+        }
 
         if (finalQuestions.length > 0) {
           await upsertJob({
@@ -847,14 +890,85 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
               targetTab: 'tests',
             });
           }
+        } else if (!recordedFailureMsg) {
+          await upsertJob({
+            id: jobId,
+            type: 'test_generation',
+            title: `Creating ${config.title}`,
+            status: 'failed',
+            completedCount: existingQuestions.length,
+            totalCount,
+            progressPercent: 0,
+            resultId: testId,
+            targetTab: 'tests',
+            payload: {
+              testConfig: config,
+              testId,
+              ...(options?.resumeSlots ? { remainingSlots: options.resumeSlots } : {}),
+            },
+            error: 'No questions generated (check SubQ AI key or rate limits).',
+            createdAt,
+            updatedAt: new Date().toISOString(),
+          });
+        }
+      } catch (err) {
+        if (!abortController.signal.aborted) {
+          const msg =
+            err instanceof Error
+              ? err.message
+              : 'Unexpected error during test generation.';
+          await upsertJob({
+            id: jobId,
+            type: 'test_generation',
+            title: `Creating ${config.title}`,
+            status: 'failed',
+            completedCount: existingQuestions.length,
+            totalCount,
+            progressPercent: 0,
+            resultId: testId,
+            targetTab: 'tests',
+            payload: {
+              testConfig: config,
+              testId,
+              ...(options?.resumeSlots ? { remainingSlots: options.resumeSlots } : {}),
+            },
+            error: msg,
+            createdAt,
+            updatedAt: new Date().toISOString(),
+          });
         }
       } finally {
+        jobAbortControllersRef.current.delete(jobId);
         activeGenIdsRef.current.delete(testId);
       }
 
       return testId;
     },
     [showCompletionToast, upsertJob]
+  );
+
+  const retryTestJob = useCallback(
+    async (job: BackgroundJob) => {
+      const cfg = job.payload?.testConfig as TestConfig | undefined;
+      if (!cfg) {
+        await dismissJob(job.id);
+        return;
+      }
+      const targetTestId = String(job.payload?.testId || job.resultId || '');
+      const existingAttempt = targetTestId
+        ? testsRef.current.find((t) => t.id === targetTestId)
+        : undefined;
+      const resumeSlots = Array.isArray(job.payload?.remainingSlots)
+        ? (job.payload.remainingSlots as SlotSpec[])
+        : undefined;
+      await startTestGenerationJob(cfg, {
+        openArena: false,
+        resumeAttempt: existingAttempt,
+        existingJobId: job.id,
+        resumeSlots,
+      });
+    },
+    [dismissJob, startTestGenerationJob]
   );
 
   /* ---------------------------------------------------------------------- */
@@ -1209,14 +1323,36 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
           void startPyqEvaluationJob(item, pyqSols, matchingJob?.id);
         });
 
-        // Recover interrupted Test Generation jobs or clear orphaned AI chat jobs
+        // Expire stale zombie jobs (> 2 minutes old) and recover recent running jobs
+        const ZOMBIE_THRESHOLD_MS = 2 * 60 * 1000;
         for (const job of loadedJobs) {
           if (job.status !== 'running') continue;
+          const lastMs = Date.parse(job.updatedAt || job.createdAt || '');
+          const isStaleZombie =
+            Number.isNaN(lastMs) || Date.now() - lastMs > ZOMBIE_THRESHOLD_MS;
+
           if (job.type === 'test_generation' && job.payload?.testConfig) {
             const cfg = job.payload.testConfig as TestConfig;
             const targetTestId = String(job.payload.testId || job.resultId || '');
             const existingAttempt = t.find((x) => x.id === targetTestId);
-            if (!existingAttempt || existingAttempt.questions.length < cfg.questionCount) {
+            if (existingAttempt && existingAttempt.questions.length >= cfg.questionCount) {
+              await upsertJob({
+                ...job,
+                status: 'completed',
+                completedCount: existingAttempt.questions.length,
+                totalCount: cfg.questionCount,
+                progressPercent: 100,
+                updatedAt: new Date().toISOString(),
+              });
+            } else if (isStaleZombie) {
+              await upsertJob({
+                ...job,
+                status: 'failed',
+                error:
+                  'Previous generation stalled (> 2m) and was automatically stopped. Tap Retry to resume or Dismiss to clear.',
+                updatedAt: new Date().toISOString(),
+              });
+            } else {
               const resumeSlots = Array.isArray(job.payload.remainingSlots)
                 ? (job.payload.remainingSlots as SlotSpec[])
                 : undefined;
@@ -1226,17 +1362,8 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
                 existingJobId: job.id,
                 resumeSlots,
               });
-            } else {
-              await upsertJob({
-                ...job,
-                status: 'completed',
-                completedCount: existingAttempt.questions.length,
-                totalCount: cfg.questionCount,
-                progressPercent: 100,
-                updatedAt: new Date().toISOString(),
-              });
             }
-          } else if (job.type === 'ai_chat') {
+          } else if (job.type === 'ai_chat' || isStaleZombie) {
             await deleteJob(job.id, currentUid);
           }
         }
@@ -1677,6 +1804,9 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
         startTestGenerationJob,
         startPreloadedTest,
         openGeneratedTestNow,
+        cancelJob,
+        dismissJob,
+        retryTestJob,
         resumeInProgressAttempt,
         discardTestAttempt,
         saveInProgressExam,

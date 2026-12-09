@@ -313,7 +313,7 @@ export type BackgroundJobType =
   | 'pyq_evaluation'
   | 'ai_chat';
 
-export type BackgroundJobStatus = 'running' | 'completed' | 'failed';
+export type BackgroundJobStatus = 'running' | 'completed' | 'failed' | 'cancelled';
 
 export interface BackgroundJob {
   id: string;

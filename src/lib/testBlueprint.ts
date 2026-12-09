@@ -305,19 +305,15 @@ export function buildTestBlueprint(config: TestConfig): SlotSpec[] {
 
 /**
  * Splits deterministic slots into optimal stateless micro-batches:
- * - Batch size 2 for heavy schema modes (Hybrid, Counterexample, Step-Lock)
- * - Batch size 3 for Standard, Mixed, and NAT Traps
+ * - Batch size 1 for Elite modes (Hybrid Crossover, Counterexample, NAT Precision, Step-Lock)
+ *   so Question 1 lands in ~4-10s across 5-8 parallel workers.
+ * - Batch size 3 for Standard tests.
  */
 export function groupBlueprintIntoMicroBatches(
   slots: SlotSpec[],
   eliteMode: EliteModeKind
 ): MicroBatchSpec[] {
-  const chunkSize =
-    eliteMode === 'hybrid_crossover' ||
-    eliteMode === 'step_lock' ||
-    eliteMode === 'counterexample'
-      ? 2
-      : 3;
+  const chunkSize = eliteMode === 'standard' ? 3 : 1;
 
   const batches: MicroBatchSpec[] = [];
   for (let i = 0; i < slots.length; i += chunkSize) {
