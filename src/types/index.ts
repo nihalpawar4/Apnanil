@@ -4,6 +4,31 @@ export type QuestionSource = 'VERIFIED_PYQ' | 'APNANIL_AI';
 
 export type MistakeCategory = 'Conceptual' | 'Calculation' | 'Guessing';
 
+export type EliteModeKind =
+  | 'standard'
+  | 'hybrid_crossover'
+  | 'counterexample'
+  | 'nat_precision'
+  | 'step_lock';
+
+export type MutationTwistLevel = 'iit_twist' | 'harvard_oxford_challenge';
+
+export interface NatWrongTrap {
+  wrongValue: number;
+  tolerance: number;
+  diagnosis: string;
+}
+
+export interface StepLockCheckpoint {
+  stepNumber: number;
+  prompt: string;
+  expectedAnswer: string;
+  options?: string[];
+  acceptAlternatives?: string[];
+  catchBugMessage: string;
+  stateSummaryAfterStep: string;
+}
+
 export type TestDifficulty =
   | 'Fundamentals'
   | 'GATE Standard'
@@ -33,6 +58,37 @@ export interface Question {
   gateOverflowLink?: string;
   bookmarked?: boolean;
   createdAt?: string;
+  // Elite Modes Metadata
+  eliteMode?: EliteModeKind;
+  secondarySubject?: string;
+  twistNote?: string;
+  claimStatement?: string;
+  normalInputsPass?: string;
+  counterexampleTrace?: string;
+  acceptedCounterexamples?: string[];
+  msqImmunityRule?: string;
+  commonWrongTraps?: NatWrongTrap[];
+  codeOrScenario?: string;
+  checkpoints?: StepLockCheckpoint[];
+}
+
+export interface MutatedPyqResult {
+  cacheKey: string;
+  pyqId: string;
+  twistLevel: MutationTwistLevel;
+  mutatedQuestion: string;
+  questionType: QuestionType;
+  options?: string[];
+  correctAnswer: string | string[];
+  natRange?: { min: number; max: number };
+  whatChanged: string;
+  whyAnswerFlipped: string;
+  derivation: string;
+  gateTrap: string;
+  shortcut: string;
+  subject: string;
+  originalYear?: number;
+  createdAt: string;
 }
 
 export interface PyqSolution {
@@ -76,7 +132,11 @@ export type TestMode =
   | 'Topic Drill 15Q'
   | 'Verified PYQ Test'
   | 'Saved Bank Revision'
-  | 'Wrong-Only Retake';
+  | 'Wrong-Only Retake'
+  | 'Hybrid Crossover'
+  | 'Break It (Counterexample)'
+  | 'NAT Precision Traps'
+  | 'Step-Lock Dry-Run';
 
 export interface TestConfig {
   mode: TestMode;
@@ -86,6 +146,9 @@ export interface TestConfig {
   selectedTopics?: string[];
   customTopic?: string;
   difficulty?: TestDifficulty;
+  eliteMode?: EliteModeKind;
+  secondarySubject?: string;
+  crossoverTier?: 'IIT 2-Mark Standard' | 'Oxford / Harvard Elite';
   questionCount: number;
   questionMix: QuestionType[];
   durationMinutes: number;

@@ -4,6 +4,7 @@ import {
   ChatMessage,
   ChatThread,
   MasteryStage,
+  MutatedPyqResult,
   PyqSolution,
   Question,
   SavedNote,
@@ -31,6 +32,7 @@ const KEYS = {
   NOTES: 'apnanil_v2_notes',
   SKILLS: 'apnanil_v2_skills',
   PYQ_SOLUTIONS: 'apnanil_v2_pyq_solutions',
+  PYQ_MUTATIONS: 'apnanil_v2_pyq_mutations',
   JOBS: 'apnanil_v2_jobs',
 };
 
@@ -707,6 +709,17 @@ export async function saveQuestionsToBank(
           if (q.paperSet) payload.paperSet = q.paperSet;
           if (q.questionNumber) payload.questionNumber = q.questionNumber;
           if (q.gateOverflowLink) payload.gateOverflowLink = q.gateOverflowLink;
+          if (q.eliteMode) payload.eliteMode = q.eliteMode;
+          if (q.secondarySubject) payload.secondarySubject = q.secondarySubject;
+          if (q.twistNote) payload.twistNote = q.twistNote.slice(0, 1000);
+          if (q.claimStatement) payload.claimStatement = q.claimStatement.slice(0, 2000);
+          if (q.normalInputsPass) payload.normalInputsPass = q.normalInputsPass.slice(0, 1000);
+          if (q.counterexampleTrace) payload.counterexampleTrace = q.counterexampleTrace.slice(0, 2000);
+          if (q.acceptedCounterexamples) payload.acceptedCounterexamples = q.acceptedCounterexamples;
+          if (q.msqImmunityRule) payload.msqImmunityRule = q.msqImmunityRule.slice(0, 1000);
+          if (q.commonWrongTraps) payload.commonWrongTraps = q.commonWrongTraps;
+          if (q.codeOrScenario) payload.codeOrScenario = q.codeOrScenario.slice(0, 4000);
+          if (q.checkpoints) payload.checkpoints = q.checkpoints;
 
           await dbSetDoc(`users/${uid}/questionBank/${q.id}`, payload, true);
         } catch (err) {
@@ -1183,6 +1196,66 @@ export async function savePyqSolution(
 }
 
 /* -------------------------------------------------------------------------- */
+/* 8B. Cached PYQ Mutations (users/{uid}/pyqMutations/{cacheKey})             */
+/* -------------------------------------------------------------------------- */
+export async function loadPyqMutations(
+  uid?: string
+): Promise<Record<string, MutatedPyqResult>> {
+  const local = safeReadLocal<Record<string, MutatedPyqResult>>(
+    KEYS.PYQ_MUTATIONS,
+    {}
+  );
+  if (!uid || !uid.trim()) return local;
+
+  try {
+    const docs = await dbListCollection<Record<string, unknown>>(
+      `users/${uid}/pyqMutations`
+    );
+    if (docs === null) return local;
+    const merged: Record<string, MutatedPyqResult> = {};
+    docs.forEach((data) => {
+      const key = String(data.cacheKey || data.id || '');
+      if (!key) return;
+      merged[key] = {
+        ...(data as unknown as MutatedPyqResult),
+        cacheKey: key,
+        createdAt: toIsoString(data.createdAt),
+      };
+    });
+    safeWriteLocal(KEYS.PYQ_MUTATIONS, merged);
+    return merged;
+  } catch (err) {
+    reportFirestoreError(err, 'loadPyqMutations');
+  }
+  return local;
+}
+
+export async function savePyqMutation(
+  mutation: MutatedPyqResult,
+  uid?: string
+): Promise<Record<string, MutatedPyqResult>> {
+  const current = safeReadLocal<Record<string, MutatedPyqResult>>(
+    KEYS.PYQ_MUTATIONS,
+    {}
+  );
+  const next = { ...current, [mutation.cacheKey]: mutation };
+  safeWriteLocal(KEYS.PYQ_MUTATIONS, next);
+
+  if (uid && uid.trim()) {
+    try {
+      await dbSetDoc(
+        `users/${uid}/pyqMutations/${mutation.cacheKey}`,
+        { ...mutation },
+        true
+      );
+    } catch (err) {
+      reportFirestoreError(err, 'savePyqMutation');
+    }
+  }
+  return next;
+}
+
+/* -------------------------------------------------------------------------- */
 /* 9. Background Jobs Checkpointing (users/{uid}/jobs/{jobId})                */
 /* -------------------------------------------------------------------------- */
 export async function loadJobs(uid?: string): Promise<BackgroundJob[]> {
@@ -1285,6 +1358,7 @@ export async function resetAllUserProgress(
   safeWriteLocal(KEYS.QBANK, []);
   safeWriteLocal(KEYS.NOTES, []);
   safeWriteLocal(KEYS.PYQ_SOLUTIONS, {});
+  safeWriteLocal(KEYS.PYQ_MUTATIONS, {});
   safeWriteLocal(KEYS.JOBS, []);
   safeWriteLocal(KEYS.CHATS, []);
 
@@ -1295,6 +1369,7 @@ export async function resetAllUserProgress(
       'questionBank',
       'notes',
       'pyqSolutions',
+      'pyqMutations',
       'jobs',
       'chats',
     ];

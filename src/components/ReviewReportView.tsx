@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { MistakeCategory, Question, TestAttempt } from '@/types';
 import {
+  diagnoseNatAnswer,
   hasAttemptedQuestion,
   isKeyPendingQuestion,
   isQuestionCorrect,
@@ -27,6 +28,7 @@ import {
 } from '@/lib/scoring';
 import { ApnaNilAvatar } from './ApnaNilAvatar';
 import { MathMarkdown } from './MathMarkdown';
+import { MathContent } from './MathContent';
 import { MermaidDiagram } from './MermaidDiagram';
 
 interface ReviewReportViewProps {
@@ -293,7 +295,11 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
                 />
                 <div className="min-w-0">
                   <p className="text-[14px] font-bold text-[#0E0E12] truncate">
-                    Question {qIdx + 1} • {currentQ.subject} ({currentQ.type})
+                    Question {qIdx + 1} •{' '}
+                    {currentQ.secondarySubject
+                      ? `${currentQ.subject} × ${currentQ.secondarySubject}`
+                      : currentQ.subject}{' '}
+                    ({currentQ.type})
                   </p>
                   <p className="text-[11px] text-[#84889C] truncate">
                     {currentQ.source === 'VERIFIED_PYQ' && currentQ.year
@@ -357,6 +363,25 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
               </div>
             </div>
 
+            {/* Mode 4: Instant NAT Unit / Rounding Slip Diagnostic */}
+            {currentQ.type === 'NAT' && !keyPending && attempted && (
+              (() => {
+                const diag = diagnoseNatAnswer(currentQ, userAns);
+                const pillStyle =
+                  diag.status === 'exact'
+                    ? 'bg-[#E7F8EE] border-[#177A48]/25 text-[#177A48]'
+                    : diag.status === 'slip'
+                      ? 'bg-[#FEF3C7] border-[#D97706]/30 text-[#92400E]'
+                      : 'bg-[#FCECF4] border-[#EA36A5]/25 text-[#9F1764]';
+                return (
+                  <div className={`rounded-[16px] border p-3 space-y-1 ${pillStyle}`}>
+                    <p className="text-[12px] font-extrabold">{diag.title}</p>
+                    <MathContent content={diag.detail} className="text-[12.5px]" />
+                  </div>
+                );
+              })()
+            )}
+
             <div className="rounded-[16px] bg-[#F4F5FA] p-3.5">
               <MathMarkdown
                 content={currentQ.question}
@@ -364,6 +389,74 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
                 className="text-[13px]"
               />
             </div>
+
+            {/* Mode 2: Counterexample Proof Breakdown */}
+            {(currentQ.normalInputsPass ||
+              currentQ.counterexampleTrace ||
+              currentQ.msqImmunityRule) && (
+              <div className="rounded-[16px] bg-[#FAF9FE] border border-black/[0.05] p-3.5 space-y-2">
+                {currentQ.normalInputsPass && (
+                  <div>
+                    <p className="text-[11px] font-bold text-[#84889C]">
+                      Why Normal Inputs Pass
+                    </p>
+                    <MathContent
+                      content={currentQ.normalInputsPass}
+                      className="text-[12.5px]"
+                    />
+                  </div>
+                )}
+                {currentQ.counterexampleTrace && (
+                  <div>
+                    <p className="text-[11px] font-bold text-[#9F1764]">
+                      Exact Counterexample Trace
+                    </p>
+                    <MathContent
+                      content={currentQ.counterexampleTrace}
+                      className="text-[12.5px]"
+                    />
+                  </div>
+                )}
+                {currentQ.msqImmunityRule && (
+                  <div>
+                    <p className="text-[11px] font-bold text-[#3A42F8]">
+                      MSQ-Immunity Rule
+                    </p>
+                    <MathContent
+                      content={currentQ.msqImmunityRule}
+                      className="text-[12.5px]"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Mode 5: Step-Lock Checkpoints Trace Summary */}
+            {currentQ.checkpoints && currentQ.checkpoints.length > 0 && (
+              <div className="space-y-2">
+                {currentQ.codeOrScenario && (
+                  <pre className="w-full max-w-full bg-[#F4F5FA] border border-black/[0.05] rounded-2xl p-3 overflow-x-auto whitespace-pre text-[11.5px] font-mono text-[#0E0E12]">
+                    {currentQ.codeOrScenario}
+                  </pre>
+                )}
+                <div className="space-y-1.5">
+                  {currentQ.checkpoints.map((cp) => (
+                    <div
+                      key={cp.stepNumber}
+                      className="rounded-[14px] bg-[#EBF4FF]/70 p-3 space-y-0.5 text-[12px]"
+                    >
+                      <p className="font-bold text-[#2648B8]">
+                        Checkpoint {cp.stepNumber}: {cp.expectedAnswer}
+                      </p>
+                      <MathContent
+                        content={cp.stateSummaryAfterStep || cp.catchBugMessage}
+                        className="text-[12px]"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {currentQ.mermaidCode && <MermaidDiagram code={currentQ.mermaidCode} />}
 

@@ -628,6 +628,21 @@ export default function ApnaNilPage() {
         {activeTab === 'pyqs' && (
           <PyqsView
             onAskPyqInAi={openPyqInAi}
+            onAskMutatedInAi={(mutQ, userAns) => {
+              setPendingAiQuestion({
+                requestId: generateAiRequestId(),
+                source: 'test',
+                subject: mutQ.subject,
+                topic: mutQ.topic,
+                questionType: mutQ.type,
+                questionText: cleanQuestionHtmlForAi(mutQ.question),
+                options: mutQ.options?.map((o) => cleanQuestionHtmlForAi(o)),
+                userAnswer: userAns,
+                correctAnswer: mutQ.correctAnswer,
+                returnTarget: { tab: 'pyqs' },
+              });
+              setActiveTab('ai');
+            }}
             onStartTimedPyqTest={async (slice, subjectLabel, yearLabel) => {
               await startPreloadedTest(
                 {

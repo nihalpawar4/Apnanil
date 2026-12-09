@@ -64,7 +64,10 @@ export async function runParallelTestGeneration(params: {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         mode: testConfig.mode,
+        eliteMode: testConfig.eliteMode,
         subject: testConfig.subject,
+        secondarySubject: testConfig.secondarySubject,
+        crossoverTier: testConfig.crossoverTier,
         topic: testConfig.topic,
         selectedTopics: testConfig.selectedTopics,
         customTopic: testConfig.customTopic,

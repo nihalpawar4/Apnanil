@@ -12,8 +12,19 @@ import {
   Trash2,
   ChevronDown,
   ChevronUp,
+  Layers,
+  ShieldAlert,
+  Gauge,
+  GitCommitHorizontal,
+  BookOpen,
 } from 'lucide-react';
-import { QuestionType, TestAttempt, TestConfig, TestDifficulty } from '@/types';
+import {
+  EliteModeKind,
+  QuestionType,
+  TestAttempt,
+  TestConfig,
+  TestDifficulty,
+} from '@/types';
 import { GATE_CSE_2027_SUBJECTS } from '@/data/gateSyllabus';
 import {
   formatTimerMMSS,
@@ -29,6 +40,7 @@ interface TestsViewProps {
 }
 
 const PRESET_COUNTS = [1, 5, 10, 20, 30, 65] as const;
+const ELITE_COUNTS = [1, 3, 5, 10, 15] as const;
 const DIFFICULTIES: TestDifficulty[] = [
   'Fundamentals',
   'GATE Standard',
@@ -36,6 +48,38 @@ const DIFFICULTIES: TestDifficulty[] = [
   'IIT Tough (AIR 1–10)',
   'Mixed',
 ];
+
+const HYBRID_PRESETS = [
+  {
+    label: 'C + COA Cache',
+    subA: 'Programming & Data Structures',
+    subB: 'Computer Organization & Architecture',
+  },
+  {
+    label: 'OS Paging + Digital',
+    subA: 'Operating Systems',
+    subB: 'Digital Logic',
+  },
+  {
+    label: 'TOC + Discrete Math',
+    subA: 'Theory of Computation',
+    subB: 'Discrete Mathematics',
+  },
+  {
+    label: 'DBMS B+ Tree + Disk',
+    subA: 'Databases',
+    subB: 'Computer Organization & Architecture',
+  },
+] as const;
+
+const STEP_LOCK_DOMAINS = [
+  'Mixed Dry-Run (All Core Domains)',
+  'Programming & Data Structures',
+  'Operating Systems',
+  'Computer Organization & Architecture',
+  'Computer Networks',
+  'Algorithms',
+] as const;
 
 function mapSubTab(
   raw?: 'create' | 'in_progress' | 'past' | 'bank' | 'review'
@@ -67,11 +111,20 @@ export const TestsView: React.FC<TestsViewProps> = ({
     mapSubTab(initialSubTab)
   );
 
-  // Create Test Builder State
+  // Selected Mode across 5 modes (Standard + 4 Elite Drills)
+  const [drillKind, setDrillKind] = useState<EliteModeKind>('standard');
+
+  // Standard / Topic / Subject builder state
   const [builderMode, setBuilderMode] = useState<
     'Full Mock' | 'Subject-Wise' | 'Topic-Wise'
   >('Topic-Wise');
   const [subject, setSubject] = useState('Operating Systems');
+  const [secondarySubject, setSecondarySubject] = useState(
+    'Computer Organization & Architecture'
+  );
+  const [crossoverTier, setCrossoverTier] = useState<
+    'IIT 2-Mark Standard' | 'Oxford / Harvard Elite'
+  >('IIT 2-Mark Standard');
   const [selectedTopics, setSelectedTopics] = useState<string[]>([]);
   const [topicsExpanded, setTopicsExpanded] = useState(false);
   const [customTopic, setCustomTopic] = useState('');
@@ -101,11 +154,44 @@ export const TestsView: React.FC<TestsViewProps> = ({
   );
 
   const subjectObj = GATE_CSE_2027_SUBJECTS.find((s) => s.name === subject);
+  const maxQForMode =
+    drillKind === 'standard'
+      ? 65
+      : drillKind === 'hybrid_crossover'
+        ? 20
+        : 15;
 
   const setValidCount = (rawVal: number) => {
-    const clamped = Math.min(65, Math.max(1, Math.round(rawVal) || 1));
+    const clamped = Math.min(maxQForMode, Math.max(1, Math.round(rawVal) || 1));
     setQuestionCount(clamped);
     setCountInput(String(clamped));
+  };
+
+  const handleSelectDrillKind = (kind: EliteModeKind) => {
+    setDrillKind(kind);
+    if (kind === 'standard') {
+      setValidCount(10);
+      if (subject.includes('Mixed')) setSubject('Operating Systems');
+    } else if (kind === 'hybrid_crossover') {
+      setSubject('Programming & Data Structures');
+      setSecondarySubject('Computer Organization & Architecture');
+      setQuestionCount(5);
+      setCountInput('5');
+    } else if (kind === 'counterexample') {
+      setSubject('Mixed All 12 Subjects');
+      setMix(['MCQ', 'MSQ']);
+      setQuestionCount(5);
+      setCountInput('5');
+    } else if (kind === 'nat_precision') {
+      setSubject('Mixed NAT Killers');
+      setMix(['NAT']);
+      setQuestionCount(5);
+      setCountInput('5');
+    } else if (kind === 'step_lock') {
+      setSubject('Mixed Dry-Run (All Core Domains)');
+      setQuestionCount(5);
+      setCountInput('5');
+    }
   };
 
   const toggleTopic = (t: string) => {
@@ -126,8 +212,95 @@ export const TestsView: React.FC<TestsViewProps> = ({
 
   const computedMinutes = Math.max(3, questionCount * 3);
 
-  const handleLaunchAiTest = () => {
-    const finalCount = Math.min(65, Math.max(1, Number(countInput) || questionCount));
+  const handleLaunchTest = () => {
+    const finalCount = Math.min(
+      maxQForMode,
+      Math.max(1, Number(countInput) || questionCount)
+    );
+
+    if (drillKind === 'hybrid_crossover') {
+      startTestGenerationJob(
+        {
+          mode: 'Hybrid Crossover',
+          eliteMode: 'hybrid_crossover',
+          title: `Crossover (${finalCount}Q): ${subject.split(' ')[0]} × ${secondarySubject.split(' ')[0]}`,
+          subject,
+          secondarySubject,
+          crossoverTier,
+          topic: `${subject} × ${secondarySubject}`,
+          difficulty:
+            crossoverTier === 'Oxford / Harvard Elite'
+              ? 'IIT Tough (AIR 1–10)'
+              : 'Hard / Tricky',
+          questionCount: finalCount,
+          questionMix: ['NAT', 'MSQ', 'MCQ'],
+          durationMinutes: Math.max(5, finalCount * 4),
+          untimed,
+        },
+        { openArena: true }
+      );
+      return;
+    }
+
+    if (drillKind === 'counterexample') {
+      startTestGenerationJob(
+        {
+          mode: 'Break It (Counterexample)',
+          eliteMode: 'counterexample',
+          title: `Break It Counterexample (${finalCount}Q)`,
+          subject,
+          topic: 'MSQ Immunity & Edge-Case Refutation',
+          difficulty: 'Hard / Tricky',
+          questionCount: finalCount,
+          questionMix: mix.filter((m) => m !== 'NAT').length
+            ? mix.filter((m) => m !== 'NAT')
+            : ['MCQ', 'MSQ'],
+          durationMinutes: Math.max(5, finalCount * 3),
+          untimed,
+        },
+        { openArena: true }
+      );
+      return;
+    }
+
+    if (drillKind === 'nat_precision') {
+      startTestGenerationJob(
+        {
+          mode: 'NAT Precision Traps',
+          eliteMode: 'nat_precision',
+          title: `NAT Precision Traps (${finalCount}Q)`,
+          subject,
+          topic: 'Unit Conversions, Base-2 vs Base-10 & Rounding',
+          difficulty: 'IIT Tough (AIR 1–10)',
+          questionCount: finalCount,
+          questionMix: ['NAT'],
+          durationMinutes: Math.max(5, finalCount * 3),
+          untimed,
+        },
+        { openArena: true }
+      );
+      return;
+    }
+
+    if (drillKind === 'step_lock') {
+      startTestGenerationJob(
+        {
+          mode: 'Step-Lock Dry-Run',
+          eliteMode: 'step_lock',
+          title: `Step-Lock Dry-Run (${finalCount}Q)`,
+          subject,
+          topic: 'Checkpoint Execution Trace',
+          difficulty: 'Hard / Tricky',
+          questionCount: finalCount,
+          questionMix: ['NAT', 'MCQ'],
+          durationMinutes: Math.max(5, finalCount * 4),
+          untimed,
+        },
+        { openArena: true }
+      );
+      return;
+    }
+
     const resolvedSubject =
       builderMode === 'Full Mock' ? 'All Subjects (Full Mock)' : subject;
     const resolvedTopic =
@@ -139,6 +312,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
 
     const cfg: TestConfig = {
       mode: builderMode,
+      eliteMode: 'standard',
       title:
         builderMode === 'Full Mock'
           ? `GATE 2027 Mock (${finalCount}Q)`
@@ -160,10 +334,10 @@ export const TestsView: React.FC<TestsViewProps> = ({
     <div className="pb-[calc(6.5rem+env(safe-area-inset-bottom))] md:pb-10 space-y-3.5 max-w-full min-w-0">
       <header className="pt-2">
         <h1 className="text-[22px] font-extrabold tracking-tight text-[#0E0E12]">
-          GATE Tests
+          GATE Tests &amp; Elite Drills
         </h1>
         <p className="text-[12.5px] text-[#84889C]">
-          Custom 1–65Q CBT mocks, pause &amp; resume, and post-test analysis
+          PYQ-anchored IIT / Harvard / Oxford rigor inside GATE 2027 syllabus
         </p>
       </header>
 
@@ -230,55 +404,409 @@ export const TestsView: React.FC<TestsViewProps> = ({
         })}
       </div>
 
-      {/* 1. Create Test Builder */}
+      {/* 1. Create Test & Elite Drills */}
       {subTab === 'create' && (
         <div className="space-y-3 min-w-0">
-          <div className="bg-white rounded-[24px] border border-black/[0.05] shadow-sm p-4 sm:p-5 space-y-4 min-w-0">
-            {/* Mode Segmented Grid */}
-            <div className="bg-[#F4F5FA] p-1 rounded-2xl grid grid-cols-3 gap-1">
-              {(['Full Mock', 'Subject-Wise', 'Topic-Wise'] as const).map((m) => {
-                const active = builderMode === m;
-                const shortLabel =
-                  m === 'Full Mock'
-                    ? 'Full Mock'
-                    : m === 'Subject-Wise'
-                      ? 'Subject'
-                      : 'Topic';
-                return (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => {
-                      setBuilderMode(m);
-                      if (m === 'Full Mock') {
-                        setSubject('All Subjects (Full Mock)');
-                        setSelectedTopics([]);
-                        setValidCount(65);
-                      } else if (subject === 'All Subjects (Full Mock)') {
-                        setSubject('Operating Systems');
-                        setValidCount(10);
-                      }
-                    }}
-                    className={`h-9 rounded-xl text-[12px] font-semibold transition-all ${
-                      active
-                        ? 'bg-white text-[#0E0E12] shadow-sm'
-                        : 'text-[#62667A]'
+          {/* Calm 5-Mode Selector (Standard card + tidy 2x2 Elite Drills grid) */}
+          <div className="bg-white rounded-[24px] border border-black/[0.05] shadow-sm p-3.5 space-y-2">
+            <button
+              type="button"
+              onClick={() => handleSelectDrillKind('standard')}
+              className={`w-full p-3 rounded-2xl border text-left flex items-center justify-between gap-2 transition-all ${
+                drillKind === 'standard'
+                  ? 'bg-[#0E0E12] text-white border-[#0E0E12]'
+                  : 'bg-[#F6F7FB] text-[#0E0E12] border-transparent hover:bg-[#ECECFD]/60'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <BookOpen
+                  className={`w-4 h-4 shrink-0 ${
+                    drillKind === 'standard' ? 'text-[#FCECF4]' : 'text-[#3A42F8]'
+                  }`}
+                />
+                <div className="min-w-0">
+                  <p className="text-[13px] font-bold truncate">
+                    Standard / Custom Test
+                  </p>
+                  <p
+                    className={`text-[11px] truncate ${
+                      drillKind === 'standard' ? 'text-white/75' : 'text-[#84889C]'
                     }`}
                   >
-                    {shortLabel}
+                    Full Mock 65Q, Subject-Wise, or Topic-Wise (1–65 Qs)
+                  </p>
+                </div>
+              </div>
+              {drillKind === 'standard' && <Check className="w-4 h-4 shrink-0" />}
+            </button>
+
+            <p className="text-[11px] font-bold text-[#84889C] uppercase tracking-wider px-1 pt-0.5">
+              Elite Drills (PYQ-Anchored)
+            </p>
+
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                {
+                  id: 'hybrid_crossover' as const,
+                  title: 'Hybrid Crossover',
+                  sub: '2-Mark Dual Subject',
+                  icon: Layers,
+                  tint: 'text-[#3A42F8]',
+                },
+                {
+                  id: 'counterexample' as const,
+                  title: 'Break It',
+                  sub: 'Counterexample MSQ',
+                  icon: ShieldAlert,
+                  tint: 'text-[#EA36A5]',
+                },
+                {
+                  id: 'nat_precision' as const,
+                  title: 'NAT Precision',
+                  sub: 'Unit & Slip Traps',
+                  icon: Gauge,
+                  tint: 'text-[#2648B8]',
+                },
+                {
+                  id: 'step_lock' as const,
+                  title: 'Step-Lock Dry-Run',
+                  sub: 'Checkpoint Tracer',
+                  icon: GitCommitHorizontal,
+                  tint: 'text-[#177A48]',
+                },
+              ].map((tile) => {
+                const Icon = tile.icon;
+                const active = drillKind === tile.id;
+                return (
+                  <button
+                    key={tile.id}
+                    type="button"
+                    onClick={() => handleSelectDrillKind(tile.id)}
+                    className={`p-3 rounded-2xl border text-left transition-all space-y-1 ${
+                      active
+                        ? 'bg-[#0E0E12] text-white border-[#0E0E12]'
+                        : 'bg-[#F6F7FB] text-[#0E0E12] border-transparent hover:bg-[#ECECFD]/50'
+                    }`}
+                  >
+                    <Icon
+                      className={`w-4 h-4 ${active ? 'text-[#FCECF4]' : tile.tint}`}
+                    />
+                    <p className="text-[12.5px] font-bold leading-tight">
+                      {tile.title}
+                    </p>
+                    <p
+                      className={`text-[11px] leading-tight ${
+                        active ? 'text-white/75' : 'text-[#84889C]'
+                      }`}
+                    >
+                      {tile.sub}
+                    </p>
                   </button>
                 );
               })}
             </div>
+          </div>
 
-            {/* Question Count + Timer + Clean Preset Grid */}
+          {/* Builder Form Card */}
+          <div className="bg-white rounded-[24px] border border-black/[0.05] shadow-sm p-4 sm:p-5 space-y-4 min-w-0">
+            {/* STANDARD MODE CONTROLS */}
+            {drillKind === 'standard' && (
+              <>
+                <div className="bg-[#F4F5FA] p-1 rounded-2xl grid grid-cols-3 gap-1">
+                  {(['Full Mock', 'Subject-Wise', 'Topic-Wise'] as const).map((m) => {
+                    const active = builderMode === m;
+                    const shortLabel =
+                      m === 'Full Mock'
+                        ? 'Full Mock'
+                        : m === 'Subject-Wise'
+                          ? 'Subject'
+                          : 'Topic';
+                    return (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => {
+                          setBuilderMode(m);
+                          if (m === 'Full Mock') {
+                            setSubject('All Subjects (Full Mock)');
+                            setSelectedTopics([]);
+                            setValidCount(65);
+                          } else if (subject === 'All Subjects (Full Mock)') {
+                            setSubject('Operating Systems');
+                            setValidCount(10);
+                          }
+                        }}
+                        className={`h-9 rounded-xl text-[12px] font-semibold transition-all ${
+                          active
+                            ? 'bg-white text-[#0E0E12] shadow-sm'
+                            : 'text-[#62667A]'
+                        }`}
+                      >
+                        {shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div
+                  className={`grid gap-2.5 ${
+                    builderMode !== 'Full Mock'
+                      ? 'grid-cols-1 sm:grid-cols-2'
+                      : 'grid-cols-1'
+                  }`}
+                >
+                  {builderMode !== 'Full Mock' && (
+                    <div>
+                      <label className="text-[12px] font-semibold text-[#84889C] block mb-1">
+                        Subject
+                      </label>
+                      <select
+                        value={subject}
+                        onChange={(e) => {
+                          setSubject(e.target.value);
+                          setSelectedTopics([]);
+                        }}
+                        className="w-full h-10 px-3 rounded-xl bg-[#F4F5FA] text-[13px] font-semibold text-[#0E0E12] outline-none"
+                      >
+                        {GATE_CSE_2027_SUBJECTS.map((s) => (
+                          <option key={s.id} value={s.name}>
+                            {s.name} ({s.weightage})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="text-[12px] font-semibold text-[#84889C] block mb-1">
+                      Difficulty
+                    </label>
+                    <select
+                      value={difficulty}
+                      onChange={(e) =>
+                        setDifficulty(e.target.value as TestDifficulty)
+                      }
+                      className="w-full h-10 px-3 rounded-xl bg-[#F4F5FA] text-[13px] font-semibold text-[#0E0E12] outline-none"
+                    >
+                      {DIFFICULTIES.map((lvl) => (
+                        <option key={lvl} value={lvl}>
+                          {lvl}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {builderMode === 'Topic-Wise' && subjectObj && (
+                  <div className="space-y-2.5">
+                    <div className="rounded-xl bg-[#F4F5FA] p-2.5 space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => setTopicsExpanded((v) => !v)}
+                        className="w-full flex items-center justify-between text-[12.5px] font-semibold text-[#0E0E12] px-1"
+                      >
+                        <span>
+                          Syllabus Subtopics (
+                          {selectedTopics.length > 0
+                            ? `${selectedTopics.length} selected`
+                            : 'All topics'}
+                          )
+                        </span>
+                        {topicsExpanded ? (
+                          <ChevronUp className="w-4 h-4 text-[#84889C]" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4 text-[#84889C]" />
+                        )}
+                      </button>
+
+                      {topicsExpanded && (
+                        <div className="max-h-44 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
+                          {subjectObj.topics.map((t) => {
+                            const active = selectedTopics.includes(t);
+                            return (
+                              <button
+                                key={t}
+                                type="button"
+                                onClick={() => toggleTopic(t)}
+                                className={`px-3 py-2 rounded-lg text-[11.5px] font-semibold text-left flex items-center justify-between gap-2 transition-colors ${
+                                  active
+                                    ? 'bg-[#0E0E12] text-white'
+                                    : 'bg-white text-[#2B2D38]'
+                                }`}
+                              >
+                                <span className="truncate">{t.split(':')[0]}</span>
+                                {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="text-[12px] font-semibold text-[#84889C] block mb-1">
+                        Custom Micro-Topic (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={customTopic}
+                        onChange={(e) => setCustomTopic(e.target.value)}
+                        placeholder="e.g., Belady's Anomaly or LL(1) Parsing"
+                        className="w-full h-10 px-3 rounded-xl bg-[#F4F5FA] text-[13px] text-[#0E0E12] placeholder:text-[#84889C] outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* MODE 3: HYBRID CROSSOVER CONTROLS */}
+            {drillKind === 'hybrid_crossover' && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-1.5">
+                  {HYBRID_PRESETS.map((preset) => {
+                    const selected =
+                      subject === preset.subA && secondarySubject === preset.subB;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => {
+                          setSubject(preset.subA);
+                          setSecondarySubject(preset.subB);
+                        }}
+                        className={`px-3 py-2 rounded-xl text-[11.5px] font-semibold text-left border transition-colors ${
+                          selected
+                            ? 'bg-[#ECECFD] border-[#3A42F8]/25 text-[#3A42F8]'
+                            : 'bg-[#F4F5FA] border-transparent text-[#2B2D38]'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-[12px] font-semibold text-[#84889C] block mb-1">
+                      Subject A
+                    </label>
+                    <select
+                      value={subject}
+                      onChange={(e) => setSubject(e.target.value)}
+                      className="w-full h-10 px-3 rounded-xl bg-[#F4F5FA] text-[13px] font-semibold text-[#0E0E12] outline-none"
+                    >
+                      {GATE_CSE_2027_SUBJECTS.map((s) => (
+                        <option key={s.id} value={s.name}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-[12px] font-semibold text-[#84889C] block mb-1">
+                      Subject B
+                    </label>
+                    <select
+                      value={secondarySubject}
+                      onChange={(e) => setSecondarySubject(e.target.value)}
+                      className="w-full h-10 px-3 rounded-xl bg-[#F4F5FA] text-[13px] font-semibold text-[#0E0E12] outline-none"
+                    >
+                      {GATE_CSE_2027_SUBJECTS.map((s) => (
+                        <option key={s.id} value={s.name}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="bg-[#F4F5FA] p-1 rounded-2xl grid grid-cols-2 gap-1">
+                  {(
+                    ['IIT 2-Mark Standard', 'Oxford / Harvard Elite'] as const
+                  ).map((tier) => (
+                    <button
+                      key={tier}
+                      type="button"
+                      onClick={() => setCrossoverTier(tier)}
+                      className={`h-9 rounded-xl text-[12px] font-semibold transition-all ${
+                        crossoverTier === tier
+                          ? 'bg-white text-[#0E0E12] shadow-sm'
+                          : 'text-[#62667A]'
+                      }`}
+                    >
+                      {tier}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* MODES 2, 4, 5: DOMAIN / SUBJECT SELECTOR */}
+            {(drillKind === 'counterexample' ||
+              drillKind === 'nat_precision' ||
+              drillKind === 'step_lock') && (
+              <div className="space-y-2">
+                <label className="text-[12px] font-semibold text-[#84889C] block">
+                  {drillKind === 'step_lock'
+                    ? 'Trace Domain'
+                    : 'Subject Focus (Optional)'}
+                </label>
+
+                {drillKind === 'step_lock' ? (
+                  <select
+                    value={subject}
+                    onChange={(e) => setSubject(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl bg-[#F4F5FA] text-[13px] font-semibold text-[#0E0E12] outline-none"
+                  >
+                    {STEP_LOCK_DOMAINS.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <select
+                    value={subject}
+                    onChange={(e) => setSubject(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl bg-[#F4F5FA] text-[13px] font-semibold text-[#0E0E12] outline-none"
+                  >
+                    <option
+                      value={
+                        drillKind === 'nat_precision'
+                          ? 'Mixed NAT Killers'
+                          : 'Mixed All 12 Subjects'
+                      }
+                    >
+                      Mixed (All 12 Subjects — PYQ Seeded)
+                    </option>
+                    {GATE_CSE_2027_SUBJECTS.map((s) => (
+                      <option key={s.id} value={s.name}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {drillKind === 'nat_precision' && (
+                  <p className="text-[11.5px] text-[#2648B8] bg-[#EBF4FF] rounded-xl px-3 py-2 font-medium">
+                    NAT-Only Precision Mode: Instant diagnosis separates concept errors
+                    from 1024/1000, Mbps/MBps, and rounding slips.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Shared Count & Timer Controls */}
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <label
                   htmlFor="custom-q-count"
                   className="text-[12px] font-semibold text-[#84889C]"
                 >
-                  Questions (1–65)
+                  Questions (1–{maxQForMode})
                 </label>
                 <button
                   type="button"
@@ -299,187 +827,89 @@ export const TestsView: React.FC<TestsViewProps> = ({
                   id="custom-q-count"
                   type="number"
                   min={1}
-                  max={65}
+                  max={maxQForMode}
                   value={countInput}
                   onChange={(e) => {
                     setCountInput(e.target.value);
                     const parsed = Number(e.target.value);
-                    if (!Number.isNaN(parsed) && parsed >= 1 && parsed <= 65) {
+                    if (
+                      !Number.isNaN(parsed) &&
+                      parsed >= 1 &&
+                      parsed <= maxQForMode
+                    ) {
                       setQuestionCount(Math.round(parsed));
                     }
                   }}
                   onBlur={() => setValidCount(Number(countInput))}
                   className="w-20 h-10 px-2 rounded-xl bg-[#F4F5FA] border border-black/[0.06] text-[15px] font-extrabold text-[#0E0E12] outline-none tabular-nums text-center shrink-0"
                 />
-                <div className="flex-1 grid grid-cols-6 gap-1">
-                  {PRESET_COUNTS.map((n) => {
-                    const active = questionCount === n;
+                <div
+                  className={`flex-1 grid gap-1 ${
+                    drillKind === 'standard' ? 'grid-cols-6' : 'grid-cols-5'
+                  }`}
+                >
+                  {(drillKind === 'standard' ? PRESET_COUNTS : ELITE_COUNTS).map(
+                    (n) => {
+                      const active = questionCount === n;
+                      return (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => setValidCount(n)}
+                          className={`h-10 rounded-xl text-[12px] font-bold tabular-nums transition-colors ${
+                            active
+                              ? 'bg-[#ECECFD] text-[#3A42F8]'
+                              : 'bg-[#F4F5FA] text-[#2B2D38]'
+                          }`}
+                        >
+                          {n}
+                        </button>
+                      );
+                    }
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Format Controls (hidden in NAT-only Precision mode) */}
+            {drillKind !== 'nat_precision' && drillKind !== 'step_lock' && (
+              <div className="space-y-1.5">
+                <label className="text-[12px] font-semibold text-[#84889C] block">
+                  Question Format
+                </label>
+                <div
+                  className={`grid gap-2 ${
+                    drillKind === 'counterexample' ? 'grid-cols-2' : 'grid-cols-3'
+                  }`}
+                >
+                  {(drillKind === 'counterexample'
+                    ? (['MCQ', 'MSQ'] as QuestionType[])
+                    : (['MCQ', 'MSQ', 'NAT'] as QuestionType[])
+                  ).map((t) => {
+                    const selected = mix.includes(t);
                     return (
                       <button
-                        key={n}
+                        key={t}
                         type="button"
-                        onClick={() => setValidCount(n)}
-                        className={`h-10 rounded-xl text-[12px] font-bold tabular-nums transition-colors ${
-                          active
-                            ? 'bg-[#ECECFD] text-[#3A42F8]'
-                            : 'bg-[#F4F5FA] text-[#2B2D38]'
+                        onClick={() => toggleMix(t)}
+                        className={`h-10 rounded-xl text-[12.5px] font-bold flex items-center justify-center gap-1.5 border ${
+                          selected
+                            ? 'bg-[#ECECFD] text-[#3A42F8] border-[#3A42F8]/25'
+                            : 'bg-[#F4F5FA] text-[#84889C] border-transparent'
                         }`}
                       >
-                        {n}
+                        {selected && <Check className="w-3.5 h-3.5" />}
+                        {t}
                       </button>
                     );
                   })}
                 </div>
               </div>
-            </div>
-
-            {/* Clean Dropdown Grid for Subject & Difficulty */}
-            <div
-              className={`grid gap-2.5 ${
-                builderMode !== 'Full Mock' ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'
-              }`}
-            >
-              {builderMode !== 'Full Mock' && (
-                <div>
-                  <label className="text-[12px] font-semibold text-[#84889C] block mb-1">
-                    Subject
-                  </label>
-                  <select
-                    value={subject}
-                    onChange={(e) => {
-                      setSubject(e.target.value);
-                      setSelectedTopics([]);
-                    }}
-                    className="w-full h-10 px-3 rounded-xl bg-[#F4F5FA] text-[13px] font-semibold text-[#0E0E12] outline-none"
-                  >
-                    {GATE_CSE_2027_SUBJECTS.map((s) => (
-                      <option key={s.id} value={s.name}>
-                        {s.name} ({s.weightage})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div>
-                <label className="text-[12px] font-semibold text-[#84889C] block mb-1">
-                  Difficulty
-                </label>
-                <select
-                  value={difficulty}
-                  onChange={(e) => setDifficulty(e.target.value as TestDifficulty)}
-                  className="w-full h-10 px-3 rounded-xl bg-[#F4F5FA] text-[13px] font-semibold text-[#0E0E12] outline-none"
-                >
-                  {DIFFICULTIES.map((lvl) => (
-                    <option key={lvl} value={lvl}>
-                      {lvl}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Collapsible Subtopic Picker + Custom Topic (Topic-Wise Mode) */}
-            {builderMode === 'Topic-Wise' && subjectObj && (
-              <div className="space-y-2.5 pt-0.5">
-                <div className="rounded-xl bg-[#F4F5FA] p-2.5 space-y-2">
-                  <button
-                    type="button"
-                    onClick={() => setTopicsExpanded((v) => !v)}
-                    className="w-full flex items-center justify-between text-[12.5px] font-semibold text-[#0E0E12] px-1"
-                  >
-                    <span>
-                      Syllabus Subtopics (
-                      {selectedTopics.length > 0
-                        ? `${selectedTopics.length} selected`
-                        : 'All topics'}
-                      )
-                    </span>
-                    {topicsExpanded ? (
-                      <ChevronUp className="w-4 h-4 text-[#84889C]" />
-                    ) : (
-                      <ChevronDown className="w-4 h-4 text-[#84889C]" />
-                    )}
-                  </button>
-
-                  {topicsExpanded && (
-                    <div className="max-h-44 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
-                      {subjectObj.topics.map((t) => {
-                        const active = selectedTopics.includes(t);
-                        return (
-                          <button
-                            key={t}
-                            type="button"
-                            onClick={() => toggleTopic(t)}
-                            className={`px-3 py-2 rounded-lg text-[11.5px] font-semibold text-left flex items-center justify-between gap-2 transition-colors ${
-                              active
-                                ? 'bg-[#0E0E12] text-white'
-                                : 'bg-white text-[#2B2D38]'
-                            }`}
-                          >
-                            <span className="truncate">{t.split(':')[0]}</span>
-                            {active && <Check className="w-3.5 h-3.5 shrink-0" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                <div>
-                  <label className="text-[12px] font-semibold text-[#84889C] block mb-1">
-                    Custom Micro-Topic (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={customTopic}
-                    onChange={(e) => setCustomTopic(e.target.value)}
-                    placeholder="e.g., Belady's Anomaly or LL(1) Parsing"
-                    className="w-full h-10 px-3 rounded-xl bg-[#F4F5FA] text-[13px] text-[#0E0E12] placeholder:text-[#84889C] outline-none"
-                  />
-                </div>
-              </div>
             )}
-
-            {/* Question Format 3-Tile Grid */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="text-[12px] font-semibold text-[#84889C]">
-                  Question Format
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setMix(['MCQ', 'MSQ', 'NAT'])}
-                  className="text-[11px] font-semibold text-[#3A42F8]"
-                >
-                  Select All
-                </button>
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                {(['MCQ', 'MSQ', 'NAT'] as QuestionType[]).map((t) => {
-                  const selected = mix.includes(t);
-                  return (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => toggleMix(t)}
-                      className={`h-10 rounded-xl text-[12.5px] font-bold flex items-center justify-center gap-1.5 border ${
-                        selected
-                          ? 'bg-[#ECECFD] text-[#3A42F8] border-[#3A42F8]/25'
-                          : 'bg-[#F4F5FA] text-[#84889C] border-transparent'
-                      }`}
-                    >
-                      {selected && <Check className="w-3.5 h-3.5" />}
-                      {t}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
 
             <button
               type="button"
-              onClick={handleLaunchAiTest}
+              onClick={handleLaunchTest}
               className="w-full h-12 rounded-2xl bg-[#0B0B0F] text-white font-semibold text-[14px] flex items-center justify-center gap-2 active:scale-[0.99] transition-transform"
             >
               <Play className="w-4 h-4 fill-white" />
@@ -487,8 +917,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
             </button>
           </div>
 
-          {/* Compact Zero-Cost Saved Bank Drill Bar */}
-          {questionBank.length > 0 && (
+          {drillKind === 'standard' && questionBank.length > 0 && (
             <div className="bg-white rounded-[24px] border border-black/[0.05] shadow-sm p-4 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-[#EBF4FF] text-[#3A42F8] flex items-center justify-center shrink-0">

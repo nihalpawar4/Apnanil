@@ -17,6 +17,8 @@ import {
   ChatThread,
   MasteryStage,
   MistakeCategory,
+  MutatedPyqResult,
+  MutationTwistLevel,
   PendingAiQuestion,
   PyqSolution,
   Question,
@@ -43,6 +45,7 @@ import {
   loadJobs,
   loadNotes,
   loadProfile,
+  loadPyqMutations,
   loadPyqSolutions,
   loadQuestionBank,
   loadSkills,
@@ -56,6 +59,7 @@ import {
   saveJob,
   saveNote,
   saveProfile,
+  savePyqMutation,
   savePyqSolution,
   saveQuestionsToBank,
   saveTestRecord,
@@ -100,6 +104,7 @@ interface BackgroundJobsContextValue {
   notes: SavedNote[];
   skills: AISkill[];
   pyqSolutions: Record<string, PyqSolution>;
+  pyqMutations: Record<string, MutatedPyqResult>;
   threads: ChatThread[];
   activeThreadId: string;
   chatMessages: ChatMessage[];
@@ -159,6 +164,11 @@ interface BackgroundJobsContextValue {
     pyq: GateRPyqItem,
     forceRegenerate?: boolean
   ) => Promise<PyqSolution | null>;
+  mutatePyq: (
+    pyq: GateRPyqItem,
+    twistLevel: MutationTwistLevel,
+    forceRegenerate?: boolean
+  ) => Promise<MutatedPyqResult | null>;
 
   // Persistent Background Jobs
   startTestGenerationJob: (
@@ -234,6 +244,9 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
   const [pyqSolutions, setPyqSolutions] = useState<Record<string, PyqSolution>>(
     {}
   );
+  const [pyqMutations, setPyqMutations] = useState<
+    Record<string, MutatedPyqResult>
+  >({});
   const [threads, setThreads] = useState<ChatThread[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string>(
     () => `chat-${Date.now()}`
@@ -262,6 +275,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
   const testsRef = useRef<TestAttempt[]>(tests);
   const questionBankRef = useRef<Question[]>(questionBank);
   const pyqSolutionsRef = useRef<Record<string, PyqSolution>>(pyqSolutions);
+  const pyqMutationsRef = useRef<Record<string, MutatedPyqResult>>(pyqMutations);
   const activeThreadIdRef = useRef<string>(activeThreadId);
   const chatMessagesRef = useRef<ChatMessage[]>(chatMessages);
   const threadsRef = useRef<ChatThread[]>(threads);
@@ -276,6 +290,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
   testsRef.current = tests;
   questionBankRef.current = questionBank;
   pyqSolutionsRef.current = pyqSolutions;
+  pyqMutationsRef.current = pyqMutations;
   activeThreadIdRef.current = activeThreadId;
   chatMessagesRef.current = chatMessages;
   threadsRef.current = threads;
@@ -411,6 +426,51 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
       return sol;
     },
     [solveSinglePyq, markActivity]
+  );
+
+  const mutatePyq = useCallback(
+    async (
+      pyq: GateRPyqItem,
+      twistLevel: MutationTwistLevel,
+      forceRegenerate = false
+    ): Promise<MutatedPyqResult | null> => {
+      const cacheKey = `${pyq.id}_${twistLevel}`;
+      const cached = pyqMutationsRef.current[cacheKey];
+      if (cached && !forceRegenerate) return cached;
+
+      const controller = new AbortController();
+      const timeoutHandle = window.setTimeout(() => controller.abort(), 26000);
+      try {
+        const res = await fetch('/api/ai/mutate-pyq', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            pyqId: pyq.id,
+            questionText: pyq.stemHtml,
+            options: pyq.optionsHtml,
+            subject: pyq.subject,
+            year: pyq.year,
+            twistLevel,
+          }),
+          signal: controller.signal,
+        });
+        const data = (await res.json()) as {
+          mutation?: MutatedPyqResult;
+          error?: string;
+        };
+        if (!res.ok || !data.mutation) {
+          throw new Error(data.error || `HTTP ${res.status}`);
+        }
+        const updated = await savePyqMutation(data.mutation, uidRef.current);
+        pyqMutationsRef.current = updated;
+        setPyqMutations(updated);
+        await markActivity(pyq.id);
+        return data.mutation;
+      } finally {
+        window.clearTimeout(timeoutHandle);
+      }
+    },
+    [markActivity]
   );
 
   const applyPyqSolutionToQuestion = (
@@ -1032,6 +1092,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
       setNotes([]);
       setSkills(DEFAULT_SKILLS);
       setPyqSolutions({});
+      setPyqMutations({});
       setThreads([]);
       setChatMessages([]);
       setJobs([]);
@@ -1044,7 +1105,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
 
     (async () => {
       try {
-        const [p, syl, t, qb, n, sk, ch, pyqSols, loadedJobs] =
+        const [p, syl, t, qb, n, sk, ch, pyqSols, pyqMuts, loadedJobs] =
           await Promise.all([
             loadProfile(currentUid),
             loadSyllabusMastery(currentUid),
@@ -1054,6 +1115,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
             loadSkills(currentUid),
             loadChatThreads(currentUid),
             loadPyqSolutions(currentUid),
+            loadPyqMutations(currentUid),
             loadJobs(currentUid),
           ]);
         if (!active) return;
@@ -1074,6 +1136,8 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
         setThreads(ch);
         setPyqSolutions(pyqSols);
         pyqSolutionsRef.current = pyqSols;
+        setPyqMutations(pyqMuts);
+        pyqMutationsRef.current = pyqMuts;
         setJobs(loadedJobs);
 
         if (ch.length > 0) {
@@ -1197,8 +1261,11 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
   const resumeInProgressAttempt = useCallback((attempt: TestAttempt) => {
     setExamTestId(attempt.id);
     setExamQuestions(attempt.questions);
+    const firstQ = attempt.questions[0];
     setExamConfig({
       mode: attempt.mode,
+      eliteMode: firstQ?.eliteMode || 'standard',
+      secondarySubject: firstQ?.secondarySubject,
       title: attempt.title,
       subject: attempt.subject,
       topic: attempt.topic || 'Resumed Test',
@@ -1384,6 +1451,8 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
     setNotes([]);
     setPyqSolutions({});
     pyqSolutionsRef.current = {};
+    setPyqMutations({});
+    pyqMutationsRef.current = {};
     setThreads([]);
     setChatMessages([]);
     setJobs([]);
@@ -1406,6 +1475,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
         notes,
         skills,
         pyqSolutions,
+        pyqMutations,
         threads,
         activeThreadId,
         chatMessages,
@@ -1509,6 +1579,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
         },
         solveSinglePyq,
         solvePyqFromTab,
+        mutatePyq,
         startTestGenerationJob,
         startPreloadedTest,
         resumeInProgressAttempt,

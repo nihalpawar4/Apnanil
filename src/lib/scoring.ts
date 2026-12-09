@@ -172,3 +172,121 @@ export function formatTimerMMSS(seconds: number): string {
   const secs = seconds % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
+
+export interface NatSlipDiagnosis {
+  status: 'exact' | 'slip' | 'wrong' | 'unattempted';
+  title: string;
+  detail: string;
+}
+
+/**
+ * Instant 0ms client-side NAT slip diagnostic checking exact answer AND precomputed commonWrongTraps.
+ */
+export function diagnoseNatAnswer(
+  question: Question,
+  userAnswer: string | string[] | undefined
+): NatSlipDiagnosis {
+  if (!hasAttemptedQuestion(userAnswer)) {
+    return {
+      status: 'unattempted',
+      title: 'Unattempted',
+      detail: 'No numerical value submitted.',
+    };
+  }
+
+  if (isQuestionCorrect(question, userAnswer)) {
+    return {
+      status: 'exact',
+      title: 'Exact Precision Match',
+      detail: 'Your units, scaling, and numerical precision match the key.',
+    };
+  }
+
+  const rawStr = Array.isArray(userAnswer) ? userAnswer[0] || '' : userAnswer || '';
+  const numVal = Number(rawStr.trim());
+  if (!Number.isNaN(numVal) && Array.isArray(question.commonWrongTraps)) {
+    for (const trap of question.commonWrongTraps) {
+      const tol = Math.max(0.001, Number(trap.tolerance) || 0.05);
+      if (Math.abs(numVal - trap.wrongValue) <= tol) {
+        return {
+          status: 'slip',
+          title: 'Unit / Rounding Slip — Not a Concept Error',
+          detail: trap.diagnosis,
+        };
+      }
+    }
+  }
+
+  return {
+    status: 'wrong',
+    title: 'Concept / Calculation Error',
+    detail:
+      question.explanation ||
+      'Review unit conversion steps, formula assumptions, and base-2 vs base-10 scaling.',
+  };
+}
+
+function normalizeCheckStr(val: string): string {
+  return String(val || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '')
+    .replace(/['"`]/g, '');
+}
+
+/**
+ * Instant 0ms checkpoint verifier for Mode 5 (Step-Lock Dry-Run).
+ */
+export function checkStepLockCheckpoint(
+  expectedAnswer: string,
+  userInput: string,
+  acceptAlternatives?: string[]
+): boolean {
+  const userTrim = userInput.trim();
+  if (!userTrim) return false;
+  const userNorm = normalizeCheckStr(userTrim);
+  const candidates = [expectedAnswer, ...(acceptAlternatives || [])].filter(Boolean);
+
+  for (const cand of candidates) {
+    if (normalizeCheckStr(cand) === userNorm) return true;
+    const uNum = Number(userTrim);
+    const cNum = Number(cand.trim());
+    if (!Number.isNaN(uNum) && !Number.isNaN(cNum)) {
+      const tol = Math.max(0.01, Math.abs(cNum) * 0.01);
+      if (Math.abs(uNum - cNum) <= tol) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Lightweight exact/expression matcher for typed Counterexamples in Mode 2.
+ */
+export function evaluateCounterexampleInput(
+  question: Question,
+  typedInput: string
+): { matched: boolean; needsAiCheck: boolean } {
+  const norm = normalizeCheckStr(typedInput);
+  if (!norm) return { matched: false, needsAiCheck: false };
+
+  const accepted = [
+    ...(question.acceptedCounterexamples || []),
+    ...(Array.isArray(question.correctAnswer)
+      ? question.correctAnswer
+      : [question.correctAnswer]),
+  ].filter(Boolean);
+
+  for (const cand of accepted) {
+    const cNorm = normalizeCheckStr(cand);
+    if (!cNorm) continue;
+    if (norm === cNorm) return { matched: true, needsAiCheck: false };
+    // Allow matching "0" against "n=0" / "x=0"
+    const strippedC = cNorm.replace(/^[a-z]=/, '');
+    const strippedU = norm.replace(/^[a-z]=/, '');
+    if (strippedC && strippedU && strippedC === strippedU) {
+      return { matched: true, needsAiCheck: false };
+    }
+  }
+
+  return { matched: false, needsAiCheck: true };
+}

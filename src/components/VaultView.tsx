@@ -373,9 +373,12 @@ export const VaultView: React.FC<VaultViewProps> = ({
             ) : (
               filteredBank.map((q) => {
                 const isPyq = q.source === 'VERIFIED_PYQ';
+                const subjectLabel = q.secondarySubject
+                  ? `${q.subject} × ${q.secondarySubject}`
+                  : q.subject;
                 const metaLabel = `${
                   isPyq && q.year ? `PYQ ${q.year}` : 'ApnaNil AI'
-                } · ${q.subject} · ${q.type} (+${q.marks})`;
+                } · ${subjectLabel} · ${q.type} (+${q.marks})`;
 
                 return (
                   <div

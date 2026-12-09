@@ -18,6 +18,7 @@ import {
   CheckCircle2,
   SlidersHorizontal,
   X,
+  GitBranch,
 } from 'lucide-react';
 import { Question, QuestionType } from '@/types';
 import { GATE_CSE_2027_SUBJECTS } from '@/data/gateSyllabus';
@@ -29,9 +30,11 @@ import {
 import { normalizeQuestionStem } from '@/lib/questionDedupe';
 import { useBackgroundJobs } from '@/context/BackgroundJobsContext';
 import { MathContent } from './MathContent';
+import { MutatePyqSheet } from './MutatePyqSheet';
 
 interface PyqsViewProps {
   onAskPyqInAi: (pyq: GateRPyqItem, cachedAnswer?: string) => void;
+  onAskMutatedInAi?: (question: Question, userAnswer?: string | string[]) => void;
   onStartTimedPyqTest: (
     questions: Question[],
     subjectLabel: string,
@@ -43,13 +46,17 @@ const PAGE_SIZE = 15;
 
 export const PyqsView: React.FC<PyqsViewProps> = ({
   onAskPyqInAi,
+  onAskMutatedInAi,
   onStartTimedPyqTest,
 }) => {
   const {
     profile,
     questionBank,
     pyqSolutions,
+    pyqMutations,
     solvePyqFromTab,
+    mutatePyq,
+    bookmarkQuestion,
     toggleBookmarkQuestion,
     saveAndUpdateNote,
     markActivity,
@@ -71,6 +78,7 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
   const [solveErrors, setSolveErrors] = useState<Record<string, string>>({});
   const [savedNoteIds, setSavedNoteIds] = useState<Set<string>>(new Set());
   const [pyqToast, setPyqToast] = useState<string | null>(null);
+  const [mutatingPyq, setMutatingPyq] = useState<GateRPyqItem | null>(null);
 
   const bookmarkedIds = useMemo(
     () => new Set(questionBank.map((q) => q.id)),
@@ -423,6 +431,15 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
                         ? 'Hide Solution'
                         : 'AI Solution'
                       : 'Solve with AI'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setMutatingPyq(pyq)}
+                    className="h-9 px-3.5 rounded-xl bg-[#ECECFD] hover:bg-[#3A42F8] hover:text-white text-[#3A42F8] text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                  >
+                    <GitBranch className="w-3.5 h-3.5" />
+                    Mutate PYQ
                   </button>
 
                   <a
@@ -813,6 +830,20 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
+      {/* Mode 1: Interactive PYQ Mutation Drawer */}
+      <MutatePyqSheet
+        pyq={mutatingPyq}
+        pyqMutations={pyqMutations}
+        onClose={() => setMutatingPyq(null)}
+        onGenerateMutation={mutatePyq}
+        onSaveToBank={async (mutQ) => {
+          await bookmarkQuestion(mutQ);
+          showPyqToast('Mutated PYQ saved to Question Bank');
+        }}
+        onAskQuestionInAi={(mutQ, ans) => {
+          onAskMutatedInAi?.(mutQ, ans);
+        }}
+      />
     </div>
   );
 };

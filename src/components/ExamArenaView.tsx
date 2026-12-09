@@ -29,6 +29,11 @@ import {
 import { MathMarkdown } from './MathMarkdown';
 import { MermaidDiagram } from './MermaidDiagram';
 import { GateCalculatorModal } from './GateCalculatorModal';
+import {
+  CounterexampleQuickInput,
+  NatPrecisionQuickCheck,
+  StepLockCheckpointPanel,
+} from './EliteArenaWidgets';
 
 export interface ExamArenaSnapshot {
   currentIndex: number;
@@ -413,6 +418,12 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
             {sourceBadge}
           </span>
 
+          {currentQ.secondarySubject && (
+            <span className="px-3 py-1 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[11.5px] font-bold">
+              {currentQ.subject} × {currentQ.secondarySubject} · {currentQ.marks} Marks
+            </span>
+          )}
+
           {loadingBatches && (
             <span className="ml-auto px-3 py-1 rounded-full bg-[#EBF4FF] text-[#3A42F8] text-[11px] font-bold flex items-center gap-1.5 tabular-nums">
               <Loader2 className="w-3 h-3 animate-spin" />
@@ -435,6 +446,35 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
           />
 
           {currentQ.mermaidCode && <MermaidDiagram code={currentQ.mermaidCode} />}
+
+          {/* Mode 2: Counterexample Claim Attack + Optional Typed Counterexample */}
+          {currentQ.eliteMode === 'counterexample' && (
+            <CounterexampleQuickInput
+              question={currentQ}
+              onVerifiedCounterexample={() => {
+                if (currentQ.type === 'MCQ' && typeof currentQ.correctAnswer === 'string') {
+                  hasInteractedRef.current = true;
+                  setAnswers((prev) => ({
+                    ...prev,
+                    [currentQ.id]: String(currentQ.correctAnswer),
+                  }));
+                }
+              }}
+            />
+          )}
+
+          {/* Mode 5: Step-Lock Dry-Run Interactive Checkpoint Tracer */}
+          {currentQ.eliteMode === 'step_lock' &&
+            currentQ.checkpoints &&
+            currentQ.checkpoints.length > 0 && (
+              <StepLockCheckpointPanel
+                question={currentQ}
+                onStepComplete={(finalVal) => {
+                  hasInteractedRef.current = true;
+                  setAnswers((prev) => ({ ...prev, [currentQ.id]: finalVal }));
+                }}
+              />
+            )}
 
           {/* MCQ */}
           {currentQ.type === 'MCQ' && currentQ.options && (
@@ -535,6 +575,7 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
                 inputMode="decimal"
                 value={typeof currentAns === 'string' ? currentAns : ''}
                 onChange={(e) => {
+                  hasInteractedRef.current = true;
                   const cleaned = e.target.value.replace(/[^0-9.-]/g, '');
                   setAnswers((prev) => ({ ...prev, [currentQ.id]: cleaned }));
                 }}
@@ -602,7 +643,7 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
                     {sym}
                   </button>
                 ))}
-                <button
+                  <button
                   type="button"
                   onClick={() => setCalcOpen(true)}
                   className="h-11 rounded-[12px] bg-[#EBF4FF] text-[11px] font-bold text-[#3A42F8]"
@@ -610,6 +651,13 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
                   Calc
                 </button>
               </div>
+
+              {currentQ.eliteMode === 'nat_precision' && (
+                <NatPrecisionQuickCheck
+                  question={currentQ}
+                  userAnswer={currentAns}
+                />
+              )}
             </div>
           )}
 
