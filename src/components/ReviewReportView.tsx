@@ -1,0 +1,453 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import { motion } from 'framer-motion';
+import {
+  ChevronLeft,
+  RotateCcw,
+  MessageSquare,
+  CheckCircle2,
+  XCircle,
+  MinusCircle,
+  Bookmark,
+  AlertTriangle,
+  Sparkles,
+} from 'lucide-react';
+import { MistakeCategory, Question, TestAttempt } from '@/types';
+import {
+  hasAttemptedQuestion,
+  isQuestionCorrect,
+  normalizeAnswerText,
+  optionIndexToLetter,
+  predictGateAirBand,
+} from '@/lib/scoring';
+import { ApnaNilAvatar } from './ApnaNilAvatar';
+import { MathMarkdown } from './MathMarkdown';
+import { MermaidDiagram } from './MermaidDiagram';
+
+interface ReviewReportViewProps {
+  attempt: TestAttempt;
+  onBack: () => void;
+  onTagMistake: (questionId: string, category: MistakeCategory) => void;
+  onAskApnaNil: (question: Question, userAnswer: string | string[] | undefined) => void;
+  onRetakeWrong: (attempt: TestAttempt) => void;
+  onBookmarkQuestion: (question: Question) => void;
+}
+
+const MISTAKE_TYPES: MistakeCategory[] = ['Conceptual', 'Calculation', 'Guessing'];
+
+export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
+  attempt,
+  onBack,
+  onTagMistake,
+  onAskApnaNil,
+  onRetakeWrong,
+  onBookmarkQuestion,
+}) => {
+  const [qIdx, setQIdx] = useState(0);
+
+  useEffect(() => {
+    setQIdx(0);
+  }, [attempt.id]);
+
+  const currentQ = attempt.questions[qIdx] || attempt.questions[0];
+  const userAns = currentQ ? attempt.answers[currentQ.id] : undefined;
+  const attempted = hasAttemptedQuestion(userAns);
+  const correct = currentQ ? isQuestionCorrect(currentQ, userAns) : false;
+
+  const wrongQuestions = attempt.questions.filter(
+    (q) => !isQuestionCorrect(q, attempt.answers[q.id])
+  );
+  const skippedCount = attempt.questions.filter(
+    (q) => !hasAttemptedQuestion(attempt.answers[q.id])
+  ).length;
+  const wrongCount = Math.max(
+    0,
+    attempt.totalQuestions - attempt.correctCount - skippedCount
+  );
+
+  const scoreRatio = attempt.maxScore > 0 ? attempt.score / attempt.maxScore : 0;
+  const airBand = predictGateAirBand(attempt.accuracy, scoreRatio);
+  const avgSecPerQ =
+    attempt.totalQuestions > 0
+      ? Math.round(attempt.timeTakenSec / attempt.totalQuestions)
+      : 0;
+
+  const subjectMap = new Map<string, { total: number; correct: number }>();
+  attempt.questions.forEach((q) => {
+    const prev = subjectMap.get(q.subject) || { total: 0, correct: 0 };
+    prev.total += 1;
+    if (isQuestionCorrect(q, attempt.answers[q.id])) prev.correct += 1;
+    subjectMap.set(q.subject, prev);
+  });
+
+  const mistakeCounts: Record<MistakeCategory, number> = {
+    Conceptual: 0,
+    Calculation: 0,
+    Guessing: 0,
+  };
+  Object.values(attempt.mistakeTags || {}).forEach((tag) => {
+    if (mistakeCounts[tag] !== undefined) mistakeCounts[tag]++;
+  });
+
+  const isOptionSelectedByUser = (letter: string): boolean => {
+    if (!userAns) return false;
+    if (Array.isArray(userAns)) return userAns.includes(letter);
+    return userAns === letter;
+  };
+
+  const isOptionOfficial = (q: Question, letter: string): boolean => {
+    if (Array.isArray(q.correctAnswer)) return q.correctAnswer.includes(letter);
+    return q.correctAnswer === letter;
+  };
+
+  return (
+    <div className="pb-28 md:pb-10 space-y-4 max-w-full min-w-0">
+      <header className="flex items-center justify-between pt-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Back"
+            className="w-10 h-10 rounded-full bg-white border border-black/[0.06] shadow-pill flex items-center justify-center text-[#0E0E12] shrink-0"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+          <div className="min-w-0">
+            <h1 className="text-[20px] font-extrabold tracking-tight text-[#0E0E12] truncate">
+              Test Analysis &amp; Review
+            </h1>
+            <p className="text-[12px] text-[#84889C] truncate">{attempt.title}</p>
+          </div>
+        </div>
+      </header>
+
+      {/* Vibrant Blue-to-Pink Score Summary Banner */}
+      <motion.div
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="hero-gradient rounded-[26px] p-5 text-white shadow-soft space-y-2.5"
+      >
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <p className="text-[24px] font-extrabold tracking-tight tabular-nums">
+            {attempt.score} / {attempt.maxScore} Marks
+          </p>
+          <span className="px-3 py-1 rounded-full bg-white/20 text-[12px] font-bold tabular-nums">
+            {attempt.accuracy}% Accuracy
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2.5 flex-wrap text-[12px] font-semibold text-white/95 tabular-nums">
+          <span>Avg {avgSecPerQ}s / Q</span>
+          <span>•</span>
+          <span>Correct: {attempt.correctCount}</span>
+          <span>•</span>
+          <span>Wrong: {wrongCount}</span>
+          <span>•</span>
+          <span>Skipped: {skippedCount}</span>
+          <span>•</span>
+          <span>{airBand}</span>
+        </div>
+      </motion.div>
+
+      {/* Subject & Mistake Breakdown */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="swiss-card p-4 space-y-2">
+          <p className="text-[13px] font-bold text-[#0E0E12]">Subject Accuracy</p>
+          <div className="space-y-1.5">
+            {Array.from(subjectMap.entries()).map(([sub, stat]) => {
+              const pct = Math.round((stat.correct / stat.total) * 100);
+              return (
+                <div key={sub} className="flex items-center justify-between text-[12px] gap-2">
+                  <span className="font-medium text-[#2B2D38] truncate">{sub}</span>
+                  <span className="font-bold text-[#0E0E12] tabular-nums shrink-0">
+                    {stat.correct}/{stat.total} ({pct}%)
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="swiss-card p-4 space-y-2">
+          <p className="text-[13px] font-bold text-[#0E0E12]">
+            Mistake Diagnosis Tags
+          </p>
+          <div className="grid grid-cols-3 gap-2">
+            {MISTAKE_TYPES.map((cat) => (
+              <div
+                key={cat}
+                className="rounded-[14px] bg-[#F4F5FA] p-2.5 text-center"
+              >
+                <p className="text-[16px] font-extrabold text-[#0E0E12] tabular-nums">
+                  {mistakeCounts[cat]}
+                </p>
+                <p className="text-[11px] font-semibold text-[#84889C]">{cat}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Retake Wrong Only */}
+      {wrongQuestions.length > 0 && (
+        <button
+          type="button"
+          onClick={() => onRetakeWrong(attempt)}
+          className="w-full h-11 rounded-full bg-[#0B0B0F] text-white text-[13.5px] font-semibold flex items-center justify-center gap-2"
+        >
+          <RotateCcw className="w-4 h-4" />
+          Retake Wrong Questions Only ({wrongQuestions.length} Qs)
+        </button>
+      )}
+
+      {/* Question Selector Strip */}
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
+        {attempt.questions.map((q, idx) => {
+          const att = hasAttemptedQuestion(attempt.answers[q.id]);
+          const ok = isQuestionCorrect(q, attempt.answers[q.id]);
+          const active = idx === qIdx;
+          return (
+            <button
+              key={q.id}
+              type="button"
+              onClick={() => setQIdx(idx)}
+              className={`h-8 px-3 rounded-full text-[12px] font-bold shrink-0 border tabular-nums ${
+                ok
+                  ? 'bg-[#E7F8EE] text-[#177A48] border-[#177A48]/20'
+                  : att
+                    ? 'bg-[#FCECF4] text-[#9F1764] border-[#EA36A5]/25'
+                    : 'bg-white text-[#84889C] border-black/[0.06]'
+              } ${active ? 'ring-2 ring-[#3A42F8]' : ''}`}
+            >
+              Q{idx + 1}
+            </button>
+          );
+        })}
+      </div>
+
+      {currentQ && (
+        <div className="space-y-3 min-w-0">
+          {/* 1. Question + Answer Comparison + Step-by-Step KaTeX Solution */}
+          <div className="swiss-card p-5 space-y-3.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <ApnaNilAvatar
+                  size={36}
+                  state={correct ? 'idle' : 'trap-alert'}
+                />
+                <div className="min-w-0">
+                  <p className="text-[14px] font-bold text-[#0E0E12] truncate">
+                    Question {qIdx + 1} • {currentQ.subject} ({currentQ.type})
+                  </p>
+                  <p className="text-[11px] text-[#84889C] truncate">
+                    {currentQ.source === 'VERIFIED_PYQ' && currentQ.year
+                      ? `Verified PYQ ${currentQ.year} ${currentQ.paperSet || ''}`
+                      : 'ApnaNil AI Practice'}{' '}
+                    • {currentQ.topic}
+                  </p>
+                </div>
+              </div>
+
+              <span
+                className={`px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1 shrink-0 ${
+                  correct
+                    ? 'bg-[#E7F8EE] text-[#177A48]'
+                    : attempted
+                      ? 'bg-[#FCECF4] text-[#9F1764]'
+                      : 'bg-[#F4F5FA] text-[#84889C]'
+                }`}
+              >
+                {correct ? (
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                ) : attempted ? (
+                  <XCircle className="w-3.5 h-3.5" />
+                ) : (
+                  <MinusCircle className="w-3.5 h-3.5" />
+                )}
+                {correct ? 'Correct' : attempted ? 'Wrong' : 'Skipped'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div
+                className={`rounded-[16px] p-3 ${
+                  correct ? 'bg-[#E7F8EE]' : attempted ? 'bg-[#FCECF4]' : 'bg-[#F4F5FA]'
+                }`}
+              >
+                <p className="text-[11px] font-medium text-[#84889C]">
+                  Your Answer
+                </p>
+                <p className="text-[14px] font-extrabold text-[#0E0E12] mt-0.5 tabular-nums">
+                  {normalizeAnswerText(userAns)}
+                </p>
+              </div>
+              <div className="rounded-[16px] bg-[#E7F8EE] p-3">
+                <p className="text-[11px] font-medium text-[#177A48]">
+                  Official Answer
+                </p>
+                <p className="text-[14px] font-extrabold text-[#0E0E12] mt-0.5 tabular-nums">
+                  {normalizeAnswerText(currentQ.correctAnswer)}
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-[16px] bg-[#F4F5FA] p-3.5">
+              <MathMarkdown content={currentQ.question} className="text-[13px]" />
+            </div>
+
+            {currentQ.mermaidCode && <MermaidDiagram code={currentQ.mermaidCode} />}
+
+            <div>
+              <p className="text-[12.5px] font-bold text-[#0E0E12] mb-1">
+                Complete Step-by-Step KaTeX Derivation
+              </p>
+              <MathMarkdown content={currentQ.explanation} className="text-[13.5px]" />
+            </div>
+          </div>
+
+          {/* 2. Why Every Wrong Option Fails (Explicit Breakdown) */}
+          <div className="swiss-card p-5 space-y-3">
+            <h3 className="text-[14.5px] font-bold text-[#0E0E12]">
+              Why Every Wrong Option Fails
+            </h3>
+
+            {typeof currentQ.wrongOptionReasons === 'object' &&
+            currentQ.wrongOptionReasons !== null ? (
+              <div className="space-y-2">
+                {(currentQ.options || ['A', 'B', 'C', 'D']).map((optText, idx) => {
+                  const letter = optionIndexToLetter(idx);
+                  const isOfficial = isOptionOfficial(currentQ, letter);
+                  const userPickedWrong = isOptionSelectedByUser(letter) && !isOfficial;
+                  const reasonMap = currentQ.wrongOptionReasons as Record<string, string>;
+                  const reason =
+                    reasonMap[letter] ||
+                    (isOfficial
+                      ? 'Matches the official mathematical derivation.'
+                      : 'Violates key problem preconditions or boundary limits.');
+
+                  return (
+                    <div
+                      key={letter}
+                      className={`rounded-[16px] p-3 border ${
+                        isOfficial
+                          ? 'bg-[#E7F8EE]/80 border-[#177A48]/25'
+                          : userPickedWrong
+                            ? 'bg-[#FCECF4] border-[#EA36A5]/35'
+                            : 'bg-[#F4F5FA] border-black/[0.04]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <span className="text-[12px] font-extrabold text-[#0E0E12]">
+                          Option {letter}
+                        </span>
+                        {isOfficial ? (
+                          <span className="px-2 py-0.5 rounded-full bg-[#177A48] text-white text-[10px] font-bold">
+                            Official Key
+                          </span>
+                        ) : userPickedWrong ? (
+                          <span className="px-2 py-0.5 rounded-full bg-[#EA36A5] text-white text-[10px] font-bold">
+                            Your Choice (Trap)
+                          </span>
+                        ) : (
+                          <span className="text-[10.5px] font-semibold text-[#84889C]">
+                            Distractor
+                          </span>
+                        )}
+                      </div>
+                      {currentQ.options && (
+                        <div className="text-[12px] text-[#2B2D38] mb-1 opacity-80">
+                          <MathMarkdown content={optText} className="text-[12px]" />
+                        </div>
+                      )}
+                      <MathMarkdown content={reason} className="text-[12.5px]" />
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="rounded-[16px] bg-[#FCECF4]/75 p-3.5">
+                <MathMarkdown
+                  content={String(currentQ.wrongOptionReasons || '')}
+                  className="text-[13px]"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* 3. GATE Trap Alert Card (Blue-to-Pink Hero Accent) */}
+          <div className="hero-gradient rounded-[24px] p-4.5 p-5 text-white shadow-soft space-y-1.5">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-white" />
+              <span className="text-[13.5px] font-bold">GATE Trap Alert</span>
+            </div>
+            <MathMarkdown
+              content={currentQ.gateTrap}
+              inverse
+              className="text-[13px]"
+            />
+          </div>
+
+          {/* 4. Exam Tip & Shortcut Formula Tile + Mistake Tagging */}
+          <div className="swiss-card p-5 space-y-3">
+            <div className="rounded-[18px] bg-[#EBF4FF] p-3.5 space-y-1">
+              <p className="text-[12px] font-bold text-[#3A42F8] flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5" />
+                Exam Tip &amp; Shortcut Formula (Safe vs Dangerous Bounds)
+              </p>
+              <MathMarkdown
+                content={currentQ.shortcutFormula}
+                className="text-[13px]"
+              />
+            </div>
+
+            {!correct && (
+              <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                <span className="text-[11.5px] font-semibold text-[#84889C] mr-1">
+                  Diagnose Error:
+                </span>
+                {MISTAKE_TYPES.map((cat) => {
+                  const selected = attempt.mistakeTags?.[currentQ.id] === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => onTagMistake(currentQ.id, cat)}
+                      className={`h-7 px-3 rounded-full text-[11px] font-bold border ${
+                        selected
+                          ? 'bg-[#0B0B0F] text-white border-[#0B0B0F]'
+                          : 'bg-[#F4F5FA] text-[#2B2D38] border-transparent'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
+              <button
+                type="button"
+                onClick={() => onBookmarkQuestion({ ...currentQ, bookmarked: true })}
+                className="h-9 px-3.5 rounded-full bg-[#F4F5FA] text-[#0E0E12] text-[12px] font-semibold flex items-center gap-1.5"
+              >
+                <Bookmark className="w-3.5 h-3.5 text-[#3A42F8]" />
+                Save to Question Bank
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onAskApnaNil(currentQ, userAns)}
+                className="h-9 px-4 rounded-full bg-[#0B0B0F] text-white text-[12px] font-semibold flex items-center gap-1.5"
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                Ask ApnaNil About This Q
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

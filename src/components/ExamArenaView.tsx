@@ -1,0 +1,675 @@
+'use client';
+
+import React, { useState, useEffect, useRef } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import {
+  ChevronLeft,
+  Clock,
+  Calculator,
+  LayoutGrid,
+  Delete,
+  ArrowRight,
+  Bookmark,
+  Check,
+  X,
+  Loader2,
+  Eraser,
+} from 'lucide-react';
+import { Question, TestConfig } from '@/types';
+import {
+  formatTimerMMSS,
+  getNegativeMarkForQuestion,
+  hasAttemptedQuestion,
+  optionIndexToLetter,
+} from '@/lib/scoring';
+import { MathMarkdown } from './MathMarkdown';
+import { MermaidDiagram } from './MermaidDiagram';
+import { GateCalculatorModal } from './GateCalculatorModal';
+
+interface ExamArenaViewProps {
+  config: TestConfig;
+  questions: Question[];
+  totalTargetCount: number;
+  loadingBatches: boolean;
+  loadedBatches: number;
+  totalBatches: number;
+  onExit: () => void;
+  onSubmitTest: (result: {
+    answers: Record<string, string | string[]>;
+    questionTimes: Record<string, number>;
+    markedForReview: string[];
+    timeTakenSec: number;
+  }) => void;
+}
+
+export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
+  config,
+  questions,
+  totalTargetCount,
+  loadingBatches,
+  loadedBatches,
+  totalBatches,
+  onExit,
+  onSubmitTest,
+}) => {
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [visitedIds, setVisitedIds] = useState<string[]>([]);
+  const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
+  const [markedIds, setMarkedIds] = useState<string[]>([]);
+  const [questionTimes, setQuestionTimes] = useState<Record<string, number>>({});
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [calcOpen, setCalcOpen] = useState(false);
+  const [summaryModalOpen, setSummaryModalOpen] = useState(false);
+
+  const totalSec = config.durationMinutes * 60;
+  const [remainingSec, setRemainingSec] = useState(totalSec);
+  const qStartRef = useRef<number>(Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setRemainingSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const currentQ = questions[currentIndex];
+
+  useEffect(() => {
+    if (!currentQ) return;
+    setVisitedIds((prev) =>
+      prev.includes(currentQ.id) ? prev : [...prev, currentQ.id]
+    );
+    qStartRef.current = Date.now();
+  }, [currentQ]);
+
+  const recordTimeForCurrent = () => {
+    if (!currentQ) return questionTimes;
+    const spent = Math.max(1, Math.round((Date.now() - qStartRef.current) / 1000));
+    const next = {
+      ...questionTimes,
+      [currentQ.id]: (questionTimes[currentQ.id] || 0) + spent,
+    };
+    setQuestionTimes(next);
+    qStartRef.current = Date.now();
+    return next;
+  };
+
+  useEffect(() => {
+    if (remainingSec === 0 && questions.length > 0) {
+      onSubmitTest({
+        answers,
+        questionTimes,
+        markedForReview: markedIds,
+        timeTakenSec: totalSec,
+      });
+    }
+  }, [
+    remainingSec,
+    questions.length,
+    answers,
+    questionTimes,
+    markedIds,
+    totalSec,
+    onSubmitTest,
+  ]);
+
+  if (!currentQ) {
+    return (
+      <div className="min-h-dvh app-bg flex flex-col items-center justify-center px-4 text-center">
+        <div className="swiss-card p-6 max-w-[360px] w-full flex flex-col items-center">
+          <Loader2 className="w-8 h-8 animate-spin text-[#3A42F8] mb-3" />
+          <h2 className="text-[17px] font-bold text-[#0E0E12]">
+            Preparing GATE CBT Arena
+          </h2>
+          <p className="text-[12.5px] text-[#84889C] mt-1">
+            Fetching Batch 1 (Q1–Q5) in parallel...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const currentAns = answers[currentQ.id];
+  const isMarked = markedIds.includes(currentQ.id);
+  const elapsedSec = Math.max(1, totalSec - remainingSec);
+
+  const handleClearResponse = () => {
+    setAnswers((prev) => {
+      const next = { ...prev };
+      delete next[currentQ.id];
+      return next;
+    });
+  };
+
+  const handleMarkAndNext = () => {
+    recordTimeForCurrent();
+    setMarkedIds((prev) =>
+      prev.includes(currentQ.id) ? prev : [...prev, currentQ.id]
+    );
+    if (currentIndex < questions.length - 1) {
+      setCurrentIndex((i) => i + 1);
+    } else {
+      setSummaryModalOpen(true);
+    }
+  };
+
+  const handleSaveAndNext = () => {
+    recordTimeForCurrent();
+    if (currentIndex < questions.length - 1) {
+      setCurrentIndex((i) => i + 1);
+    } else {
+      setSummaryModalOpen(true);
+    }
+  };
+
+  const handleNatKey = (key: string) => {
+    const cur = typeof currentAns === 'string' ? currentAns : '';
+    let next = cur;
+    if (key === 'CLEAR') next = '';
+    else if (key === 'BACK') next = cur.slice(0, -1);
+    else if (key === '-') next = cur.startsWith('-') ? cur.slice(1) : `-${cur}`;
+    else if (key === '.') {
+      if (!cur.includes('.')) next = cur === '' || cur === '-' ? `${cur}0.` : `${cur}.`;
+    } else if (cur.length < 14) {
+      next = cur + key;
+    }
+    setAnswers((prev) => ({ ...prev, [currentQ.id]: next }));
+  };
+
+  const neg = getNegativeMarkForQuestion(currentQ);
+  const markingLabel =
+    currentQ.type === 'MCQ'
+      ? `MCQ • +${currentQ.marks} / -${neg}`
+      : `${currentQ.type} • +${currentQ.marks} / 0`;
+
+  const sourceBadge =
+    currentQ.source === 'VERIFIED_PYQ' && currentQ.year
+      ? `Verified PYQ ${currentQ.year}${currentQ.paperSet ? ` ${currentQ.paperSet}` : ''}`
+      : 'ApnaNil AI Practice';
+
+  // Official GATE Summary Counts
+  const answeredAndMarked = questions.filter(
+    (q) => hasAttemptedQuestion(answers[q.id]) && markedIds.includes(q.id)
+  ).length;
+  const answeredOnly = questions.filter(
+    (q) => hasAttemptedQuestion(answers[q.id]) && !markedIds.includes(q.id)
+  ).length;
+  const markedOnly = questions.filter(
+    (q) => !hasAttemptedQuestion(answers[q.id]) && markedIds.includes(q.id)
+  ).length;
+  const notVisited = questions.filter((q) => !visitedIds.includes(q.id)).length;
+  const notAnswered = Math.max(
+    0,
+    questions.length - answeredOnly - answeredAndMarked - markedOnly - notVisited
+  );
+
+  return (
+    <div className="min-h-dvh app-bg pb-28">
+      <div className="max-w-[760px] mx-auto px-4 pt-[max(0.75rem,env(safe-area-inset-top))] space-y-3">
+        {/* Exam Header */}
+        <header className="flex items-center justify-between gap-2 py-1">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={onExit}
+              aria-label="Exit test"
+              className="w-10 h-10 rounded-full bg-white border border-black/[0.06] shadow-pill flex items-center justify-center text-[#0E0E12] shrink-0"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-[16px] sm:text-[18px] font-extrabold tracking-tight text-[#0E0E12] truncate">
+                {config.title}
+              </h1>
+              <p className="text-[11.5px] text-[#84889C] truncate">
+                {currentQ.subject} • {currentQ.topic}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="h-9 px-3 rounded-full bg-white border border-black/[0.06] text-[12px] font-bold text-[#0E0E12] flex items-center gap-1.5 tabular-nums shadow-sm">
+              <Clock className="w-3.5 h-3.5 text-[#3A42F8]" />
+              {formatTimerMMSS(remainingSec)}
+            </span>
+
+            <button
+              type="button"
+              onClick={() => setCalcOpen(true)}
+              aria-label="Open Scientific Calculator"
+              className="w-9 h-9 rounded-full bg-[#EBF4FF] text-[#3A42F8] flex items-center justify-center"
+            >
+              <Calculator className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Open Question Palette"
+              className="h-9 pl-2.5 pr-2 rounded-full bg-white border border-black/[0.06] flex items-center gap-1.5 shadow-sm"
+            >
+              <LayoutGrid className="w-4 h-4 text-[#0E0E12]" />
+              <span className="px-1.5 py-0.5 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[11px] font-bold tabular-nums">
+                {questions.length}
+              </span>
+            </button>
+          </div>
+        </header>
+
+        {/* Question Meta Strip */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="px-3 py-1 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[12px] font-bold tabular-nums">
+            Q {currentIndex + 1} / {totalTargetCount}
+          </span>
+          <span className="px-3 py-1 rounded-full bg-[#E7F8EE] text-[#177A48] text-[12px] font-bold tabular-nums">
+            {markingLabel}
+          </span>
+          <span
+            className={`px-3 py-1 rounded-full text-[11.5px] font-bold ${
+              currentQ.source === 'VERIFIED_PYQ'
+                ? 'bg-[#FCECF4] text-[#9F1764]'
+                : 'bg-white text-[#2B2D38] border border-black/[0.06]'
+            }`}
+          >
+            {sourceBadge}
+          </span>
+
+          {loadingBatches && (
+            <span className="ml-auto px-3 py-1 rounded-full bg-[#EBF4FF] text-[#3A42F8] text-[11px] font-bold flex items-center gap-1.5 tabular-nums">
+              <Loader2 className="w-3 h-3 animate-spin" />
+              Loaded {questions.length}/{totalTargetCount} Qs ({loadedBatches}/{totalBatches})
+            </span>
+          )}
+        </div>
+
+        {/* Question Card */}
+        <motion.div
+          key={currentQ.id}
+          initial={{ opacity: 0, x: 6 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ duration: 0.16 }}
+          className="swiss-card p-5 space-y-4"
+        >
+          <MathMarkdown content={currentQ.question} />
+
+          {currentQ.mermaidCode && <MermaidDiagram code={currentQ.mermaidCode} />}
+
+          {/* MCQ */}
+          {currentQ.type === 'MCQ' && currentQ.options && (
+            <div className="space-y-2.5 pt-1">
+              {currentQ.options.map((optText, idx) => {
+                const letter = optionIndexToLetter(idx);
+                const selected = currentAns === letter;
+                return (
+                  <button
+                    key={letter}
+                    type="button"
+                    onClick={() =>
+                      setAnswers((prev) => ({ ...prev, [currentQ.id]: letter }))
+                    }
+                    className={`w-full p-3.5 rounded-[18px] border text-left flex items-start gap-3 transition-colors ${
+                      selected
+                        ? 'bg-[#ECECFD] border-[#3A42F8]/35'
+                        : 'bg-[#F4F5FA]/80 border-black/[0.04] hover:bg-[#ECECFD]/45'
+                    }`}
+                  >
+                    <span
+                      className={`w-7 h-7 rounded-full text-[12px] font-bold flex items-center justify-center shrink-0 mt-0.5 ${
+                        selected
+                          ? 'bg-[#0B0B0F] text-white'
+                          : 'bg-white text-[#0E0E12] border border-black/[0.08]'
+                      }`}
+                    >
+                      {letter}
+                    </span>
+                    <div className="flex-1 min-w-0 text-[13.5px]">
+                      <MathMarkdown content={optText} className="text-[13.5px]" />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* MSQ */}
+          {currentQ.type === 'MSQ' && currentQ.options && (
+            <div className="space-y-2.5 pt-1">
+              <div className="rounded-[14px] bg-[#EBF4FF] px-3 py-2 text-[11.5px] font-semibold text-[#2648B8]">
+                MSQ Rule: Full marks only if ALL and ONLY correct options are selected (zero negative marking).
+              </div>
+              {currentQ.options.map((optText, idx) => {
+                const letter = optionIndexToLetter(idx);
+                const selectedList = Array.isArray(currentAns) ? currentAns : [];
+                const selected = selectedList.includes(letter);
+                return (
+                  <button
+                    key={letter}
+                    type="button"
+                    onClick={() => {
+                      const next = selected
+                        ? selectedList.filter((l) => l !== letter)
+                        : [...selectedList, letter];
+                      setAnswers((prev) => ({ ...prev, [currentQ.id]: next }));
+                    }}
+                    className={`w-full p-3.5 rounded-[18px] border text-left flex items-start gap-3 transition-colors ${
+                      selected
+                        ? 'bg-[#EBF4FF] border-[#3A42F8]/35'
+                        : 'bg-[#F4F5FA]/80 border-black/[0.04] hover:bg-[#EBF4FF]/45'
+                    }`}
+                  >
+                    <span
+                      className={`w-7 h-7 rounded-[10px] text-[12px] font-bold flex items-center justify-center shrink-0 mt-0.5 ${
+                        selected
+                          ? 'bg-[#3A42F8] text-white'
+                          : 'bg-white text-[#0E0E12] border border-black/[0.08]'
+                      }`}
+                    >
+                      {selected ? <Check className="w-4 h-4" /> : letter}
+                    </span>
+                    <div className="flex-1 min-w-0 text-[13.5px]">
+                      <MathMarkdown content={optText} className="text-[13.5px]" />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* NAT + Virtual Numeric Keypad */}
+          {currentQ.type === 'NAT' && (
+            <div className="space-y-3 pt-1 max-w-[360px]">
+              <input
+                type="text"
+                inputMode="decimal"
+                value={typeof currentAns === 'string' ? currentAns : ''}
+                onChange={(e) => {
+                  const cleaned = e.target.value.replace(/[^0-9.-]/g, '');
+                  setAnswers((prev) => ({ ...prev, [currentQ.id]: cleaned }));
+                }}
+                placeholder="Enter numeric value"
+                aria-label="Numerical Answer Display"
+                className="w-full h-12 px-4 rounded-[16px] bg-[#F4F5FA] border border-black/[0.06] text-[20px] font-extrabold text-[#0E0E12] outline-none tabular-nums"
+              />
+
+              <div className="grid grid-cols-4 gap-2 bg-[#F4F5FA]/70 p-2 rounded-[20px] border border-black/[0.04]">
+                {['1', '2', '3'].map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => handleNatKey(d)}
+                    className="h-11 rounded-[12px] bg-white border border-black/[0.06] text-[16px] font-bold text-[#0E0E12] shadow-sm active:scale-95"
+                  >
+                    {d}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => handleNatKey('BACK')}
+                  aria-label="Backspace"
+                  className="row-span-2 rounded-[12px] bg-white border border-black/[0.06] flex items-center justify-center text-[#0E0E12] shadow-sm active:scale-95"
+                >
+                  <Delete className="w-5 h-5" />
+                </button>
+
+                {['4', '5', '6'].map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => handleNatKey(d)}
+                    className="h-11 rounded-[12px] bg-white border border-black/[0.06] text-[16px] font-bold text-[#0E0E12] shadow-sm active:scale-95"
+                  >
+                    {d}
+                  </button>
+                ))}
+
+                {['7', '8', '9'].map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => handleNatKey(d)}
+                    className="h-11 rounded-[12px] bg-white border border-black/[0.06] text-[16px] font-bold text-[#0E0E12] shadow-sm active:scale-95"
+                  >
+                    {d}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => handleNatKey('CLEAR')}
+                  className="h-11 rounded-[12px] bg-white border border-black/[0.06] text-[14px] font-bold text-[#9F1764] shadow-sm active:scale-95"
+                >
+                  Clear
+                </button>
+
+                {['.', '0', '-'].map((sym) => (
+                  <button
+                    key={sym}
+                    type="button"
+                    onClick={() => handleNatKey(sym)}
+                    className="h-11 rounded-[12px] bg-white border border-black/[0.06] text-[17px] font-bold text-[#0E0E12] shadow-sm active:scale-95"
+                  >
+                    {sym}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setCalcOpen(true)}
+                  className="h-11 rounded-[12px] bg-[#EBF4FF] text-[11px] font-bold text-[#3A42F8]"
+                >
+                  Calc
+                </button>
+              </div>
+            </div>
+          )}
+        </motion.div>
+      </div>
+
+      {/* Official Sticky Bottom Control Bar */}
+      <div className="fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-black/[0.05] px-3 py-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))]">
+        <div className="max-w-[760px] mx-auto flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleClearResponse}
+            title="Clear Response"
+            className="h-11 px-3 rounded-full bg-[#F4F5FA] text-[12px] font-semibold text-[#2B2D38] flex items-center gap-1 shrink-0"
+          >
+            <Eraser className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Clear Response</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleMarkAndNext}
+            className={`h-11 px-3.5 rounded-full text-[12px] font-semibold flex items-center gap-1.5 shrink-0 border ${
+              isMarked
+                ? 'bg-[#ECECFD] text-[#3A42F8] border-[#3A42F8]/25'
+                : 'bg-[#F4F5FA] text-[#2B2D38] border-transparent'
+            }`}
+          >
+            <Bookmark className="w-3.5 h-3.5" />
+            <span>Mark &amp; Next</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSaveAndNext}
+            className="flex-1 h-11 px-4 rounded-full bg-[#0B0B0F] text-white text-[13px] font-semibold flex items-center justify-center gap-1.5 active:scale-[0.99]"
+          >
+            <span>Save &amp; Next</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSummaryModalOpen(true)}
+            className="h-11 px-3.5 rounded-full bg-[#FCECF4] text-[#9F1764] text-[12px] font-bold shrink-0"
+          >
+            Submit
+          </button>
+        </div>
+      </div>
+
+      {/* Question Palette Drawer */}
+      <AnimatePresence>
+        {paletteOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-black/30 backdrop-blur-[2px] flex items-end justify-center"
+            onClick={() => setPaletteOpen(false)}
+          >
+            <motion.div
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              transition={{ type: 'spring', damping: 28, stiffness: 320 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[460px] bg-white rounded-t-[30px] p-5 pb-7 shadow-floating max-h-[82dvh] overflow-y-auto"
+            >
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-[18px] font-bold text-[#0E0E12]">
+                  Question Palette
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setPaletteOpen(false)}
+                  className="w-8 h-8 rounded-full bg-[#F4F5FA] flex items-center justify-center"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-5 gap-2 mb-5">
+                {questions.map((q, idx) => {
+                  const ans = hasAttemptedQuestion(answers[q.id]);
+                  const mk = markedIds.includes(q.id);
+                  const active = idx === currentIndex;
+                  return (
+                    <button
+                      key={q.id}
+                      type="button"
+                      onClick={() => {
+                        recordTimeForCurrent();
+                        setCurrentIndex(idx);
+                        setPaletteOpen(false);
+                      }}
+                      className={`h-11 rounded-[14px] text-[13px] font-bold tabular-nums border ${
+                        mk
+                          ? 'bg-[#ECECFD] text-[#3A42F8] border-[#3A42F8]/35'
+                          : ans
+                            ? 'bg-[#0B0B0F] text-white border-[#0B0B0F]'
+                            : 'bg-[#F4F5FA] text-[#2B2D38] border-transparent'
+                      } ${active ? 'ring-2 ring-[#EA36A5] ring-offset-1' : ''}`}
+                    >
+                      {idx + 1}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPaletteOpen(false);
+                  setSummaryModalOpen(true);
+                }}
+                className="w-full h-12 rounded-full bg-[#0B0B0F] text-white font-semibold text-[14px]"
+              >
+                Review Exam Summary &amp; Submit
+              </button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Official Exam Summary Confirmation Modal */}
+      <AnimatePresence>
+        {summaryModalOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px] flex items-center justify-center p-4"
+            onClick={() => setSummaryModalOpen(false)}
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[400px] bg-white rounded-[28px] p-5 shadow-floating space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-[18px] font-bold text-[#0E0E12]">
+                  Exam Summary Confirmation
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setSummaryModalOpen(false)}
+                  className="w-8 h-8 rounded-full bg-[#F4F5FA] flex items-center justify-center"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="space-y-2 text-[13px]">
+                {[
+                  { label: 'Answered', val: answeredOnly, bg: 'bg-[#E7F8EE] text-[#177A48]' },
+                  { label: 'Not Answered', val: notAnswered, bg: 'bg-[#FCECF4] text-[#9F1764]' },
+                  { label: 'Marked for Review', val: markedOnly, bg: 'bg-[#ECECFD] text-[#3A42F8]' },
+                  {
+                    label: 'Answered & Marked for Review',
+                    val: answeredAndMarked,
+                    bg: 'bg-[#EBF4FF] text-[#2648B8]',
+                  },
+                  { label: 'Not Visited', val: notVisited, bg: 'bg-[#F4F5FA] text-[#84889C]' },
+                ].map((row) => (
+                  <div
+                    key={row.label}
+                    className="flex items-center justify-between px-3.5 py-2.5 rounded-[16px] bg-[#F4F5FA]/70"
+                  >
+                    <span className="font-semibold text-[#2B2D38]">{row.label}</span>
+                    <span
+                      className={`min-w-[32px] px-2.5 py-0.5 rounded-full text-center font-bold tabular-nums ${row.bg}`}
+                    >
+                      {row.val}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setSummaryModalOpen(false)}
+                  className="h-11 rounded-full bg-[#F4F5FA] text-[#0E0E12] text-[13px] font-semibold"
+                >
+                  Resume Test
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const updatedTimes = recordTimeForCurrent();
+                    setSummaryModalOpen(false);
+                    onSubmitTest({
+                      answers,
+                      questionTimes: updatedTimes,
+                      markedForReview: markedIds,
+                      timeTakenSec: elapsedSec,
+                    });
+                  }}
+                  className="h-11 rounded-full bg-[#0B0B0F] text-white text-[13px] font-semibold"
+                >
+                  Confirm Submit
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Official GATE Scientific Calculator */}
+      <GateCalculatorModal open={calcOpen} onClose={() => setCalcOpen(false)} />
+    </div>
+  );
+};

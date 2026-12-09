@@ -1,0 +1,533 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { X, SlidersHorizontal, Plus, LogOut, Download, Settings } from 'lucide-react';
+import { AISkill, SkillColorTone, UserProfile } from '@/types';
+import {
+  BeforeInstallPromptEvent,
+  isRunningStandalone,
+  triggerApkOrPwaInstall,
+} from '@/lib/pwaInstall';
+
+/* -------------------------------------------------------------------------- */
+/* Clean Settings Modal (Personalization, Language, Diagrams, APK, Account)   */
+/* -------------------------------------------------------------------------- */
+interface SettingsModalProps {
+  open: boolean;
+  profile: UserProfile;
+  userLabel?: string | null;
+  onClose: () => void;
+  onUpdateProfile: (next: UserProfile) => void;
+  onOpenPersonalization: () => void;
+  onSignOut: () => void;
+}
+
+export const SettingsModal: React.FC<SettingsModalProps> = ({
+  open,
+  profile,
+  userLabel,
+  onClose,
+  onUpdateProfile,
+  onOpenPersonalization,
+  onSignOut,
+}) => {
+  const [standalone, setStandalone] = useState(false);
+  const [deferredPrompt, setDeferredPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null);
+  const [guideOpen, setGuideOpen] = useState(false);
+
+  useEffect(() => {
+    setStandalone(isRunningStandalone());
+    const handler = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          className="fixed inset-0 z-50 bg-black/30 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={onClose}
+        >
+          <motion.div
+            initial={{ y: 40, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 40, opacity: 0 }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[430px] bg-white rounded-t-[30px] sm:rounded-[28px] p-5 pb-7 shadow-floating space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-full bg-[#ECECFD] text-[#3A42F8] flex items-center justify-center">
+                  <Settings className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-[17px] font-bold text-[#0E0E12]">
+                    App Settings
+                  </h3>
+                  <p className="text-[11.5px] text-[#84889C]">
+                    SubQ AIR 10 Engine &amp; Account Preferences
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-8 h-8 rounded-full bg-[#F4F5FA] flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              {/* Language */}
+              <div className="flex items-center justify-between p-3.5 rounded-[18px] bg-[#F4F5FA]">
+                <div>
+                  <p className="text-[13px] font-bold text-[#0E0E12]">Language</p>
+                  <p className="text-[11px] text-[#84889C]">
+                    Explanations in English or Hinglish
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateProfile({
+                      ...profile,
+                      language: profile.language === 'English' ? 'Hinglish' : 'English',
+                    })
+                  }
+                  className="h-8 px-3.5 rounded-full bg-white text-[12px] font-bold text-[#3A42F8] shadow-sm"
+                >
+                  {profile.language}
+                </button>
+              </div>
+
+              {/* Visual Diagrams Toggle */}
+              <div className="flex items-center justify-between p-3.5 rounded-[18px] bg-[#F4F5FA]">
+                <div>
+                  <p className="text-[13px] font-bold text-[#0E0E12]">
+                    Visual Diagrams
+                  </p>
+                  <p className="text-[11px] text-[#84889C]">
+                    Mermaid flowcharts &amp; trace trees
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateProfile({
+                      ...profile,
+                      diagramMode:
+                        profile.diagramMode === 'Visual Diagrams ON'
+                          ? 'Skip Diagrams'
+                          : 'Visual Diagrams ON',
+                    })
+                  }
+                  className={`h-8 px-3 rounded-full text-[11.5px] font-bold shadow-sm ${
+                    profile.diagramMode === 'Visual Diagrams ON'
+                      ? 'bg-[#EBF4FF] text-[#2648B8]'
+                      : 'bg-white text-[#84889C]'
+                  }`}
+                >
+                  {profile.diagramMode === 'Visual Diagrams ON' ? 'ON' : 'Skipped'}
+                </button>
+              </div>
+
+              {/* Response Mode Toggle */}
+              <div className="flex items-center justify-between p-3.5 rounded-[18px] bg-[#F4F5FA]">
+                <div>
+                  <p className="text-[13px] font-bold text-[#0E0E12]">
+                    Teaching Depth
+                  </p>
+                  <p className="text-[11px] text-[#84889C]">
+                    Professor (full derivation) vs Sprint
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateProfile({
+                      ...profile,
+                      responseMode:
+                        profile.responseMode === 'AIR 10 Professor'
+                          ? 'Sprint Fast'
+                          : 'AIR 10 Professor',
+                    })
+                  }
+                  className="h-8 px-3 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[11.5px] font-bold"
+                >
+                  {profile.responseMode === 'AIR 10 Professor' ? 'Professor' : 'Sprint'}
+                </button>
+              </div>
+
+              {/* Personalization Button */}
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenPersonalization();
+                }}
+                className="w-full h-11 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[13px] font-bold flex items-center justify-center gap-2"
+              >
+                <SlidersHorizontal className="w-4 h-4" />
+                Edit Sprint Personalization (Day {profile.sprintDay}/50)
+              </button>
+
+              {/* Download APK (Hidden in standalone PWA/APK) */}
+              {!standalone && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    triggerApkOrPwaInstall({
+                      deferredPrompt,
+                      onPromptUsed: () => setDeferredPrompt(null),
+                      onShowGuide: () => setGuideOpen(!guideOpen),
+                    })
+                  }
+                  className="w-full h-11 rounded-full bg-[#0B0B0F] text-white text-[13px] font-semibold flex items-center justify-center gap-2"
+                >
+                  <Download className="w-4 h-4" />
+                  Download Android APK / Install App
+                </button>
+              )}
+
+              {guideOpen && (
+                <p className="rounded-[14px] bg-[#EBF4FF] p-3 text-[12px] text-[#2648B8]">
+                  In your mobile browser menu, tap <strong>Install app</strong> or{' '}
+                  <strong>Add to Home Screen</strong> for full-screen standalone mode.
+                </p>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                onSignOut();
+                onClose();
+              }}
+              className="w-full h-11 rounded-full bg-[#FCECF4] text-[#9F1764] text-[13px] font-semibold flex items-center justify-center gap-2"
+            >
+              <LogOut className="w-4 h-4" />
+              Sign out ({userLabel || 'Aspirant'})
+            </button>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+/* -------------------------------------------------------------------------- */
+/* Personalization Modal                                                      */
+/* -------------------------------------------------------------------------- */
+interface PersonalizationModalProps {
+  open: boolean;
+  profile: UserProfile;
+  onClose: () => void;
+  onSave: (next: UserProfile) => void;
+}
+
+export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
+  open,
+  profile,
+  onClose,
+  onSave,
+}) => {
+  const [targetRank, setTargetRank] = useState(profile.targetRank);
+  const [focusSubject, setFocusSubject] = useState(profile.focusSubject);
+  const [weakInput, setWeakInput] = useState(profile.weakSubjects.join(', '));
+  const [sprintDay, setSprintDay] = useState(profile.sprintDay);
+  const [dailyGoalHours, setDailyGoalHours] = useState(profile.dailyGoalHours);
+
+  useEffect(() => {
+    setTargetRank(profile.targetRank);
+    setFocusSubject(profile.focusSubject);
+    setWeakInput(profile.weakSubjects.join(', '));
+    setSprintDay(profile.sprintDay);
+    setDailyGoalHours(profile.dailyGoalHours);
+  }, [profile, open]);
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          className="fixed inset-0 z-50 bg-black/30 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={onClose}
+        >
+          <motion.div
+            initial={{ y: 40, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 40, opacity: 0 }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[430px] bg-white rounded-t-[30px] sm:rounded-[28px] p-5 pb-7 shadow-floating space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-full bg-[#FCECF4] text-[#EA36A5] flex items-center justify-center">
+                  <SlidersHorizontal className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-[17px] font-bold text-[#0E0E12]">
+                    Sprint Personalization
+                  </h3>
+                  <p className="text-[11.5px] text-[#84889C]">
+                    Saved in real time to Firestore
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-8 h-8 rounded-full bg-[#F4F5FA] flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="text-[11.5px] font-semibold text-[#84889C] block mb-1">
+                  Target Rank &amp; Score
+                </label>
+                <input
+                  type="text"
+                  value={targetRank}
+                  onChange={(e) => setTargetRank(e.target.value)}
+                  className="w-full h-11 px-3.5 rounded-[16px] bg-[#F4F5FA] text-[13px] font-semibold text-[#0E0E12] outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="text-[11.5px] font-semibold text-[#84889C] block mb-1">
+                    Sprint Day (1–50)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={sprintDay}
+                    onChange={(e) =>
+                      setSprintDay(Math.max(1, Math.min(50, Number(e.target.value) || 1)))
+                    }
+                    className="w-full h-11 px-3.5 rounded-[16px] bg-[#F4F5FA] text-[13px] font-bold text-[#0E0E12] outline-none tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11.5px] font-semibold text-[#84889C] block mb-1">
+                    Daily Goal (Hours)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={16}
+                    value={dailyGoalHours}
+                    onChange={(e) =>
+                      setDailyGoalHours(
+                        Math.max(1, Math.min(16, Number(e.target.value) || 6))
+                      )
+                    }
+                    className="w-full h-11 px-3.5 rounded-[16px] bg-[#F4F5FA] text-[13px] font-bold text-[#0E0E12] outline-none tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[11.5px] font-semibold text-[#84889C] block mb-1">
+                  Today&apos;s Focus Subject
+                </label>
+                <input
+                  type="text"
+                  value={focusSubject}
+                  onChange={(e) => setFocusSubject(e.target.value)}
+                  className="w-full h-11 px-3.5 rounded-[16px] bg-[#F4F5FA] text-[13px] font-semibold text-[#0E0E12] outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="text-[11.5px] font-semibold text-[#84889C] block mb-1">
+                  Weak Subjects (comma separated)
+                </label>
+                <input
+                  type="text"
+                  value={weakInput}
+                  onChange={(e) => setWeakInput(e.target.value)}
+                  className="w-full h-11 px-3.5 rounded-[16px] bg-[#F4F5FA] text-[13px] text-[#0E0E12] outline-none"
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                const startMs = Date.now() - Math.max(0, sprintDay - 1) * 86400000;
+                onSave({
+                  ...profile,
+                  targetRank: targetRank.trim() || 'AIR 1–10 (90+ / 100)',
+                  focusSubject: focusSubject.trim() || 'OS & Algo',
+                  weakSubjects: weakInput
+                    .split(',')
+                    .map((s) => s.trim())
+                    .filter(Boolean)
+                    .slice(0, 12),
+                  sprintDay,
+                  sprintStartDate: new Date(startMs).toISOString().slice(0, 10),
+                  dailyGoalHours,
+                });
+                onClose();
+              }}
+              className="w-full h-11 rounded-full bg-[#0B0B0F] text-white text-[13.5px] font-semibold"
+            >
+              Save Personalization
+            </button>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+/* -------------------------------------------------------------------------- */
+/* Add Custom Skill Modal                                                     */
+/* -------------------------------------------------------------------------- */
+interface AddSkillModalProps {
+  open: boolean;
+  onClose: () => void;
+  onAddSkill: (skill: AISkill) => void;
+}
+
+export const AddSkillModal: React.FC<AddSkillModalProps> = ({
+  open,
+  onClose,
+  onAddSkill,
+}) => {
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [prompt, setPrompt] = useState('');
+  const [tone, setTone] = useState<SkillColorTone>('ice');
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim() || !prompt.trim()) return;
+    onAddSkill({
+      id: `custom-${Date.now()}`,
+      name: name.trim(),
+      description: description.trim() || 'Custom GATE CSE 2027 skill',
+      prompt: prompt.trim(),
+      colorTone: tone,
+      isCustom: true,
+    });
+    setName('');
+    setDescription('');
+    setPrompt('');
+    onClose();
+  };
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          className="fixed inset-0 z-50 bg-black/30 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={onClose}
+        >
+          <motion.div
+            initial={{ y: 40, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 40, opacity: 0 }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[430px] bg-white rounded-t-[30px] sm:rounded-[28px] p-5 pb-7 shadow-floating"
+          >
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 rounded-full bg-[#EBF4FF] text-[#3A42F8] flex items-center justify-center">
+                  <Plus className="w-4 h-4" />
+                </div>
+                <h3 className="text-[17px] font-bold text-[#0E0E12]">
+                  Add Custom Skill
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-8 h-8 rounded-full bg-[#F4F5FA] flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-3">
+              <input
+                type="text"
+                required
+                placeholder="Skill Name (e.g., C Pointer Memory Trace)"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="w-full h-11 px-3.5 rounded-[16px] bg-[#F4F5FA] text-[13px] text-[#0E0E12] outline-none"
+              />
+
+              <input
+                type="text"
+                placeholder="Short subtitle"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                className="w-full h-11 px-3.5 rounded-[16px] bg-[#F4F5FA] text-[13px] text-[#0E0E12] outline-none"
+              />
+
+              <textarea
+                rows={3}
+                required
+                placeholder="System instruction for ApnaNil when this skill is selected..."
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                className="w-full p-3.5 rounded-[16px] bg-[#F4F5FA] text-[13px] text-[#0E0E12] outline-none"
+              />
+
+              <div className="grid grid-cols-4 gap-2">
+                {(
+                  [
+                    { id: 'ice', label: 'Ice', bg: 'bg-[#EBF4FF]' },
+                    { id: 'lavender', label: 'Lavender', bg: 'bg-[#ECECFD]' },
+                    { id: 'blush', label: 'Blush', bg: 'bg-[#FCECF4]' },
+                    { id: 'slate', label: 'Slate', bg: 'bg-[#F4F5FA]' },
+                  ] as const
+                ).map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setTone(c.id)}
+                    className={`h-9 rounded-full text-[11.5px] font-semibold ${
+                      c.bg
+                    } ${tone === c.id ? 'ring-2 ring-[#3A42F8]' : 'opacity-80'}`}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="submit"
+                className="w-full h-11 rounded-full bg-[#0B0B0F] text-white text-[13.5px] font-semibold"
+              >
+                Save Skill to Firestore
+              </button>
+            </form>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
