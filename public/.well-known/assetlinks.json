@@ -1,12 +1,8 @@
-[
-  {
-    "relation": ["delegate_permission/common.handle_all_urls"],
-    "target": {
-      "namespace": "android_app",
-      "package_name": "com.apnanil.gate2027",
-      "sha256_cert_fingerprints": [
-        "REPLACE_WITH_PWABUILDER_SHA256"
-      ]
-    }
-  }
-]
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.vercel.apnanil.twa",
+        "sha256_cert_fingerprints": ["5E:25:00:D9:73:7B:A2:DB:25:78:7D:5B:A4:8F:E9:63:10:2E:F1:8A:10:F5:36:69:9F:DE:A1:89:DF:B5:44:E2"]
+      }
+    }]
