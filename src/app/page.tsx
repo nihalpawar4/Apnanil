@@ -10,6 +10,7 @@ import {
   TestAttempt,
 } from '@/types';
 import { computeWeeklyAccuracy } from '@/lib/storageService';
+import { installAiChatMemoryBridge } from '@/lib/aiMemoryClient';
 import { GateRPyqItem } from '@/lib/pyqLoader';
 import { isKeyPendingQuestion, isQuestionCorrect } from '@/lib/scoring';
 import {
@@ -110,6 +111,10 @@ export default function ApnaNilPage() {
   const [personalizationOpen, setPersonalizationOpen] = useState(false);
   const [addSkillOpen, setAddSkillOpen] = useState(false);
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
+
+  useEffect(() => {
+    return installAiChatMemoryBridge();
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -760,6 +765,7 @@ export default function ApnaNilPage() {
       {/* Modals */}
       <SettingsModal
         open={settingsOpen}
+        uid={firebaseUser.uid}
         profile={profile}
         userLabel={userLabel}
         onClose={() => setSettingsOpen(false)}

@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, SlidersHorizontal, Plus, LogOut, Settings, Image as ImageIcon, Cloud, HardDrive, Smartphone, Trash2, AlertTriangle, Loader2, Zap, CheckCircle2 } from 'lucide-react';
+import { X, SlidersHorizontal, Plus, LogOut, Settings, Image as ImageIcon, Cloud, HardDrive, Smartphone, Trash2, AlertTriangle, Loader2, Zap, CheckCircle2, Brain, ChevronRight } from 'lucide-react';
 import { AISkill, SkillColorTone, UserProfile } from '@/types';
 import {
   CloudSyncStatus,
@@ -10,12 +10,14 @@ import {
   subscribeCloudSyncStatus,
 } from '@/lib/dbClient';
 import { getFirebaseClient } from '@/lib/firebase';
+import { loadAiMemory } from '@/lib/storageService';
 import {
   ANDROID_PACKAGE_ID,
   BeforeInstallPromptEvent,
   isRunningStandalone,
 } from '@/lib/pwaInstall';
 import { AndroidApkSection } from './AndroidApkSection';
+import { AiMemorySheet } from './AiMemorySheet';
 
 function useModalBodyLock(open: boolean) {
   useEffect(() => {
@@ -33,6 +35,7 @@ function useModalBodyLock(open: boolean) {
 /* -------------------------------------------------------------------------- */
 interface SettingsModalProps {
   open: boolean;
+  uid?: string;
   profile: UserProfile;
   userLabel?: string | null;
   onClose: () => void;
@@ -45,6 +48,7 @@ interface SettingsModalProps {
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
+  uid,
   profile,
   userLabel,
   onClose,
@@ -60,9 +64,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [guideOpen, setGuideOpen] = useState(false);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [memorySheetOpen, setMemorySheetOpen] = useState(false);
+  const [memoryCount, setMemoryCount] = useState(0);
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>(() =>
     getCloudSyncStatus()
   );
+
+  useEffect(() => {
+    if (!open && typeof window === 'undefined') return;
+    const refreshMemCount = () => {
+      loadAiMemory(uid)
+        .then((doc) => setMemoryCount(doc.facts.length))
+        .catch(() => {});
+    };
+    if (open) refreshMemCount();
+    window.addEventListener('apnanil:memory-updated', refreshMemCount);
+    return () => {
+      window.removeEventListener('apnanil:memory-updated', refreshMemCount);
+    };
+  }, [open, uid]);
   const [aiHealth, setAiHealth] = useState<{
     checking: boolean;
     ok?: boolean;
@@ -136,6 +156,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   }, []);
 
   return (
+    <>
     <AnimatePresence>
       {open && (
         <motion.div
@@ -356,6 +377,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 Edit Sprint Personalization (Day {profile.sprintDay}/50)
               </button>
 
+              {/* ApnaNil AI Memory Manager Row */}
+              <button
+                type="button"
+                onClick={() => setMemorySheetOpen(true)}
+                className="w-full px-4 h-11 rounded-full bg-[#F4F5FA] hover:bg-[#ECECFD] text-[#0E0E12] text-[13px] font-bold flex items-center justify-between gap-2 transition-colors"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <Brain className="w-4 h-4 text-[#3A42F8] shrink-0" />
+                  <span className="truncate">ApnaNil AI Memory</span>
+                </span>
+                <span className="flex items-center gap-1.5 shrink-0">
+                  <span className="px-2 py-0.5 rounded-full bg-white text-[11px] font-bold text-[#3A42F8] tabular-nums shadow-sm">
+                    {memoryCount} saved
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-[#84889C]" />
+                </span>
+              </button>
+
               {/* Android App / Download APK Section */}
               <div className="rounded-[20px] bg-[#FAF9FE] border border-black/[0.04] p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
@@ -426,6 +465,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             setResetting(true);
                             try {
                               await onResetProgress();
+                              setMemoryCount(0);
                               setResetConfirmOpen(false);
                               onClose();
                             } finally {
@@ -459,6 +499,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </motion.div>
       )}
     </AnimatePresence>
+    <AiMemorySheet
+      open={memorySheetOpen}
+      uid={uid}
+      onClose={() => setMemorySheetOpen(false)}
+      onCountChange={setMemoryCount}
+    />
+    </>
   );
 };
 

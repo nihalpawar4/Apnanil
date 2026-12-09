@@ -262,6 +262,22 @@ export interface SavedNote {
   updatedAt: string;
 }
 
+export interface AiMemorySessionSummary {
+  chatId: string;
+  date: string;
+  topic: string;
+  summary: string;
+  unresolvedDoubt?: string;
+  updatedAt: string;
+}
+
+export interface AiMemoryDocument {
+  facts: string[];
+  recentSessions: AiMemorySessionSummary[];
+  lastStudyGoal?: string;
+  updatedAt: string;
+}
+
 export type LanguageMode = 'English' | 'Hinglish';
 export type ResponseMode = 'AIR 10 Professor' | 'Sprint Fast';
 export type DiagramMode = 'Visual Diagrams ON' | 'Skip Diagrams';

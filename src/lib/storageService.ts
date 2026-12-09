@@ -1,4 +1,5 @@
 import {
+  AiMemoryDocument,
   AISkill,
   BackgroundJob,
   ChatMessage,
@@ -12,6 +13,7 @@ import {
   TestAttempt,
   UserProfile,
 } from '@/types';
+import { invalidateServerMemoryCacheClient } from './aiMemoryClient';
 import { DEFAULT_SKILLS } from '@/data/defaultSkills';
 import { GATE_CSE_2027_SUBJECTS } from '@/data/gateSyllabus';
 import {
@@ -34,6 +36,7 @@ const KEYS = {
   PYQ_SOLUTIONS: 'apnanil_v2_pyq_solutions',
   PYQ_MUTATIONS: 'apnanil_v2_pyq_mutations',
   JOBS: 'apnanil_v2_jobs',
+  AI_MEMORY: 'apnanil_v2_ai_memory',
 };
 
 export interface FirestoreSyncIssue {
@@ -588,6 +591,9 @@ export async function saveTestRecord(
       );
     } catch (err) {
       reportFirestoreError(err, 'saveTestRecord');
+    }
+    if (attempt.status !== 'in_progress') {
+      void invalidateServerMemoryCacheClient();
     }
   }
   return next;
@@ -1328,6 +1334,74 @@ export async function deleteJob(jobId: string, uid?: string): Promise<void> {
 }
 
 /* -------------------------------------------------------------------------- */
+/* 9b. Persistent Cross-Session AI Memory (users/{uid}/aiMemory/main)         */
+/* -------------------------------------------------------------------------- */
+export function emptyAiMemory(): AiMemoryDocument {
+  return {
+    facts: [],
+    recentSessions: [],
+    lastStudyGoal: '',
+    updatedAt: '',
+  };
+}
+
+export async function loadAiMemory(uid?: string): Promise<AiMemoryDocument> {
+  const local = safeReadLocal<AiMemoryDocument>(KEYS.AI_MEMORY, emptyAiMemory());
+  if (!uid || !uid.trim()) return local;
+
+  try {
+    const res = await dbGetDoc<Partial<AiMemoryDocument>>(
+      `users/${uid}/aiMemory/main`
+    );
+    if (res === null) return local;
+    if (!res.exists || !res.data) {
+      const empty = emptyAiMemory();
+      safeWriteLocal(KEYS.AI_MEMORY, empty);
+      return empty;
+    }
+    const d = res.data;
+    const merged: AiMemoryDocument = {
+      facts: Array.isArray(d.facts) ? d.facts.map(String).slice(0, 25) : [],
+      recentSessions: Array.isArray(d.recentSessions)
+        ? d.recentSessions.slice(0, 8)
+        : [],
+      lastStudyGoal: typeof d.lastStudyGoal === 'string' ? d.lastStudyGoal : '',
+      updatedAt: toIsoString(d.updatedAt),
+    };
+    safeWriteLocal(KEYS.AI_MEMORY, merged);
+    return merged;
+  } catch (err) {
+    reportFirestoreError(err, 'loadAiMemory');
+  }
+  return local;
+}
+
+export async function saveAiMemory(
+  doc: AiMemoryDocument,
+  uid?: string
+): Promise<AiMemoryDocument> {
+  const clean: AiMemoryDocument = {
+    facts: Array.isArray(doc.facts) ? doc.facts.slice(0, 25) : [],
+    recentSessions: Array.isArray(doc.recentSessions)
+      ? doc.recentSessions.slice(0, 8)
+      : [],
+    lastStudyGoal: doc.lastStudyGoal || '',
+    updatedAt: new Date().toISOString(),
+  };
+  safeWriteLocal(KEYS.AI_MEMORY, clean);
+
+  if (uid && uid.trim()) {
+    try {
+      await dbSetDoc(`users/${uid}/aiMemory/main`, { ...clean }, false);
+      void invalidateServerMemoryCacheClient();
+    } catch (err) {
+      reportFirestoreError(err, 'saveAiMemory');
+    }
+  }
+  return clean;
+}
+
+/* -------------------------------------------------------------------------- */
 /* 10. Reset All User Progress to Zero                                        */
 /* -------------------------------------------------------------------------- */
 export async function resetAllUserProgress(
@@ -1368,6 +1442,7 @@ export async function resetAllUserProgress(
   safeWriteLocal(KEYS.PYQ_MUTATIONS, {});
   safeWriteLocal(KEYS.JOBS, []);
   safeWriteLocal(KEYS.CHATS, []);
+  safeWriteLocal(KEYS.AI_MEMORY, emptyAiMemory());
 
   if (uid && uid.trim()) {
     const collections = [
@@ -1379,6 +1454,7 @@ export async function resetAllUserProgress(
       'pyqMutations',
       'jobs',
       'chats',
+      'aiMemory',
     ];
     await Promise.all(
       collections.map(async (col) => {
@@ -1395,6 +1471,7 @@ export async function resetAllUserProgress(
       })
     );
     await saveProfile(zeroProfile, uid);
+    void invalidateServerMemoryCacheClient();
   }
 
   return { profile: zeroProfile, syllabusMap: emptySyllabus };

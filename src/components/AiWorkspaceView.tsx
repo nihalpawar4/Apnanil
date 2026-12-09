@@ -42,6 +42,7 @@ import {
   stripUnwantedBracketMarkers,
 } from '@/lib/aiTags';
 import { useKeyboardOpen } from '@/hooks/useKeyboardOpen';
+import { setActiveAiChatMeta } from '@/lib/aiMemoryClient';
 import { useBackgroundJobs } from '@/context/BackgroundJobsContext';
 import { ApnaNilAvatar } from './ApnaNilAvatar';
 import { MathMarkdown } from './MathMarkdown';
@@ -132,6 +133,11 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
   const keyboardOpen = useKeyboardOpen();
 
   useEffect(() => {
+    const activeThread = threads.find((t) => t.id === activeThreadId);
+    setActiveAiChatMeta(activeThreadId, activeThread?.title || '');
+  }, [activeThreadId, threads]);
+
+  useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
@@ -162,6 +168,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
     const promptText = buildQuestionAiPrompt(pendingQuestion);
     const sourceLabel = formatSourcePillLabel(pendingQuestion);
     const newId = onNewThread();
+    setActiveAiChatMeta(newId, sourceLabel);
     const usedSkill =
       skills.find((s) => s.id === targetSkillId) || skills[0] || null;
     onClearPendingQuestion?.();

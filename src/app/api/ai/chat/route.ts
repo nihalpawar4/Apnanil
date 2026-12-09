@@ -1,9 +1,17 @@
 import { NextRequest } from 'next/server';
 import { AISkill, ChatMessage, ReasoningLevel, UserProfile } from '@/types';
 import { parseStructuredAiOutput } from '@/lib/aiTags';
+import {
+  buildLiveStudentContext,
+  StudentLiveMemorySnapshot,
+} from '@/lib/aiMemoryContext';
+import { getAdminAuth, isAdminConfigured } from '@/lib/firebaseAdmin';
 import { resolveSubqModel } from '@/lib/generateTestServer';
 
 export const runtime = 'nodejs';
+
+const STATIC_AIR10_SYSTEM_PROMPT = `You are ApnaNil, IIT Madras GATE CSE 2027 mentor for AIR 1-10. Explain rigorously yet simply using clean KaTeX ($...$, $$...$$). Never invent PYQ years/keys.
+Highlight tags (optional): [GATE_TRAP]...[/GATE_TRAP], [FORMULA]...[/FORMULA], [SHORTCUT]2-4 words[/SHORTCUT], [SYLLABUS]Subject • Topic[/SYLLABUS], [SHORT_REVISION]...[/SHORT_REVISION].`;
 
 interface ChatRequestBody {
   history?: ChatMessage[];
@@ -23,16 +31,20 @@ function normalizeEndpoint(baseUrl: string): string {
 function buildOfflineStructuredString(
   userText: string,
   profile?: UserProfile,
-  skill?: AISkill | null
+  skill?: AISkill | null,
+  snapshot?: StudentLiveMemorySnapshot
 ): string {
   const isHinglish = profile?.language === 'Hinglish';
+  const memSummary = snapshot?.hasAnyActivity
+    ? `\n\n**Synced Student Context:** ${snapshot.weakestSubjects.length > 0 ? `Weakest subjects: ${snapshot.weakestSubjects.join(', ')}. ` : ''}${snapshot.memoryFactsCount > 0 ? `Remembered ${snapshot.memoryFactsCount} study facts across ${snapshot.recentSessionsCount} past chats.` : ''}`
+    : '\n\nNo completed tests or study logs exist yet in your account — take a quick 5-question diagnostic to calibrate weak subjects.';
   return `[GATE_TRAP]Set \`SUBQ_API_KEY\` in environment variables to enable live SubQ SSE streaming responses.[/GATE_TRAP]
 [SHORTCUT]${skill?.name || 'AIR 10 Academy'}[/SHORTCUT]
 [SYLLABUS]${profile?.focusSubject || 'GATE CSE 2027'}[/SYLLABUS]
 ${
   isHinglish
-    ? `**ApnaNil Offline Mode (${profile?.responseMode || 'AIR 10 Professor'})**: Question *"${userText.slice(0, 120)}"* receive hua. Live SubQ streaming aur multi-image analysis ke liye \`SUBQ_API_KEY\` configure karein.`
-    : `**ApnaNil Offline Mode (${profile?.responseMode || 'AIR 10 Professor'})**: Received *"${userText.slice(0, 120)}"*. Configure \`SUBQ_API_KEY\` on the server to unlock live SubQ streaming and multimodal Vision analysis.`
+    ? `**ApnaNil Offline Mode (${profile?.responseMode || 'AIR 10 Professor'})**: Question *"${userText.slice(0, 120)}"* receive hua.${memSummary}`
+    : `**ApnaNil Offline Mode (${profile?.responseMode || 'AIR 10 Professor'})**: Received *"${userText.slice(0, 120)}"*.${memSummary}`
 }
 [SHORT_REVISION]Verify theorem preconditions, units, and boundary cases on every GATE question.[/SHORT_REVISION]`;
 }
@@ -41,6 +53,30 @@ export async function POST(req: NextRequest) {
   const encoder = new TextEncoder();
 
   try {
+    const authHeader = req.headers.get('authorization') || '';
+    const token = authHeader.startsWith('Bearer ')
+      ? authHeader.slice(7).trim()
+      : '';
+
+    let uid = '';
+    if (isAdminConfigured()) {
+      if (!token) {
+        return new Response(
+          JSON.stringify({ error: 'Missing Firebase auth token' }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      try {
+        const decoded = await getAdminAuth().verifyIdToken(token);
+        uid = decoded.uid;
+      } catch {
+        return new Response(
+          JSON.stringify({ error: 'Invalid or expired Firebase auth token' }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+    }
+
     const body = (await req.json()) as ChatRequestBody;
     const {
       history = [],
@@ -50,6 +86,8 @@ export async function POST(req: NextRequest) {
       activeSkill,
       profile,
     } = body;
+
+    const snapshot = await buildLiveStudentContext(uid);
 
     const attachedImages = [
       ...(Array.isArray(images) ? images : []),
@@ -68,7 +106,12 @@ export async function POST(req: NextRequest) {
     const model = resolveSubqModel();
 
     if (!apiKey) {
-      const fullText = buildOfflineStructuredString(userText || '', profile, activeSkill);
+      const fullText = buildOfflineStructuredString(
+        userText || '',
+        profile,
+        activeSkill,
+        snapshot
+      );
       const parsed = parseStructuredAiOutput(fullText);
       const stream = new ReadableStream({
         async start(controller) {
@@ -110,13 +153,25 @@ export async function POST(req: NextRequest) {
     const skipDiagrams = profile?.diagramMode === 'Skip Diagrams';
     const isHinglish = profile?.language === 'Hinglish';
 
-    // Tight, focused system prompt for rapid SubQ Time-To-First-Token
-    const systemPrompt = `You are ApnaNil, IIT Madras GATE CSE 2027 mentor for AIR 1-10. Explain rigorously yet simply using clean KaTeX ($...$, $$...$$). Never invent PYQ years/keys.
-Mode: ${isSprintFast ? 'Sprint Fast (crisp direct derivation & formula)' : 'AIR 10 Professor (intuition, formal steps, worked example, trap & edge cases)'}
-Language: ${isHinglish ? 'Hinglish (clear Hindi in Latin script + English CS terms)' : 'Crisp simple English'}
-Diagrams: ${skipDiagrams ? 'OFF (no [MERMAID])' : 'ON ([MERMAID]...[/MERMAID] flowchart only when genuinely helpful)'}
-Active Skill: ${activeSkill?.name || 'AIR 10 Academy'}${activeSkill?.prompt ? ` — ${activeSkill.prompt.slice(0, 500)}` : ''}
-Highlight tags (optional): [GATE_TRAP]...[/GATE_TRAP], [FORMULA]...[/FORMULA], [SHORTCUT]2-4 words[/SHORTCUT], [SYLLABUS]Subject • Topic[/SYLLABUS], [SHORT_REVISION]...[/SHORT_REVISION].`;
+    // Cache-friendly prompt ordering: static base prompt FIRST, live student snapshot SECOND
+    const groundingRule = !snapshot.hasAnyActivity
+      ? 'ONLY if testsCompleted === 0 AND savedTraps === 0 AND memoryFacts is empty, honestly note that no tests or study logs exist yet in their account and offer a quick 5-question diagnostic.'
+      : 'Use the student metrics, traps, and remembered doubts above directly to guide and personalize your reply.';
+
+    const dynamicContextPrompt = `Session Settings:
+- Mode: ${isSprintFast ? 'Sprint Fast (crisp direct derivation & formula)' : 'AIR 10 Professor (intuition, formal steps, worked example, trap & edge cases)'}
+- Language: ${isHinglish ? 'Hinglish (clear Hindi in Latin script + English CS terms)' : 'Crisp simple English'}
+- Diagrams: ${skipDiagrams ? 'OFF (no [MERMAID])' : 'ON ([MERMAID]...[/MERMAID] flowchart only when genuinely helpful)'}
+- Active Skill: ${activeSkill?.name || 'AIR 10 Academy'}${activeSkill?.prompt ? ` — ${activeSkill.prompt.slice(0, 500)}` : ''}
+
+[LIVE APNANIL STUDENT DATA & PAST MEMORY — REAL-TIME]
+${snapshot.formattedPromptBlock}
+
+STRICT GROUNDING INSTRUCTIONS:
+- You HAVE live access to this student's real ApnaNil test performance, weak subjects, Vault traps, and persistent memory across past sessions shown above.
+- NEVER claim you don't retain memory between chats or can't check their weak subjects.
+- When asked to start today's session, check weak subjects, or recall past doubts, immediately cite their actual weakest subjects, recent test errors, and previous chat topics from the snapshot.
+- ${groundingRule}`;
 
     const recentMessages = history.slice(-6).map((m) => ({
       role: m.role,
@@ -149,7 +204,8 @@ Highlight tags (optional): [GATE_TRAP]...[/GATE_TRAP], [FORMULA]...[/FORMULA], [
         reasoning_effort: reasoningEffort,
         stream: true,
         messages: [
-          { role: 'system', content: systemPrompt },
+          { role: 'system', content: STATIC_AIR10_SYSTEM_PROMPT },
+          { role: 'system', content: dynamicContextPrompt },
           ...recentMessages,
           { role: 'user', content: userPayload },
         ],

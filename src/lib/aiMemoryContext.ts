@@ -1,0 +1,551 @@
+import { GATE_CSE_2027_SUBJECTS } from '@/data/gateSyllabus';
+import { getAdminDb, isAdminConfigured } from '@/lib/firebaseAdmin';
+import { normalizeQuestionStem } from '@/lib/questionDedupe';
+import {
+  hasAttemptedQuestion,
+  isKeyPendingQuestion,
+  isQuestionCorrect,
+} from '@/lib/scoring';
+import {
+  AiMemoryDocument,
+  AiMemorySessionSummary,
+  MasteryStage,
+  Question,
+  SavedNote,
+  TestAttempt,
+} from '@/types';
+
+export interface StudentLiveMemorySnapshot {
+  formattedPromptBlock: string;
+  hasAnyActivity: boolean;
+  testsCompleted: number;
+  savedTraps: number;
+  memoryFactsCount: number;
+  recentSessionsCount: number;
+  weakestSubjects: string[];
+}
+
+interface CachedMemoryEntry {
+  expiresAt: number;
+  snapshot: StudentLiveMemorySnapshot;
+}
+
+const CACHE_TTL_MS = 30000;
+const FIRESTORE_TIMEOUT_MS = 1500;
+const MAX_FACTS = 25;
+const MAX_SESSIONS = 8;
+
+const memoryCache = new Map<string, CachedMemoryEntry>();
+
+export function invalidateStudentMemoryCache(uid: string): void {
+  if (!uid) return;
+  memoryCache.delete(uid);
+}
+
+function emptyMemoryDoc(): AiMemoryDocument {
+  return {
+    facts: [],
+    recentSessions: [],
+    lastStudyGoal: '',
+    updatedAt: '',
+  };
+}
+
+function toShortDate(iso?: string): string {
+  if (!iso) return new Date().toISOString().slice(0, 10);
+  const parsed = Date.parse(iso);
+  if (Number.isNaN(parsed)) return String(iso).slice(0, 10);
+  return new Date(parsed).toISOString().slice(0, 10);
+}
+
+function cleanLine(val: unknown, maxLen = 110): string {
+  return String(val || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+/**
+ * Computes normalized student telemetry & cross-session memory snapshot.
+ * Exported as pure helper so both live Firestore and unit tests can run it deterministically.
+ */
+export function buildStudentMemorySnapshotFromRecords(params: {
+  profileData?: Record<string, unknown> | null;
+  tests: TestAttempt[];
+  notes: SavedNote[];
+  questionBank: Question[];
+  syllabusDocs: Array<{ id: string; subtopics?: Record<string, MasteryStage> }>;
+  chats: Array<{ id: string; title?: string; subject?: string; lastMessagePreview?: string; updatedAt?: string }>;
+  aiMemory: AiMemoryDocument;
+}): StudentLiveMemorySnapshot {
+  const profile = params.profileData || {};
+  const completedTests = [...params.tests]
+    .filter((t) => t && t.status !== 'in_progress')
+    .sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
+
+  const subjectStats = new Map<string, { correct: number; attempted: number }>();
+  const topicStats = new Map<
+    string,
+    { subject: string; correct: number; attempted: number }
+  >();
+  const mistakeItems: string[] = [];
+  const seenMistakes = new Set<string>();
+
+  for (const test of completedTests) {
+    const qs = Array.isArray(test.questions) ? test.questions : [];
+    const answers = test.answers || {};
+    const mistakeTags = test.mistakeTags || {};
+
+    for (const q of qs) {
+      if (!q || isKeyPendingQuestion(q)) continue;
+      const ans = answers[q.id];
+      if (!hasAttemptedQuestion(ans)) continue;
+
+      const sub = q.subject || test.subject || 'General';
+      const top = q.topic || 'Core';
+      const correct = isQuestionCorrect(q, ans);
+
+      const sStat = subjectStats.get(sub) || { correct: 0, attempted: 0 };
+      sStat.attempted += 1;
+      if (correct) sStat.correct += 1;
+      subjectStats.set(sub, sStat);
+
+      const tKey = `${sub}::${top}`;
+      const tStat = topicStats.get(tKey) || {
+        subject: sub,
+        correct: 0,
+        attempted: 0,
+      };
+      tStat.attempted += 1;
+      if (correct) tStat.correct += 1;
+      topicStats.set(tKey, tStat);
+
+      if (!correct && mistakeItems.length < 8) {
+        const tag = mistakeTags[q.id] ? ` (${mistakeTags[q.id]})` : '';
+        const noteText = cleanLine(q.gateTrap || q.question, 95);
+        const dedupeKey = `${sub}|${top}|${noteText.slice(0, 35)}`;
+        if (!seenMistakes.has(dedupeKey)) {
+          seenMistakes.add(dedupeKey);
+          mistakeItems.push(`- [${sub} • ${cleanLine(top, 36)}]${tag} ${noteText}`);
+        }
+      }
+    }
+  }
+
+  // Include explicit Vault trap / note entries alongside test mistakes (total cap 8)
+  const sortedNotes = [...params.notes].sort(
+    (a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || '')
+  );
+  const trapNotes = sortedNotes.filter((n) => n.category === 'Trap' || n.category === 'Recall');
+  const displayNotes = trapNotes.length > 0 ? trapNotes : sortedNotes;
+  for (const n of displayNotes) {
+    if (mistakeItems.length >= 8) break;
+    const line = `- [${n.subject} • ${cleanLine(n.topic || n.category, 32)}] ${cleanLine(n.title || n.content, 95)}`;
+    if (!seenMistakes.has(line.slice(0, 40))) {
+      seenMistakes.add(line.slice(0, 40));
+      mistakeItems.push(line);
+    }
+  }
+
+  const rankedSubjects = Array.from(subjectStats.entries())
+    .map(([sub, st]) => ({
+      sub,
+      correct: st.correct,
+      attempted: st.attempted,
+      pct: Math.round((st.correct / Math.max(1, st.attempted)) * 100),
+    }))
+    .sort((a, b) => a.pct - b.pct || b.attempted - a.attempted);
+
+  const rankedTopics = Array.from(topicStats.entries())
+    .map(([k, st]) => ({
+      topic: k.split('::')[1] || k,
+      subject: st.subject,
+      correct: st.correct,
+      attempted: st.attempted,
+      pct: Math.round((st.correct / Math.max(1, st.attempted)) * 100),
+    }))
+    .sort((a, b) => a.pct - b.pct || b.attempted - a.attempted);
+
+  // Syllabus mastery %
+  const totalSyllabusTopics = GATE_CSE_2027_SUBJECTS.reduce(
+    (sum, s) => sum + s.topics.length,
+    0
+  );
+  let touchedSubtopics = 0;
+  let weightedPoints = 0;
+  for (const doc of params.syllabusDocs) {
+    const subs = doc.subtopics || {};
+    for (const stage of Object.values(subs)) {
+      if (!stage || stage === 'Not Started') continue;
+      touchedSubtopics++;
+      if (stage === 'Mastered') weightedPoints += 1;
+      else if (stage === 'Revision' || stage === 'Advanced') weightedPoints += 0.75;
+      else weightedPoints += 0.4;
+    }
+  }
+  const syllabusPct =
+    totalSyllabusTopics > 0
+      ? Math.round((weightedPoints / totalSyllabusTopics) * 100)
+      : 0;
+
+  // Profile metrics
+  const solvedPyqCount = Array.isArray(profile.solvedPyqIds)
+    ? profile.solvedPyqIds.length
+    : 0;
+  const declaredWeak = Array.isArray(profile.weakSubjects)
+    ? (profile.weakSubjects as string[]).filter(Boolean)
+    : [];
+  const sprintDay = Number(profile.sprintDay) || 1;
+  const streakCount = Number(profile.streakCount) || 0;
+  const focusSubject = String(profile.focusSubject || 'Not set');
+  const targetRank = String(profile.targetRank || 'AIR 1–10');
+
+  // Recent 5 completed tests
+  const recentTestsSummary = completedTests.slice(0, 5).map((t) => {
+    const dt = toShortDate(t.createdAt);
+    return `[${dt}] ${cleanLine(t.title, 40)} (${t.score}/${t.maxScore}, ${Math.round(t.accuracy)}%)`;
+  });
+
+  // Weak PYQ subjects inferred from notes/bank/profile if tests empty
+  const bookmarkedPyqSubjects = new Map<string, number>();
+  for (const q of params.questionBank) {
+    if (q.source === 'VERIFIED_PYQ' && q.bookmarked) {
+      bookmarkedPyqSubjects.set(
+        q.subject,
+        (bookmarkedPyqSubjects.get(q.subject) || 0) + 1
+      );
+    }
+  }
+
+  const facts = Array.isArray(params.aiMemory?.facts)
+    ? params.aiMemory.facts.slice(0, MAX_FACTS)
+    : [];
+  const recentSessions = Array.isArray(params.aiMemory?.recentSessions)
+    ? params.aiMemory.recentSessions.slice(0, MAX_SESSIONS)
+    : [];
+
+  // If no structured session summaries yet, fall back cleanly to raw chat thread titles
+  const sessionLines: string[] =
+    recentSessions.length > 0
+      ? recentSessions.map(
+          (s) =>
+            `- [${s.date}] ${cleanLine(s.topic, 35)}: ${cleanLine(s.summary, 95)}${
+              s.unresolvedDoubt ? ` (Open doubt: ${cleanLine(s.unresolvedDoubt, 50)})` : ''
+            }`
+        )
+      : params.chats
+          .slice(0, 5)
+          .map(
+            (c) =>
+              `- [${toShortDate(c.updatedAt)}] ${cleanLine(c.title, 42)}: ${cleanLine(
+                c.lastMessagePreview,
+                85
+              )}`
+          );
+
+  const lines: string[] = [];
+  lines.push(
+    `Telemetry: Day ${sprintDay}/50 | Streak: ${streakCount}d | Target: ${targetRank} | Focus: ${focusSubject} | Completed Tests: ${completedTests.length} | Solved PYQs: ${solvedPyqCount} | Syllabus Mastery: ${syllabusPct}% (${touchedSubtopics}/${totalSyllabusTopics} topics active)`
+  );
+
+  if (rankedSubjects.length > 0) {
+    lines.push(
+      `Weakest Subjects (lowest accuracy first): ${rankedSubjects
+        .slice(0, 6)
+        .map((r) => `${r.sub} ${r.pct}% (${r.correct}/${r.attempted})`)
+        .join(', ')}`
+    );
+  } else if (declaredWeak.length > 0) {
+    lines.push(`Self-declared Weak Subjects: ${declaredWeak.join(', ')}`);
+  }
+
+  if (rankedTopics.length > 0) {
+    lines.push(
+      `Weakest Topics: ${rankedTopics
+        .slice(0, 5)
+        .map((r) => `${r.topic} (${r.subject}) ${r.pct}% [${r.correct}/${r.attempted}]`)
+        .join(', ')}`
+    );
+  }
+
+  if (bookmarkedPyqSubjects.size > 0) {
+    const pyqBreakdown = Array.from(bookmarkedPyqSubjects.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([sub, cnt]) => `${sub} (${cnt})`)
+      .join(', ');
+    lines.push(`Bookmarked PYQ Focus: ${pyqBreakdown}`);
+  }
+
+  if (recentTestsSummary.length > 0) {
+    lines.push(`Recent Tests (last ${recentTestsSummary.length}): ${recentTestsSummary.join('; ')}`);
+  }
+
+  if (mistakeItems.length > 0) {
+    lines.push('Active Mistakes & Vault Traps:');
+    lines.push(...mistakeItems.slice(0, 6));
+  }
+
+  if (params.aiMemory?.lastStudyGoal?.trim()) {
+    lines.push(`Active Study Goal: ${cleanLine(params.aiMemory.lastStudyGoal, 140)}`);
+  }
+
+  if (facts.length > 0) {
+    lines.push(`Persistent Student Memory (${facts.length}):`);
+    facts.slice(0, 15).forEach((f) => lines.push(`- ${cleanLine(f, 120)}`));
+  }
+
+  if (sessionLines.length > 0) {
+    lines.push(`Recent Chat Sessions (${sessionLines.length}):`);
+    sessionLines.slice(0, 6).forEach((s) => lines.push(s));
+  }
+
+  // Strictly bound prompt size <= ~650 tokens (~2,400 chars)
+  const formattedPromptBlock = lines.join('\n').slice(0, 2400);
+  const savedTraps = mistakeItems.length;
+  const hasAnyActivity =
+    completedTests.length > 0 ||
+    savedTraps > 0 ||
+    facts.length > 0 ||
+    solvedPyqCount > 0 ||
+    touchedSubtopics > 0 ||
+    sessionLines.length > 0;
+
+  return {
+    formattedPromptBlock,
+    hasAnyActivity,
+    testsCompleted: completedTests.length,
+    savedTraps,
+    memoryFactsCount: facts.length,
+    recentSessionsCount: sessionLines.length,
+    weakestSubjects:
+      rankedSubjects.length > 0
+        ? rankedSubjects.slice(0, 4).map((s) => s.sub)
+        : declaredWeak,
+  };
+}
+
+export async function loadAiMemoryServer(uid: string): Promise<AiMemoryDocument> {
+  if (!uid || !isAdminConfigured()) return emptyMemoryDoc();
+  try {
+    const db = getAdminDb();
+    const snap = await db.doc(`users/${uid}/aiMemory/main`).get();
+    if (!snap.exists) return emptyMemoryDoc();
+    const d = snap.data() as Record<string, unknown>;
+    return {
+      facts: Array.isArray(d.facts)
+        ? d.facts.map((f) => String(f)).filter(Boolean).slice(0, MAX_FACTS)
+        : [],
+      recentSessions: Array.isArray(d.recentSessions)
+        ? (d.recentSessions as AiMemorySessionSummary[]).slice(0, MAX_SESSIONS)
+        : [],
+      lastStudyGoal:
+        typeof d.lastStudyGoal === 'string' ? d.lastStudyGoal : '',
+      updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : '',
+    };
+  } catch {
+    return emptyMemoryDoc();
+  }
+}
+
+/**
+ * Merges newly extracted facts & session summary cleanly into users/{uid}/aiMemory/main
+ * with stem deduplication, 25-fact cap, 8-session cap, and cache invalidation.
+ */
+export async function mergeAndSaveAiMemory(
+  uid: string,
+  update: {
+    newFacts?: string[];
+    studyGoal?: string;
+    session?: AiMemorySessionSummary;
+  }
+): Promise<AiMemoryDocument> {
+  const existing = await loadAiMemoryServer(uid);
+  const mergedFacts: string[] = [];
+  const seenStems: string[] = [];
+
+  // Prioritize newly extracted facts at the front, preserving non-duplicate existing ones
+  const candidateFacts = [
+    ...(update.newFacts || []),
+    ...(existing.facts || []),
+  ];
+
+  for (const rawFact of candidateFacts) {
+    const clean = cleanLine(rawFact, 160);
+    if (!clean || clean.length < 6) continue;
+    const norm = normalizeQuestionStem(clean);
+    if (!norm) continue;
+    const isDup = seenStems.some((prev) => {
+      if (prev === norm) return true;
+      const a = new Set(prev.split(' ').filter((w) => w.length > 2));
+      const b = new Set(norm.split(' ').filter((w) => w.length > 2));
+      if (a.size === 0 || b.size === 0) return false;
+      let inter = 0;
+      a.forEach((w) => {
+        if (b.has(w)) inter++;
+      });
+      return inter / (a.size + b.size - inter) >= 0.72;
+    });
+    if (isDup) continue;
+    seenStems.push(norm);
+    mergedFacts.push(clean);
+    if (mergedFacts.length >= MAX_FACTS) break;
+  }
+
+  let recentSessions = [...(existing.recentSessions || [])];
+  if (update.session && update.session.chatId) {
+    recentSessions = [
+      update.session,
+      ...recentSessions.filter((s) => s.chatId !== update.session!.chatId),
+    ].slice(0, MAX_SESSIONS);
+  }
+
+  const nextDoc: AiMemoryDocument = {
+    facts: mergedFacts,
+    recentSessions,
+    lastStudyGoal: update.studyGoal?.trim()
+      ? cleanLine(update.studyGoal, 160)
+      : existing.lastStudyGoal || '',
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (uid && isAdminConfigured()) {
+    const db = getAdminDb();
+    await db.doc(`users/${uid}/aiMemory/main`).set(nextDoc, { merge: false });
+  }
+
+  invalidateStudentMemoryCache(uid);
+  return nextDoc;
+}
+
+/**
+ * Loads live telemetry + persistent memory via Firebase Admin SDK in parallel
+ * with a strict 1.5s timeout and 30s per-uid in-memory cache.
+ */
+export async function buildLiveStudentContext(
+  uid: string
+): Promise<StudentLiveMemorySnapshot> {
+  if (!uid || !isAdminConfigured()) {
+    return buildStudentMemorySnapshotFromRecords({
+      profileData: null,
+      tests: [],
+      notes: [],
+      questionBank: [],
+      syllabusDocs: [],
+      chats: [],
+      aiMemory: emptyMemoryDoc(),
+    });
+  }
+
+  const cached = memoryCache.get(uid);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.snapshot;
+  }
+
+  const fetchPromise = (async (): Promise<StudentLiveMemorySnapshot> => {
+    const db = getAdminDb();
+    const [profileSnap, testsSnap, notesSnap, qbSnap, sylSnap, memSnap, chatsSnap] =
+      await Promise.all([
+        db.doc(`users/${uid}/profile/main`).get(),
+        db.collection(`users/${uid}/tests`).get(),
+        db.collection(`users/${uid}/notes`).get(),
+        db.collection(`users/${uid}/questionBank`).limit(60).get(),
+        db.collection(`users/${uid}/syllabus`).get(),
+        db.doc(`users/${uid}/aiMemory/main`).get(),
+        db.collection(`users/${uid}/chats`).limit(12).get(),
+      ]);
+
+    const profileData = profileSnap.exists
+      ? (profileSnap.data() as Record<string, unknown>)
+      : null;
+    const tests = testsSnap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<TestAttempt, 'id'>),
+    }));
+    const notes = notesSnap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<SavedNote, 'id'>),
+    }));
+    const questionBank = qbSnap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<Question, 'id'>),
+    }));
+    const syllabusDocs = sylSnap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as { subtopics?: Record<string, MasteryStage> }),
+    }));
+    const chats = chatsSnap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as {
+        title?: string;
+        subject?: string;
+        lastMessagePreview?: string;
+        updatedAt?: string;
+      }),
+    }));
+    const rawMem = memSnap.exists
+      ? (memSnap.data() as Partial<AiMemoryDocument>)
+      : {};
+    const aiMemory: AiMemoryDocument = {
+      facts: Array.isArray(rawMem.facts)
+        ? rawMem.facts.map(String).slice(0, MAX_FACTS)
+        : [],
+      recentSessions: Array.isArray(rawMem.recentSessions)
+        ? (rawMem.recentSessions as AiMemorySessionSummary[]).slice(0, MAX_SESSIONS)
+        : [],
+      lastStudyGoal:
+        typeof rawMem.lastStudyGoal === 'string' ? rawMem.lastStudyGoal : '',
+      updatedAt: typeof rawMem.updatedAt === 'string' ? rawMem.updatedAt : '',
+    };
+
+    const snapshot = buildStudentMemorySnapshotFromRecords({
+      profileData,
+      tests,
+      notes,
+      questionBank,
+      syllabusDocs,
+      chats,
+      aiMemory,
+    });
+
+    memoryCache.set(uid, {
+      expiresAt: Date.now() + CACHE_TTL_MS,
+      snapshot,
+    });
+    return snapshot;
+  })();
+
+  const fallbackTimeout = new Promise<StudentLiveMemorySnapshot>((resolve) => {
+    setTimeout(() => {
+      resolve(
+        cached?.snapshot ||
+          buildStudentMemorySnapshotFromRecords({
+            profileData: null,
+            tests: [],
+            notes: [],
+            questionBank: [],
+            syllabusDocs: [],
+            chats: [],
+            aiMemory: emptyMemoryDoc(),
+          })
+      );
+    }, FIRESTORE_TIMEOUT_MS);
+  });
+
+  try {
+    return await Promise.race([fetchPromise, fallbackTimeout]);
+  } catch {
+    return (
+      cached?.snapshot ||
+      buildStudentMemorySnapshotFromRecords({
+        profileData: null,
+        tests: [],
+        notes: [],
+        questionBank: [],
+        syllabusDocs: [],
+        chats: [],
+        aiMemory: emptyMemoryDoc(),
+      })
+    );
+  }
+}
