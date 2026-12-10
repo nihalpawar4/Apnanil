@@ -10,30 +10,42 @@ import {
   RotateCcw,
   MessageSquare,
   CheckCircle2,
+  HelpCircle,
+  Sparkles,
+  ArrowRight,
+  Flame,
+  X,
 } from 'lucide-react';
 import {
   CompletedPyqRecord,
   MASTERY_STAGES,
   MasteryStage,
   PyqSolution,
+  SavedNote,
   TestAttempt,
   UserProfile,
 } from '@/types';
 import {
   COMPLETED_PYQS_UPDATED_EVENT,
+  TRAPS_UPDATED_EVENT,
+  loadAndSyncTraps,
   loadCompletedPyqs,
 } from '@/lib/storageService';
 import { GATE_CSE_2027_SUBJECTS, GateSubject } from '@/data/gateSyllabus';
+import { ThemeToggleButton } from '@/context/ThemeContext';
 import { ApnaNilLogo } from './ApnaNilLogo';
 import { ApnaNilAvatar } from './ApnaNilAvatar';
 import { SparklineChart } from './SparklineChart';
 import { isKeyPendingQuestion, isQuestionCorrect } from '@/lib/scoring';
+
+const GUIDE_DISMISSED_KEY = 'apnanil_guide_dismissed';
 
 interface HomeViewProps {
   uid?: string;
   profile: UserProfile;
   googlePhotoUrl?: string | null;
   tests: TestAttempt[];
+  notes: SavedNote[];
   pyqSolutions: Record<string, PyqSolution>;
   syllabusMap: Record<string, Record<string, MasteryStage>>;
   weeklyAccuracy: Array<{ day: string; accuracy: number }>;
@@ -46,6 +58,9 @@ interface HomeViewProps {
   onOpenSettings: () => void;
   onOpenAvatarPicker: () => void;
   onOpenPersonalization: () => void;
+  onOpenQuickGuide: () => void;
+  onOpenFixMistakes: () => void;
+  onResumeTest: (testId: string) => void;
   onLaunchDailyTest: () => void;
   onResumeMistakes: () => void;
   onAskTopicInAi: (topicPrompt: string) => void;
@@ -68,6 +83,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   profile,
   googlePhotoUrl,
   tests,
+  notes,
   pyqSolutions,
   syllabusMap,
   weeklyAccuracy,
@@ -75,6 +91,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onOpenSettings,
   onOpenAvatarPicker,
   onOpenPersonalization,
+  onOpenQuickGuide,
+  onOpenFixMistakes,
+  onResumeTest,
   onLaunchDailyTest,
   onResumeMistakes,
   onAskTopicInAi,
@@ -85,11 +104,23 @@ export const HomeView: React.FC<HomeViewProps> = ({
   );
   const [pillTab, setPillTab] = useState<'sprint' | 'checklist'>('sprint');
   const [completedPyqIds, setCompletedPyqIds] = useState<string[]>([]);
+  const [activeTrapsCount, setActiveTrapsCount] = useState<number>(0);
+  const [guideDismissed, setGuideDismissed] = useState<boolean>(true);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    setGuideDismissed(localStorage.getItem(GUIDE_DISMISSED_KEY) === '1');
+  }, []);
 
   useEffect(() => {
     let active = true;
     void loadCompletedPyqs(uid).then((items) => {
       if (active) setCompletedPyqIds(items.map((item) => item.pyqId));
+    });
+    void loadAndSyncTraps({ uid, tests, notes }).then((list) => {
+      if (active) {
+        setActiveTrapsCount(list.filter((t) => t.status === 'active').length);
+      }
     });
 
     const onUpdated = (ev: Event) => {
@@ -102,14 +133,33 @@ export const HomeView: React.FC<HomeViewProps> = ({
         });
       }
     };
+    const onTrapsUpdated = () => {
+      void loadAndSyncTraps({ uid, tests, notes }).then((list) => {
+        if (active) {
+          setActiveTrapsCount(list.filter((t) => t.status === 'active').length);
+        }
+      });
+    };
     window.addEventListener(COMPLETED_PYQS_UPDATED_EVENT, onUpdated);
+    window.addEventListener(TRAPS_UPDATED_EVENT, onTrapsUpdated);
     return () => {
       active = false;
       window.removeEventListener(COMPLETED_PYQS_UPDATED_EVENT, onUpdated);
+      window.removeEventListener(TRAPS_UPDATED_EVENT, onTrapsUpdated);
     };
-  }, [uid]);
+  }, [uid, tests, notes]);
+
+  const dismissGuideBanner = () => {
+    setGuideDismissed(true);
+    try {
+      localStorage.setItem(GUIDE_DISMISSED_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const completedTests = tests.filter((t) => t.status === 'completed');
+  const inProgressTest = tests.find((t) => t.status === 'in_progress');
   const avgAccuracy =
     completedTests.length > 0
       ? Math.round(
@@ -133,6 +183,45 @@ export const HomeView: React.FC<HomeViewProps> = ({
     ...completedPyqIds,
   ]);
   const solvedPyqsCount = solvedPyqSet.size;
+  const focusLabel =
+    profile.weakSubjects[0] || profile.focusSubject || 'Operating Systems';
+
+  const recommendedStep = inProgressTest
+    ? {
+        eyebrow: 'Recommended Next Step · Paused Test',
+        title: 'Resume Your Paused Test',
+        subtitle: `${inProgressTest.title} · continue right where you left off`,
+        badge: 'Resume',
+        onClick: () => onResumeTest(inProgressTest.id),
+      }
+    : activeTrapsCount > 0
+      ? {
+          eyebrow: 'Recommended Next Step · Weak Spot Drill',
+          title: `Fix Your ${activeTrapsCount} Active Mistake${
+            activeTrapsCount === 1 ? '' : 's'
+          }`,
+          subtitle: 'Practice fresh twisted versions of your wrong answers',
+          badge: `${activeTrapsCount}`,
+          onClick: onOpenFixMistakes,
+        }
+      : completedTests.length === 0 && solvedPyqsCount === 0
+        ? {
+            eyebrow: 'Recommended Next Step · First Sprint',
+            title: 'Start Your First 5-Q Quick Test',
+            subtitle: `${focusLabel} · takes ~5 mins with instant solutions`,
+            badge: '5Q',
+            onClick: onLaunchDailyTest,
+          }
+        : {
+            eyebrow: 'Recommended Next Step · Daily Mentor',
+            title: "Start Today's AI Study Session",
+            subtitle: `Focused revision on ${focusLabel} & exam traps`,
+            badge: 'AI',
+            onClick: () =>
+              onAskTopicInAi(
+                `Let's start today's focused GATE CSE session on ${focusLabel}, covering my recent weak spots and traps.`
+              ),
+          };
 
   const totalSubtopics = GATE_CSE_2027_SUBJECTS.reduce(
     (acc, s) => acc + s.topics.length,
@@ -178,43 +267,84 @@ export const HomeView: React.FC<HomeViewProps> = ({
               type="button"
               onClick={onOpenAvatarPicker}
               aria-label="Customize avatar"
-              className="active:scale-95 transition-transform shrink-0"
+              className="ui-press shrink-0"
             >
               <ApnaNilLogo size={40} />
             </button>
           )}
           <div className="min-w-0">
-            <h1 className="text-[20px] sm:text-[22px] font-extrabold tracking-tight text-[#0E0E12] leading-tight truncate">
+            <h1 className="text-[20px] sm:text-[22px] font-extrabold tracking-tight text-[#0E0E12] dark:text-[#F4F5FA] leading-tight truncate">
               ApnaNil: GATE 2027
             </h1>
-            <p className="text-[12px] text-[#84889C] font-medium truncate">
-              {profile.targetRank} • {syllabusPct}% ({masteredCount}/{totalSubtopics}) ready
+            <p className="text-[11.5px] text-[#84889C] dark:text-[#A1A6BE] font-medium truncate">
+              {profile.targetRank} • Day {profile.sprintDay}/50 • {syllabusPct}% ready
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenSettings}
-          aria-label="Open Settings"
-          className="h-10 pl-3 pr-2 rounded-full bg-white border border-black/[0.05] shadow-pill flex items-center gap-2 active:scale-95 transition-transform shrink-0"
-        >
-          <LayoutGrid className="w-4 h-4 text-[#2B2D38]" strokeWidth={1.75} />
-          <span className="min-w-[24px] h-6 px-1.5 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[12px] font-bold flex items-center justify-center tabular-nums">
-            {completedTests.length}
-          </span>
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenQuickGuide}
+            aria-label="How ApnaNil Works"
+            title="How ApnaNil Works"
+            className="w-9 h-9 rounded-full bg-white dark:bg-[#1A1A26] border border-black/[0.06] dark:border-white/[0.1] shadow-sm flex items-center justify-center text-[#52566B] dark:text-[#CBD0E3] hover:text-[#0E0E12] dark:hover:text-[#F4F5FA] ui-press"
+          >
+            <HelpCircle className="w-4 h-4" />
+          </button>
+
+          <ThemeToggleButton className="w-9 h-9" />
+
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label="Open Settings"
+            className="h-9 pl-2.5 pr-2 rounded-full bg-white dark:bg-[#1A1A26] border border-black/[0.05] dark:border-white/[0.1] shadow-pill flex items-center gap-1.5 ui-press shrink-0"
+          >
+            <LayoutGrid className="w-3.5 h-3.5 text-[#2B2D38] dark:text-[#CBD0E3]" strokeWidth={1.75} />
+            <span className="min-w-[24px] h-6 px-1.5 rounded-full bg-[#ECECFD] dark:bg-indigo-500/20 text-[#3A42F8] dark:text-indigo-300 text-[11.5px] font-bold flex items-center justify-center tabular-nums">
+              {completedTests.length}
+            </span>
+          </button>
+        </div>
       </header>
+
+      {/* Dismissible First-Time Welcome Strip */}
+      {!guideDismissed && (
+        <div className="rounded-[18px] bg-white/90 dark:bg-[#171722] border border-black/[0.05] dark:border-white/[0.08] px-3.5 py-2.5 flex items-center justify-between gap-2 shadow-sm">
+          <button
+            type="button"
+            onClick={onOpenQuickGuide}
+            className="flex-1 min-w-0 flex items-center gap-2 text-left"
+          >
+            <span className="w-6 h-6 rounded-full bg-[#ECECFD] dark:bg-indigo-500/20 text-[#3A42F8] dark:text-indigo-300 flex items-center justify-center shrink-0">
+              <Sparkles className="w-3.5 h-3.5" />
+            </span>
+            <span className="text-[12px] font-semibold text-[#0E0E12] dark:text-[#F4F5FA] truncate">
+              New to ApnaNil? Tap for a quick 30s tour
+            </span>
+            <ArrowRight className="w-3.5 h-3.5 text-[#3A42F8] dark:text-indigo-300 shrink-0" />
+          </button>
+          <button
+            type="button"
+            onClick={dismissGuideBanner}
+            aria-label="Dismiss welcome guide"
+            className="w-6 h-6 rounded-full bg-[#F4F5FA] dark:bg-white/[0.08] flex items-center justify-center text-[#84889C] dark:text-[#A1A6BE] shrink-0 ui-press"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </div>
+      )}
 
       {/* Soft Pill Tabs */}
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar flex-nowrap -mx-4 px-4 after:content-[''] after:w-2 after:shrink-0">
         <button
           type="button"
           onClick={() => setPillTab('sprint')}
-          className={`h-9 px-3.5 rounded-full text-[13px] font-semibold flex items-center gap-2 shrink-0 whitespace-nowrap transition-colors ${
+          className={`h-9 px-3.5 rounded-full text-[13px] font-semibold flex items-center gap-2 shrink-0 whitespace-nowrap transition-colors ui-press ${
             pillTab === 'sprint'
-              ? 'bg-[#FCECF4] text-[#0E0E12] border border-[#EA36A5]/20'
-              : 'bg-white text-[#2B2D38] border border-black/[0.05]'
+              ? 'bg-[#FCECF4] dark:bg-rose-500/20 text-[#0E0E12] dark:text-rose-200 border border-[#EA36A5]/20 dark:border-rose-400/25'
+              : 'bg-white dark:bg-[#1A1A26] text-[#2B2D38] dark:text-[#CBD0E3] border border-black/[0.05] dark:border-white/[0.08]'
           }`}
         >
           {pillTab === 'sprint' && (
@@ -226,14 +356,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <button
           type="button"
           onClick={() => setPillTab('checklist')}
-          className={`h-9 pl-3.5 pr-2.5 rounded-full text-[13px] font-semibold flex items-center gap-2 shrink-0 whitespace-nowrap transition-colors ${
+          className={`h-9 pl-3.5 pr-2.5 rounded-full text-[13px] font-semibold flex items-center gap-2 shrink-0 whitespace-nowrap transition-colors ui-press ${
             pillTab === 'checklist'
-              ? 'bg-[#ECECFD] text-[#0E0E12] border border-[#3A42F8]/20'
-              : 'bg-white text-[#2B2D38] border border-black/[0.05]'
+              ? 'bg-[#ECECFD] dark:bg-indigo-500/20 text-[#0E0E12] dark:text-indigo-200 border border-[#3A42F8]/20 dark:border-indigo-400/25'
+              : 'bg-white dark:bg-[#1A1A26] text-[#2B2D38] dark:text-[#CBD0E3] border border-black/[0.05] dark:border-white/[0.08]'
           }`}
         >
           12-Subject Mastery
-          <span className="px-1.5 py-0.5 rounded-full bg-[#F4F5FA] text-[11px] font-bold text-[#84889C] tabular-nums">
+          <span className="px-1.5 py-0.5 rounded-full bg-[#F4F5FA] dark:bg-white/[0.08] text-[11px] font-bold text-[#84889C] dark:text-[#A1A6BE] tabular-nums">
             12
           </span>
         </button>
@@ -241,111 +371,145 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <button
           type="button"
           onClick={onOpenPersonalization}
-          className="h-9 px-3.5 rounded-full bg-white text-[#2B2D38] border border-black/[0.05] text-[12.5px] font-semibold shrink-0 whitespace-nowrap hover:bg-[#F4F5FA]"
+          className="h-9 px-3.5 rounded-full bg-white dark:bg-[#1A1A26] text-[#2B2D38] dark:text-[#CBD0E3] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] font-semibold shrink-0 whitespace-nowrap hover:bg-[#F4F5FA] dark:hover:bg-white/[0.08] ui-press"
         >
           {profile.focusSubject}
         </button>
       </div>
 
       {pillTab === 'sprint' ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div key="sprint" className="ui-tab-enter grid grid-cols-1 lg:grid-cols-12 gap-4">
           {/* Left / Top Bento + Actions */}
           <div className="lg:col-span-6 space-y-4">
             {/* 2x2 Pastel Bento Cards (100% Real-Time Data Only) */}
             <div className="swiss-card p-3.5">
               <div className="grid grid-cols-2 gap-3">
-                <div className="bento-tile bg-[#FCECF4] p-3.5">
-                  <p className="text-[12px] font-semibold text-[#2B2D38]">Day</p>
-                  <p className="text-[22px] font-extrabold tracking-tight text-[#0E0E12] mt-1 tabular-nums">
+                <div className="bento-tile bg-[#FCECF4] dark:bg-rose-500/12 border border-transparent dark:border-rose-400/20 p-3.5">
+                  <p className="text-[12px] font-semibold text-[#2B2D38] dark:text-rose-200">
+                    Day
+                  </p>
+                  <p className="text-[22px] font-extrabold tracking-tight text-[#0E0E12] dark:text-[#F4F5FA] mt-1 tabular-nums">
                     {profile.sprintDay} / 50
                   </p>
-                  <p className="text-[11px] text-[#84889C] mt-1">Sprint tracker</p>
+                  <p className="text-[11px] text-[#84889C] dark:text-[#A1A6BE] mt-1">
+                    Sprint tracker
+                  </p>
                 </div>
 
-                <div className="bento-tile bg-[#ECECFD] p-3.5">
-                  <p className="text-[12px] font-semibold text-[#2B2D38]">
+                <div className="bento-tile bg-[#ECECFD] dark:bg-indigo-500/12 border border-transparent dark:border-indigo-400/20 p-3.5">
+                  <p className="text-[12px] font-semibold text-[#2B2D38] dark:text-indigo-200">
                     Accuracy
                   </p>
-                  <p className="text-[22px] font-extrabold tracking-tight text-[#0E0E12] mt-1 tabular-nums">
+                  <p className="text-[22px] font-extrabold tracking-tight text-[#0E0E12] dark:text-[#F4F5FA] mt-1 tabular-nums">
                     {avgAccuracy !== null ? `${avgAccuracy}%` : '—'}
                   </p>
-                  <p className="text-[11px] text-[#84889C] mt-1 tabular-nums">
+                  <p className="text-[11px] text-[#84889C] dark:text-[#A1A6BE] mt-1 tabular-nums">
                     {completedTests.length} tests attempted
                   </p>
                 </div>
 
-                <div className="bento-tile bg-[#EBF4FF] p-3.5">
-                  <p className="text-[12px] font-semibold text-[#2B2D38]">
+                <div className="bento-tile bg-[#EBF4FF] dark:bg-sky-500/12 border border-transparent dark:border-sky-400/20 p-3.5">
+                  <p className="text-[12px] font-semibold text-[#2B2D38] dark:text-sky-200">
                     PYQ Streak
                   </p>
-                  <p className="text-[22px] font-extrabold tracking-tight text-[#0E0E12] mt-1 tabular-nums">
+                  <p className="text-[22px] font-extrabold tracking-tight text-[#0E0E12] dark:text-[#F4F5FA] mt-1 tabular-nums">
                     {profile.streakCount}
                   </p>
-                  <p className="text-[11px] text-[#84889C] mt-1">
+                  <p className="text-[11px] text-[#84889C] dark:text-[#A1A6BE] mt-1">
                     {profile.streakCount > 0 ? 'Active streak' : 'Start today'}
                   </p>
                 </div>
 
-                <div className="bento-tile bg-[#F4F5FA] p-3.5">
-                  <p className="text-[12px] font-semibold text-[#2B2D38]">
+                <div className="bento-tile bg-[#F4F5FA] dark:bg-white/[0.05] border border-transparent dark:border-white/[0.08] p-3.5">
+                  <p className="text-[12px] font-semibold text-[#2B2D38] dark:text-[#CBD0E3]">
                     Solved PYQs
                   </p>
-                  <p className="text-[22px] font-extrabold tracking-tight text-[#0E0E12] mt-1 tabular-nums">
+                  <p className="text-[22px] font-extrabold tracking-tight text-[#0E0E12] dark:text-[#F4F5FA] mt-1 tabular-nums">
                     {solvedPyqsCount}
                   </p>
-                  <p className="text-[11px] text-[#84889C] mt-1">
+                  <p className="text-[11px] text-[#84889C] dark:text-[#A1A6BE] mt-1">
                     Verified archive
                   </p>
                 </div>
               </div>
             </div>
 
-            {/* Pitch-black Launch Daily GATE Test Card */}
+            {/* Dynamic Recommended Next Step Hero Card */}
             <button
               type="button"
-              onClick={onLaunchDailyTest}
-              className="w-full rounded-[26px] bg-[#0B0B0F] text-white p-5 text-left flex items-end justify-between active:scale-[0.99] transition-transform shadow-soft"
+              onClick={recommendedStep.onClick}
+              className="w-full rounded-[26px] bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] p-5 text-left flex items-end justify-between gap-3 ui-press shadow-soft"
             >
-              <div>
-                <p className="text-[11.5px] font-medium text-white/65">
-                  IIT Madras CBT Arena:
+              <div className="min-w-0">
+                <p className="text-[11.5px] font-semibold text-white/65 dark:text-[#5C6075]">
+                  {recommendedStep.eyebrow}
                 </p>
                 <p className="text-[17px] font-bold tracking-tight mt-0.5">
-                  Launch Daily GATE Test
+                  {recommendedStep.title}
                 </p>
-                <p className="text-[11.5px] text-white/65 mt-1">
-                  {profile.weakSubjects[0] || profile.focusSubject || 'Operating Systems'} • 5Q fast CBT
+                <p className="text-[11.5px] text-white/70 dark:text-[#5C6075] mt-1">
+                  {recommendedStep.subtitle}
                 </p>
               </div>
-              <span className="w-9 h-9 rounded-full bg-[#FCECF4] text-[#0E0E12] text-[12px] font-extrabold flex items-center justify-center tabular-nums shrink-0">
-                5Q
+              <span className="min-w-[38px] h-9 px-2.5 rounded-full bg-[#FCECF4] dark:bg-[#3A42F8] text-[#0E0E12] dark:text-white text-[12px] font-extrabold flex items-center justify-center tabular-nums shrink-0">
+                {recommendedStep.badge}
               </span>
             </button>
 
-            {/* Lavender Resume Revision / Mistake Bucket Card */}
-            <button
-              type="button"
-              onClick={onResumeMistakes}
-              className="w-full rounded-[26px] bg-[#ECECFD] p-5 text-left flex items-end justify-between active:scale-[0.99] transition-transform"
-            >
-              <div>
-                <p className="text-[11.5px] font-medium text-[#2B2D38]/75">
-                  Active Recall:
+            {/* Quick Split Actions: Daily GATE Test + Fix Mistakes / Review */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={onLaunchDailyTest}
+                className="rounded-[22px] bg-white dark:bg-[#12121A] border border-black/[0.05] dark:border-white/[0.08] p-3.5 text-left ui-press shadow-sm"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="w-7 h-7 rounded-xl bg-[#FCECF4] dark:bg-rose-500/15 text-[#9F1764] dark:text-rose-300 flex items-center justify-center">
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                  </span>
+                  <span className="text-[10.5px] font-bold text-[#84889C] dark:text-[#A1A6BE]">
+                    5Q CBT
+                  </span>
+                </div>
+                <p className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F4F5FA] mt-2">
+                  Daily Quick Test
                 </p>
-                <p className="text-[16px] font-bold tracking-tight text-[#0E0E12] mt-0.5">
-                  Resume Revision / Mistake Bucket
+                <p className="text-[11px] text-[#84889C] dark:text-[#A1A6BE] truncate">
+                  {focusLabel}
                 </p>
-                <p className="text-[11.5px] text-[#84889C] mt-1 flex items-center gap-1.5">
-                  <RotateCcw className="w-3.5 h-3.5 text-[#3A42F8]" />
-                  {wrongBankCount > 0
-                    ? `${wrongBankCount} flagged mistakes ready for retake`
-                    : 'No mistakes logged yet — solve PYQs or a test'}
+              </button>
+
+              <button
+                type="button"
+                onClick={
+                  activeTrapsCount > 0 ? onOpenFixMistakes : onResumeMistakes
+                }
+                className="rounded-[22px] bg-[#ECECFD] dark:bg-indigo-500/15 border border-transparent dark:border-indigo-400/20 p-3.5 text-left ui-press"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="w-7 h-7 rounded-xl bg-white dark:bg-[#1A1A26] text-[#3A42F8] dark:text-indigo-300 flex items-center justify-center">
+                    {activeTrapsCount > 0 ? (
+                      <Flame className="w-3.5 h-3.5" />
+                    ) : (
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    )}
+                  </span>
+                  <span className="text-[11px] font-extrabold text-[#3A42F8] dark:text-indigo-300 tabular-nums">
+                    {activeTrapsCount > 0 ? activeTrapsCount : wrongBankCount}
+                  </span>
+                </div>
+                <p className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F4F5FA] mt-2">
+                  {activeTrapsCount > 0 ? 'Fix My Mistakes' : 'Past Reports'}
                 </p>
-              </div>
-              <span className="w-9 h-9 rounded-full bg-white text-[#0E0E12] text-[12px] font-extrabold flex items-center justify-center tabular-nums shrink-0 shadow-sm">
-                {wrongBankCount}
-              </span>
-            </button>
+                <p className="text-[11px] text-[#52566B] dark:text-[#A1A6BE] truncate">
+                  {activeTrapsCount > 0
+                    ? `${activeTrapsCount} active wrong Qs`
+                    : wrongBankCount > 0
+                      ? `${wrongBankCount} wrong to review`
+                      : 'Review tests & bank'}
+                </p>
+              </button>
+            </div>
           </div>
 
           {/* Right / Bottom Accuracy Timeline + Quick Mastery Preview */}
@@ -409,7 +573,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </div>
       ) : (
-        <div className="swiss-card p-4 space-y-2.5">
+        <div key="checklist" className="ui-tab-enter swiss-card p-4 space-y-2.5">
           <div className="flex items-center justify-between px-1 pb-1">
             <div>
               <h2 className="text-[18px] font-extrabold tracking-tight text-[#0E0E12]">
@@ -565,9 +729,9 @@ const SubjectChecklistItem: React.FC<SubjectChecklistItemProps> = ({
               <button
                 type="button"
                 onClick={onStartTest}
-                className="flex-1 h-9 rounded-full bg-[#0B0B0F] text-white text-[12px] font-semibold flex items-center justify-center gap-1.5"
+                className="flex-1 h-9 rounded-full bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[12px] font-semibold flex items-center justify-center gap-1.5 ui-press"
               >
-                <Play className="w-3 h-3 fill-white" />
+                <Play className="w-3 h-3 fill-current" />
                 Test {subject.shortName}
               </button>
               <button

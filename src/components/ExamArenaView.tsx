@@ -688,7 +688,7 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
       </div>
 
       {/* Official Sticky Bottom Control Bar */}
-      <div className="fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-black/[0.05] px-3 py-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))]">
+      <div className="fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-[#0C0C12]/88 backdrop-blur-xl border-t border-black/[0.05] dark:border-white/[0.08] px-3 py-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))]">
         <div className="max-w-[760px] mx-auto flex items-center gap-1.5 sm:gap-2">
           <button
             type="button"
@@ -728,7 +728,7 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
           <button
             type="button"
             onClick={handleSaveAndNext}
-            className="flex-1 h-11 px-3.5 sm:px-4 rounded-full bg-[#0B0B0F] text-white text-[13px] font-semibold flex items-center justify-center gap-1.5 active:scale-[0.99] min-w-0"
+            className="flex-1 h-11 px-3.5 sm:px-4 rounded-full bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[13px] font-semibold flex items-center justify-center gap-1.5 ui-press min-w-0"
           >
             <span className="truncate">
               {currentIndex >= questions.length - 1 ? 'Review & Finish' : 'Save & Next'}

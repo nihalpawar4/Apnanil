@@ -247,13 +247,15 @@ const MathContentInner: React.FC<MathContentProps> = ({
     };
   }, [htmlMode, rawContent, isStreaming]);
 
-  const baseText = inverse ? 'text-white' : 'text-[#2B2D38]';
+  const baseText = inverse
+    ? 'text-white dark:text-[#F4F5FA]'
+    : 'text-[#2B2D38] dark:text-[#CBD0E3]';
   const strongText = inverse
-    ? 'text-white font-bold'
-    : 'text-[#0E0E12] font-semibold';
+    ? 'text-white dark:text-[#F4F5FA] font-bold'
+    : 'text-[#0E0E12] dark:text-[#F4F5FA] font-semibold';
   const codeInline = inverse
     ? 'bg-white/15 text-white px-1.5 py-0.5 rounded-md text-[0.9em] font-mono break-words'
-    : 'bg-[#F4F5FA] text-[#0E0E12] px-1.5 py-0.5 rounded-md text-[0.9em] font-mono break-words';
+    : 'bg-[#F4F5FA] dark:bg-white/[0.08] text-[#0E0E12] dark:text-[#F4F5FA] px-1.5 py-0.5 rounded-md text-[0.9em] font-mono break-words';
 
   if (htmlMode) {
     return (
@@ -277,7 +279,9 @@ const MathContentInner: React.FC<MathContentProps> = ({
             h1: ({ children }) => (
               <h3
                 className={`text-[17px] font-bold tracking-tight pt-1 ${
-                  inverse ? 'text-white' : 'text-[#0E0E12]'
+                  inverse
+                    ? 'text-white dark:text-[#F4F5FA]'
+                    : 'text-[#0E0E12] dark:text-[#F4F5FA]'
                 }`}
               >
                 {children}
@@ -286,7 +290,9 @@ const MathContentInner: React.FC<MathContentProps> = ({
             h2: ({ children }) => (
               <h4
                 className={`text-[15.5px] font-bold tracking-tight pt-1 ${
-                  inverse ? 'text-white' : 'text-[#0E0E12]'
+                  inverse
+                    ? 'text-white dark:text-[#F4F5FA]'
+                    : 'text-[#0E0E12] dark:text-[#F4F5FA]'
                 }`}
               >
                 {children}
@@ -295,7 +301,9 @@ const MathContentInner: React.FC<MathContentProps> = ({
             h3: ({ children }) => (
               <h5
                 className={`text-[14.5px] font-bold tracking-tight ${
-                  inverse ? 'text-white' : 'text-[#0E0E12]'
+                  inverse
+                    ? 'text-white dark:text-[#F4F5FA]'
+                    : 'text-[#0E0E12] dark:text-[#F4F5FA]'
                 }`}
               >
                 {children}
@@ -325,24 +333,24 @@ const MathContentInner: React.FC<MathContentProps> = ({
               />
             ),
             table: ({ children }) => (
-              <div className="w-full max-w-full overflow-x-auto rounded-[16px] border border-black/[0.06] my-2">
+              <div className="w-full max-w-full overflow-x-auto rounded-[16px] border border-black/[0.06] dark:border-white/[0.10] my-2">
                 <table className="w-full min-w-[300px] text-left border-collapse text-[12.5px]">
                   {children}
                 </table>
               </div>
             ),
             thead: ({ children }) => (
-              <thead className="bg-[#F4F5FA] text-[#0E0E12] font-bold">
+              <thead className="bg-[#F4F5FA] dark:bg-white/[0.06] text-[#0E0E12] dark:text-[#F4F5FA] font-bold">
                 {children}
               </thead>
             ),
             th: ({ children }) => (
-              <th className="px-3 py-2 border-b border-black/[0.06] whitespace-nowrap">
+              <th className="px-3 py-2 border-b border-black/[0.06] dark:border-white/[0.10] whitespace-nowrap">
                 {children}
               </th>
             ),
             td: ({ children }) => (
-              <td className="px-3 py-2 border-b border-black/[0.04] text-[#2B2D38]">
+              <td className="px-3 py-2 border-b border-black/[0.04] dark:border-white/[0.06] text-[#2B2D38] dark:text-[#CBD0E3]">
                 {children}
               </td>
             ),
@@ -354,7 +362,7 @@ const MathContentInner: React.FC<MathContentProps> = ({
                 if (cls.includes('language-mermaid')) {
                   if (isStreaming) {
                     return (
-                      <div className="w-full max-w-full rounded-[18px] bg-[#F4F5FA] p-3 text-[12px] text-[#84889C] text-center my-2">
+                      <div className="w-full max-w-full rounded-[18px] bg-[#F4F5FA] dark:bg-[#1A1A26] p-3 text-[12px] text-[#84889C] dark:text-[#A1A6BE] text-center my-2">
                         Rendering diagram...
                       </div>
                     );
@@ -366,7 +374,7 @@ const MathContentInner: React.FC<MathContentProps> = ({
                 }
               }
               return (
-                <pre className="w-full max-w-full bg-[#F4F5FA] border border-black/[0.05] rounded-2xl p-3 overflow-x-auto whitespace-pre text-xs leading-relaxed text-[#0E0E12] font-mono my-2">
+                <pre className="w-full max-w-full bg-[#F4F5FA] dark:bg-[#1A1A26] border border-black/[0.05] dark:border-white/[0.08] rounded-2xl p-3 overflow-x-auto whitespace-pre text-xs leading-relaxed text-[#0E0E12] dark:text-[#F4F5FA] font-mono my-2">
                   {children}
                 </pre>
               );
@@ -402,7 +410,7 @@ const MathContentInner: React.FC<MathContentProps> = ({
       )}
 
       {incompleteMermaid && (
-        <div className="w-full max-w-full rounded-[18px] bg-[#F4F5FA] p-3 text-[12px] text-[#84889C] text-center my-2">
+        <div className="w-full max-w-full rounded-[18px] bg-[#F4F5FA] dark:bg-[#1A1A26] p-3 text-[12px] text-[#84889C] dark:text-[#A1A6BE] text-center my-2">
           Rendering diagram...
         </div>
       )}

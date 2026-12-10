@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowRight, Mail, Lock, User as UserIcon, X } from 'lucide-react';
 import { ApnaNilLogo } from './ApnaNilLogo';
 import { AndroidApkSection } from './AndroidApkSection';
+import { ThemeToggleButton } from '@/context/ThemeContext';
 import {
   signInWithEmail,
   signInWithGoogle,
@@ -78,7 +79,10 @@ export const LoginView: React.FC = () => {
   };
 
   return (
-    <div className="min-h-dvh app-bg flex flex-col justify-center px-5 py-10 overflow-y-auto">
+    <div className="relative min-h-dvh app-bg flex flex-col justify-center px-5 py-10 overflow-y-auto">
+      <div className="absolute top-4 right-4 z-10">
+        <ThemeToggleButton />
+      </div>
       <motion.div
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
@@ -90,21 +94,21 @@ export const LoginView: React.FC = () => {
           <div className="mb-3">
             <ApnaNilLogo size={72} />
           </div>
-          <h1 className="text-[28px] font-extrabold tracking-tight text-[#0E0E12] leading-tight">
+          <h1 className="text-[28px] font-extrabold tracking-tight text-[#0E0E12] dark:text-[#F4F5FA] leading-tight">
             ApnaNil
           </h1>
-          <p className="text-[13px] font-medium text-[#84889C] mt-0.5">
+          <p className="text-[13px] font-medium text-[#84889C] dark:text-[#A1A6BE] mt-0.5">
             GATE CSE 2027 • AIR 10 Academy
           </p>
 
           <div className="flex items-center justify-center gap-1.5 flex-wrap mt-3">
-            <span className="px-3 py-1 rounded-full bg-[#FCECF4] text-[#0E0E12] text-[11px] font-bold">
+            <span className="px-3 py-1 rounded-full bg-[#FCECF4] dark:bg-rose-500/15 text-[#0E0E12] dark:text-rose-300 border border-transparent dark:border-rose-400/20 text-[11px] font-bold">
               All 12 Subjects &amp; PYQs
             </span>
-            <span className="px-3 py-1 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[11px] font-bold">
+            <span className="px-3 py-1 rounded-full bg-[#ECECFD] dark:bg-indigo-500/15 text-[#3A42F8] dark:text-indigo-300 border border-transparent dark:border-indigo-400/20 text-[11px] font-bold">
               MCQ • MSQ • NAT Engine
             </span>
-            <span className="px-3 py-1 rounded-full bg-[#EBF4FF] text-[#2648B8] text-[11px] font-bold">
+            <span className="px-3 py-1 rounded-full bg-[#EBF4FF] dark:bg-sky-500/15 text-[#2648B8] dark:text-sky-300 border border-transparent dark:border-sky-400/20 text-[11px] font-bold">
               AIR 10 AI Mentor
             </span>
           </div>
@@ -113,7 +117,7 @@ export const LoginView: React.FC = () => {
         {/* Strict Firebase Auth Card */}
         <div className="swiss-card p-5 space-y-3.5 shadow-sm">
           {error && (
-            <div className="rounded-[16px] bg-[#FCECF4] border border-[#EA36A5]/25 px-3.5 py-2.5 text-[12px] font-medium text-[#9F1764]">
+            <div className="rounded-[16px] bg-[#FCECF4] dark:bg-rose-500/15 border border-[#EA36A5]/25 dark:border-rose-400/25 px-3.5 py-2.5 text-[12px] font-medium text-[#9F1764] dark:text-rose-300">
               {error}
             </div>
           )}
@@ -122,7 +126,7 @@ export const LoginView: React.FC = () => {
             type="button"
             disabled={loading}
             onClick={handleGoogle}
-            className="w-full h-11 rounded-full bg-[#0B0B0F] text-white shadow-sm hover:opacity-95 active:scale-[0.99] transition-all flex items-center justify-center gap-2.5 text-[13.5px] font-semibold disabled:opacity-60"
+            className="w-full h-11 rounded-full bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] shadow-sm hover:opacity-95 active:scale-[0.99] transition-all flex items-center justify-center gap-2.5 text-[13.5px] font-semibold disabled:opacity-60 ui-press"
           >
             <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
               <path
@@ -145,10 +149,10 @@ export const LoginView: React.FC = () => {
             {loading && mode === 'google' ? 'Signing in...' : 'Continue with Google'}
           </button>
 
-          <div className="flex items-center gap-2.5 text-[11px] text-[#84889C]">
-            <div className="flex-1 h-px bg-black/[0.06]" />
+          <div className="flex items-center gap-2.5 text-[11px] text-[#84889C] dark:text-[#A1A6BE]">
+            <div className="flex-1 h-px bg-black/[0.06] dark:bg-white/[0.08]" />
             <span>or use email</span>
-            <div className="flex-1 h-px bg-black/[0.06]" />
+            <div className="flex-1 h-px bg-black/[0.06] dark:bg-white/[0.08]" />
           </div>
 
           {mode === 'google' ? (
@@ -159,7 +163,7 @@ export const LoginView: React.FC = () => {
                   setError(null);
                   setMode('email-signin');
                 }}
-                className="h-10 rounded-full bg-[#F4F5FA] hover:bg-[#ECECFD] text-[12.5px] font-semibold text-[#0E0E12]"
+                className="h-10 rounded-full bg-[#F4F5FA] dark:bg-[#1A1A26] hover:bg-[#ECECFD] dark:hover:bg-white/[0.12] text-[12.5px] font-semibold text-[#0E0E12] dark:text-[#F4F5FA] ui-press"
               >
                 Email Sign In
               </button>
@@ -169,7 +173,7 @@ export const LoginView: React.FC = () => {
                   setError(null);
                   setMode('email-signup');
                 }}
-                className="h-10 rounded-full bg-[#ECECFD] text-[12.5px] font-semibold text-[#3A42F8]"
+                className="h-10 rounded-full bg-[#ECECFD] dark:bg-indigo-500/20 text-[12.5px] font-semibold text-[#3A42F8] dark:text-indigo-300 ui-press"
               >
                 Create Account
               </button>
@@ -178,43 +182,43 @@ export const LoginView: React.FC = () => {
             <form onSubmit={handleEmailAuth} className="space-y-2.5">
               {mode === 'email-signup' && (
                 <div className="relative">
-                  <UserIcon className="w-4 h-4 text-[#84889C] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <UserIcon className="w-4 h-4 text-[#84889C] dark:text-[#A1A6BE] absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     placeholder="Full name"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    className="w-full h-10 pl-10 pr-3.5 rounded-[14px] bg-[#F4F5FA] text-[13.5px] text-[#0E0E12] outline-none"
+                    className="w-full h-10 pl-10 pr-3.5 rounded-[14px] bg-[#F4F5FA] dark:bg-[#1A1A26] border border-transparent dark:border-white/[0.1] text-[13.5px] text-[#0E0E12] dark:text-[#F4F5FA] outline-none"
                   />
                 </div>
               )}
 
               <div className="relative">
-                <Mail className="w-4 h-4 text-[#84889C] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Mail className="w-4 h-4 text-[#84889C] dark:text-[#A1A6BE] absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="email"
                   placeholder="aspirant@iitmadras.in"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full h-10 pl-10 pr-3.5 rounded-[14px] bg-[#F4F5FA] text-[13.5px] text-[#0E0E12] outline-none"
+                  className="w-full h-10 pl-10 pr-3.5 rounded-[14px] bg-[#F4F5FA] dark:bg-[#1A1A26] border border-transparent dark:border-white/[0.1] text-[13.5px] text-[#0E0E12] dark:text-[#F4F5FA] outline-none"
                 />
               </div>
 
               <div className="relative">
-                <Lock className="w-4 h-4 text-[#84889C] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Lock className="w-4 h-4 text-[#84889C] dark:text-[#A1A6BE] absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="password"
                   placeholder="Password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full h-10 pl-10 pr-3.5 rounded-[14px] bg-[#F4F5FA] text-[13.5px] text-[#0E0E12] outline-none"
+                  className="w-full h-10 pl-10 pr-3.5 rounded-[14px] bg-[#F4F5FA] dark:bg-[#1A1A26] border border-transparent dark:border-white/[0.1] text-[13.5px] text-[#0E0E12] dark:text-[#F4F5FA] outline-none"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full h-10 rounded-full bg-[#0B0B0F] text-white font-semibold text-[13px] flex items-center justify-center gap-1.5"
+                className="w-full h-10 rounded-full bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] font-semibold text-[13px] flex items-center justify-center gap-1.5 ui-press"
               >
                 <span>
                   {loading
@@ -235,7 +239,7 @@ export const LoginView: React.FC = () => {
                       mode === 'email-signin' ? 'email-signup' : 'email-signin'
                     );
                   }}
-                  className="font-semibold text-[#3A42F8]"
+                  className="font-semibold text-[#3A42F8] dark:text-indigo-300"
                 >
                   {mode === 'email-signin' ? 'Create account' : 'Back to Sign In'}
                 </button>
@@ -245,7 +249,7 @@ export const LoginView: React.FC = () => {
                     setError(null);
                     setMode('google');
                   }}
-                  className="text-[#84889C]"
+                  className="text-[#84889C] dark:text-[#A1A6BE]"
                 >
                   Google Sign-In
                 </button>
@@ -273,7 +277,7 @@ export const LoginView: React.FC = () => {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 bg-black/30 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-4"
+            className="fixed inset-0 z-50 bg-black/30 dark:bg-black/65 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-4"
             onClick={() => setInstallGuideOpen(false)}
           >
             <motion.div
@@ -281,24 +285,24 @@ export const LoginView: React.FC = () => {
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 30, opacity: 0 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[380px] max-h-[85dvh] overflow-y-auto bg-white rounded-[28px] p-5 shadow-floating space-y-3"
+              className="w-full max-w-[380px] max-h-[85dvh] overflow-y-auto bg-white dark:bg-[#12121A] border border-black/[0.05] dark:border-white/[0.08] rounded-[28px] p-5 shadow-floating space-y-3"
             >
               <div className="flex items-center justify-between">
-                <h3 className="text-[17px] font-bold text-[#0E0E12]">
+                <h3 className="text-[17px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
                   Add to Home Screen
                 </h3>
                 <button
                   type="button"
                   onClick={() => setInstallGuideOpen(false)}
-                  className="w-8 h-8 rounded-full bg-[#F4F5FA] flex items-center justify-center"
+                  className="w-8 h-8 rounded-full bg-[#F4F5FA] dark:bg-white/[0.08] text-[#0E0E12] dark:text-[#F4F5FA] flex items-center justify-center ui-press"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <p className="text-[13px] text-[#2B2D38] leading-relaxed">
+              <p className="text-[13px] text-[#2B2D38] dark:text-[#CBD0E3] leading-relaxed">
                 Install <strong>ApnaNil</strong> as a full-screen standalone app with zero browser bars:
               </p>
-              <ul className="text-[12.5px] text-[#2B2D38] space-y-1.5 bg-[#F4F5FA] rounded-[18px] p-3.5">
+              <ul className="text-[12.5px] text-[#2B2D38] dark:text-[#CBD0E3] space-y-1.5 bg-[#F4F5FA] dark:bg-[#1A1A26] rounded-[18px] p-3.5">
                 <li>
                   <strong>Android Chrome:</strong> Tap browser menu (3 dots) →{' '}
                   <strong>Install app</strong> / <strong>Add to Home screen</strong>.
@@ -311,7 +315,7 @@ export const LoginView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setInstallGuideOpen(false)}
-                className="w-full h-11 rounded-full bg-[#0B0B0F] text-white text-[13px] font-semibold"
+                className="w-full h-11 rounded-full bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[13px] font-semibold ui-press"
               >
                 Got it
               </button>

@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, SlidersHorizontal, Plus, LogOut, Settings, Image as ImageIcon, Cloud, HardDrive, Smartphone, Trash2, AlertTriangle, Loader2, Zap, CheckCircle2, Brain, ChevronRight } from 'lucide-react';
+import { X, SlidersHorizontal, Plus, LogOut, Settings, Image as ImageIcon, Cloud, HardDrive, Smartphone, Trash2, AlertTriangle, Loader2, Zap, CheckCircle2, Brain, ChevronRight, Sun, Moon, Monitor } from 'lucide-react';
+import { ThemePreference, useTheme } from '@/context/ThemeContext';
 import { AISkill, SkillColorTone, UserProfile } from '@/types';
 import {
   CloudSyncStatus,
@@ -59,6 +60,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onResetProgress,
   onSignOut,
 }) => {
+  const { theme, setTheme } = useTheme();
   const [standalone, setStandalone] = useState(false);
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
@@ -170,18 +172,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 40, opacity: 0 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[430px] bg-white rounded-t-[30px] sm:rounded-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] shadow-floating space-y-4 max-h-[85dvh] overflow-y-auto"
+            className="w-full max-w-[430px] bg-white dark:bg-[#12121A] border border-black/[0.05] dark:border-white/[0.08] rounded-t-[30px] sm:rounded-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] shadow-floating space-y-4 max-h-[85dvh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-full bg-[#ECECFD] text-[#3A42F8] flex items-center justify-center">
+                <div className="w-9 h-9 rounded-full bg-[#ECECFD] dark:bg-indigo-500/15 text-[#3A42F8] dark:text-indigo-300 flex items-center justify-center">
                   <Settings className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-[17px] font-bold text-[#0E0E12]">
+                  <h3 className="text-[17px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
                     App Settings
                   </h3>
-                  <p className="text-[11.5px] text-[#84889C]">
+                  <p className="text-[11.5px] text-[#84889C] dark:text-[#A1A6BE]">
                     SubQ AIR 10 Engine &amp; Account Preferences
                   </p>
                 </div>
@@ -189,7 +191,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="w-8 h-8 rounded-full bg-[#F4F5FA] flex items-center justify-center shrink-0"
+                className="w-8 h-8 rounded-full bg-[#F4F5FA] dark:bg-white/[0.08] text-[#0E0E12] dark:text-[#F4F5FA] flex items-center justify-center shrink-0 ui-press"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -270,6 +272,50 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
 
             <div className="space-y-2.5">
+              {/* Appearance Theme Picker */}
+              <div className="rounded-[18px] bg-[#F4F5FA] dark:bg-[#1A1A26] p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
+                      Appearance
+                    </p>
+                    <p className="text-[11px] text-[#84889C] dark:text-[#A1A6BE]">
+                      Light pastel, pitch-black Dark, or Auto
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-bold text-[#3A42F8] dark:text-indigo-300 capitalize">
+                    {theme === 'system' ? 'Auto' : theme}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5 bg-white dark:bg-[#12121A] p-1 rounded-xl border border-black/[0.05] dark:border-white/[0.08]">
+                  {(
+                    [
+                      { id: 'light', label: 'Light', icon: Sun },
+                      { id: 'dark', label: 'Dark', icon: Moon },
+                      { id: 'system', label: 'Auto', icon: Monitor },
+                    ] as const
+                  ).map((opt) => {
+                    const Icon = opt.icon;
+                    const active = theme === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setTheme(opt.id as ThemePreference)}
+                        className={`h-8 rounded-lg text-[11.5px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors ui-press ${
+                          active
+                            ? 'bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C]'
+                            : 'text-[#52566B] dark:text-[#A1A6BE]'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Language */}
               <div className="flex items-center justify-between p-3.5 rounded-[18px] bg-[#F4F5FA]">
                 <div>

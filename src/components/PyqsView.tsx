@@ -22,6 +22,8 @@ import {
   Check,
   RotateCcw,
   GitCompareArrows,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { CompletedPyqRecord, PyqSolution, Question, QuestionType } from '@/types';
 import { GATE_CSE_2027_SUBJECTS } from '@/data/gateSyllabus';
@@ -117,6 +119,18 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
   const [mutatingPyq, setMutatingPyq] = useState<GateRPyqItem | null>(null);
   const [distractorTarget, setDistractorTarget] =
     useState<DistractorTargetQuestion | null>(null);
+  const [expandedStudyToolsIds, setExpandedStudyToolsIds] = useState<Set<string>>(
+    new Set()
+  );
+
+  const toggleStudyTools = (pyqId: string) => {
+    setExpandedStudyToolsIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(pyqId)) next.delete(pyqId);
+      else next.add(pyqId);
+      return next;
+    });
+  };
 
   const syncCompletedListToMap = (list: CompletedPyqRecord[]) => {
     const map: Record<string, CompletedPyqRecord> = {};
@@ -645,12 +659,32 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
           </p>
         </div>
       ) : pagedPyqs.length === 0 ? (
-        <div className="bg-white rounded-[24px] border border-black/[0.04] p-6 text-center text-[13px] text-[#84889C]">
-          {pyqStatusTab === 'completed'
-            ? completedTotalCount === 0
-              ? 'No completed PYQs yet. Submit an answer or tap Done on any PYQ card to track your solved progress.'
-              : 'No completed PYQs match your current filter.'
-            : 'No unsolved PYQs match your current filter combination.'}
+        <div className="bg-white dark:bg-[#12121A] rounded-[24px] border border-black/[0.04] dark:border-white/[0.08] p-6 text-center space-y-3">
+          <div className="space-y-1">
+            <p className="text-[14px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
+              {pyqStatusTab === 'completed'
+                ? completedTotalCount === 0
+                  ? 'No completed PYQs yet'
+                  : 'No completed PYQs match this filter'
+                : 'No unsolved PYQs match this filter'}
+            </p>
+            <p className="text-[12.5px] text-[#84889C] dark:text-[#A1A6BE]">
+              {pyqStatusTab === 'completed'
+                ? completedTotalCount === 0
+                  ? 'Check an answer or tap Done on any PYQ card to track your solved history here.'
+                  : 'Try resetting Subject, Year, or Result filters to view all solved PYQs.'
+                : 'Try adjusting your search or resetting active filters.'}
+            </p>
+          </div>
+          {pyqStatusTab === 'completed' && completedTotalCount === 0 && (
+            <button
+              type="button"
+              onClick={() => setPyqStatusTab('unsolved')}
+              className="h-9 px-4 rounded-full bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[12px] font-bold ui-press"
+            >
+              Browse Unsolved PYQs
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-3 min-w-0">
@@ -686,6 +720,13 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
             const isDrawerOpen = openSolutionIds.has(pyq.id);
             const solveErr = solveErrors[pyq.id];
             const noteSaved = savedNoteIds.has(pyq.id);
+            const toolsAutoExpanded =
+              isCompleted ||
+              showCompletedBanner ||
+              Boolean(attemptState?.checked) ||
+              isDrawerOpen;
+            const isStudyToolsOpen =
+              toolsAutoExpanded || expandedStudyToolsIds.has(pyq.id);
 
             return (
               <article
@@ -918,103 +959,124 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-black/[0.05]">
+                {!toolsAutoExpanded && (
                   <button
                     type="button"
-                    disabled={isSolving}
-                    onClick={() => handleSolvePyqClick(pyq, false)}
-                    className="h-9 px-3.5 rounded-xl bg-[#0B0B0F] text-white text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                    onClick={() => toggleStudyTools(pyq.id)}
+                    className="w-full h-8 px-3 rounded-xl bg-[#F6F7FB] dark:bg-white/[0.05] border border-black/[0.04] dark:border-white/[0.08] flex items-center justify-between text-[11.5px] font-semibold text-[#52566B] dark:text-[#A1A6BE] hover:text-[#0E0E12] dark:hover:text-[#F4F5FA] ui-press"
                   >
-                    {isSolving ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>
+                      Study Tools{' '}
+                      <span className="font-normal text-[#84889C] dark:text-[#6E738D]">
+                        (AI Solution · Twist · Ask AI)
+                      </span>
+                    </span>
+                    {isStudyToolsOpen ? (
+                      <ChevronUp className="w-3.5 h-3.5 shrink-0" />
                     ) : (
-                      <Sparkles className="w-3.5 h-3.5 text-[#FCECF4]" />
+                      <ChevronDown className="w-3.5 h-3.5 shrink-0" />
                     )}
-                    {cachedSolution
-                      ? isDrawerOpen
-                        ? 'Hide Solution'
-                        : 'AI Solution'
-                      : 'Solve with AI'}
                   </button>
+                )}
 
-                  <button
-                    type="button"
-                    onClick={() => setMutatingPyq(pyq)}
-                    className="h-9 px-3.5 rounded-xl bg-[#ECECFD] hover:bg-[#3A42F8] hover:text-white text-[#3A42F8] text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
-                  >
-                    <GitBranch className="w-3.5 h-3.5" />
-                    Mutate PYQ
-                  </button>
+                {isStudyToolsOpen && (
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-black/[0.05] dark:border-white/[0.08]">
+                    <button
+                      type="button"
+                      disabled={isSolving}
+                      onClick={() => handleSolvePyqClick(pyq, false)}
+                      className="h-9 px-3.5 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap ui-press"
+                    >
+                      {isSolving ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5 text-[#FCECF4] dark:text-[#3A42F8]" />
+                      )}
+                      {cachedSolution
+                        ? isDrawerOpen
+                          ? 'Hide Solution'
+                          : 'AI Solution'
+                        : 'Solve with AI'}
+                    </button>
 
-                  {(pyq.type === 'MCQ' || pyq.type === 'MSQ') &&
-                    pyq.optionsHtml &&
-                    pyq.optionsHtml.length >= 2 &&
-                    (isCompleted ||
-                      showCompletedBanner ||
-                      Boolean(attemptState?.checked) ||
-                      isDrawerOpen ||
-                      Boolean(cachedSolution)) && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDistractorTarget({
-                            questionId: pyq.id,
-                            questionText: pyq.stemHtml,
-                            questionType: pyq.type,
-                            options: pyq.optionsHtml,
-                            correctAnswer: cachedSolution?.finalAnswer,
-                            subject: pyq.subject,
-                          })
-                        }
-                        className="h-9 px-3 rounded-xl bg-[#F4F5FA] hover:bg-[#ECECFD] text-[#2B2D38] hover:text-[#3A42F8] text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
-                      >
-                        <GitCompareArrows className="w-3.5 h-3.5" />
-                        Why Wrong Options Fail
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => setMutatingPyq(pyq)}
+                      title="Flip 1 rule to see how IIT changes the answer"
+                      className="h-9 px-3.5 rounded-xl bg-[#ECECFD] dark:bg-indigo-500/15 hover:bg-[#3A42F8] hover:text-white text-[#3A42F8] dark:text-indigo-300 text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ui-press"
+                    >
+                      <GitBranch className="w-3.5 h-3.5" />
+                      Twist This PYQ
+                    </button>
 
-                  <a
-                    href={pyq.link}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="h-9 px-3 rounded-xl bg-[#F4F5FA] hover:bg-[#ECECFD] text-[#3A42F8] text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    GateOverflow ↗
-                  </a>
+                    {(pyq.type === 'MCQ' || pyq.type === 'MSQ') &&
+                      pyq.optionsHtml &&
+                      pyq.optionsHtml.length >= 2 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDistractorTarget({
+                              questionId: pyq.id,
+                              questionText: pyq.stemHtml,
+                              questionType: pyq.type,
+                              options: pyq.optionsHtml,
+                              correctAnswer: cachedSolution?.finalAnswer,
+                              subject: pyq.subject,
+                            })
+                          }
+                          title="See the trap behind each wrong choice"
+                          className="h-9 px-3 rounded-xl bg-[#F4F5FA] dark:bg-white/[0.06] hover:bg-[#ECECFD] dark:hover:bg-white/[0.12] text-[#2B2D38] dark:text-[#CBD0E3] hover:text-[#3A42F8] text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ui-press"
+                        >
+                          <GitCompareArrows className="w-3.5 h-3.5" />
+                          Why Options Fail
+                        </button>
+                      )}
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      markActivity(pyq.id);
-                      onAskPyqInAi(pyq, cachedSolution?.finalAnswer);
-                    }}
-                    className="h-9 px-3 rounded-xl bg-[#F4F5FA] hover:bg-[#ECECFD] text-[#3A42F8] text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
-                  >
-                    <MessageSquare className="w-3.5 h-3.5" />
-                    Ask ApnaNil
-                  </button>
+                    <a
+                      href={pyq.link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="h-9 px-3 rounded-xl bg-[#F4F5FA] dark:bg-white/[0.06] hover:bg-[#ECECFD] dark:hover:bg-white/[0.12] text-[#3A42F8] dark:text-indigo-300 text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ui-press"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      GateOverflow ↗
+                    </a>
 
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const removed = await toggleBookmarkQuestion(examQ);
-                      if (!removed) await markActivity(pyq.id);
-                      showPyqToast(
-                        removed ? 'Removed from Question Bank' : 'Saved to Question Bank'
-                      );
-                    }}
-                    aria-label={isSaved ? 'Remove saved PYQ' : 'Save PYQ'}
-                    className={`h-9 px-3 rounded-xl text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap ml-auto ${
-                      isSaved
-                        ? 'bg-[#E7F8EE] text-[#177A48]'
-                        : 'bg-[#F4F5FA] text-[#2B2D38]'
-                    }`}
-                  >
-                    <Bookmark className="w-3.5 h-3.5" />
-                    {isSaved ? 'Saved' : 'Save'}
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        markActivity(pyq.id);
+                        onAskPyqInAi(pyq, cachedSolution?.finalAnswer);
+                      }}
+                      className="h-9 px-3 rounded-xl bg-[#F4F5FA] dark:bg-white/[0.06] hover:bg-[#ECECFD] dark:hover:bg-white/[0.12] text-[#3A42F8] dark:text-indigo-300 text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ui-press"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      Ask ApnaNil
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const removed = await toggleBookmarkQuestion(examQ);
+                        if (!removed) await markActivity(pyq.id);
+                        showPyqToast(
+                          removed
+                            ? 'Removed from Question Bank'
+                            : 'Saved to Question Bank'
+                        );
+                      }}
+                      aria-label={isSaved ? 'Remove saved PYQ' : 'Save PYQ'}
+                      className={`h-9 px-3 rounded-xl text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap ml-auto ui-press ${
+                        isSaved
+                          ? 'bg-[#E7F8EE] dark:bg-emerald-500/15 text-[#177A48] dark:text-emerald-300'
+                          : 'bg-[#F4F5FA] dark:bg-white/[0.06] text-[#2B2D38] dark:text-[#CBD0E3]'
+                      }`}
+                    >
+                      <Bookmark className="w-3.5 h-3.5" />
+                      {isSaved ? 'Saved' : 'Save'}
+                    </button>
+                  </div>
+                )}
 
                 {isDrawerOpen && (
                   <div className="pt-2 space-y-3 border-t border-black/[0.05] min-w-0">
@@ -1061,9 +1123,9 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
                           />
                         </div>
 
-                        <div className="rounded-2xl bg-[#F4F5FA] p-3.5 space-y-1.5">
-                          <p className="text-[11.5px] font-bold text-[#0E0E12]">
-                            Why Wrong Options Fail
+                        <div className="rounded-2xl bg-[#F4F5FA] dark:bg-[#1A1A26] p-3.5 space-y-1.5">
+                          <p className="text-[11.5px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
+                            Why Options Fail
                           </p>
                           {typeof cachedSolution.wrongOptionReasons === 'object' &&
                           cachedSolution.wrongOptionReasons !== null ? (

@@ -322,10 +322,10 @@ export const InstinctDrillView: React.FC<InstinctDrillViewProps> = ({
               <ChevronLeft className="w-5 h-5" />
             </button>
             <div className="min-w-0">
-              <p className="text-[16px] font-extrabold tracking-tight text-[#0E0E12] truncate">
-                Skip or Solve · 25s
+              <p className="text-[16px] font-extrabold tracking-tight text-[#0E0E12] dark:text-[#F4F5FA] truncate">
+                25s Skip or Solve
               </p>
-              <p className="text-[11.5px] font-medium text-[#84889C] truncate">
+              <p className="text-[11.5px] font-medium text-[#84889C] dark:text-[#A1A6BE] truncate">
                 {phase === 'summary'
                   ? `Temperament Summary · ${cards.length} Cards`
                   : `Card ${cardIndex + 1} of ${cards.length} · ${subjectLabel}`}
@@ -346,9 +346,9 @@ export const InstinctDrillView: React.FC<InstinctDrillViewProps> = ({
         {/* Animated 25-Second Countdown Bar */}
         {phase === 'ticking' && (
           <div className="pb-3 shrink-0">
-            <div className="w-full h-2 rounded-full bg-white/85 border border-black/[0.04] overflow-hidden">
+            <div className="w-full h-2 rounded-full bg-white/85 dark:bg-white/[0.08] border border-black/[0.04] dark:border-white/[0.08] overflow-hidden">
               <div
-                className={`h-full transition-all duration-200 ${timerColor}`}
+                className={`h-full transition-[width] duration-300 ease-out ${timerColor}`}
                 style={{ width: `${progressPct}%` }}
               />
             </div>
@@ -409,34 +409,36 @@ export const InstinctDrillView: React.FC<InstinctDrillViewProps> = ({
 
         {/* FIXED SAFE-AREA 3 DECISION BUTTONS */}
         {phase === 'ticking' && currentCard && (
-          <div className="fixed bottom-0 left-0 right-0 z-30 bg-[#FAF3F8]/95 backdrop-blur-md border-t border-black/[0.06] px-3 pt-3 pb-[max(0.9rem,env(safe-area-inset-bottom))]">
+          <div className="fixed bottom-0 left-0 right-0 z-30 bg-[#FAF3F8]/95 dark:bg-[#0C0C12]/88 backdrop-blur-xl border-t border-black/[0.06] dark:border-white/[0.08] px-3 pt-3 pb-[max(0.9rem,env(safe-area-inset-bottom))]">
             <div className="max-w-[520px] mx-auto space-y-1.5">
-              <p className="text-[11px] font-semibold text-[#84889C] text-center">
+              <p className="text-[11px] font-semibold text-[#84889C] dark:text-[#A1A6BE] text-center">
                 Judge marks-to-time ratio in 25 seconds — do not compute blindly
               </p>
               <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => void handleUserDecision('solve_now')}
-                  className="h-14 px-2 rounded-2xl bg-[#0B0B0F] text-white flex flex-col items-center justify-center gap-0.5 active:scale-[0.98] transition-transform"
+                  className="h-14 px-2 rounded-2xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] flex flex-col items-center justify-center gap-0.5 ui-press"
                 >
-                  <Zap className="w-4 h-4 text-[#86EFAC]" />
+                  <Zap className="w-4 h-4 text-[#86EFAC] dark:text-[#3A42F8]" />
                   <span className="text-[12px] font-extrabold leading-tight">
                     Solve Now
                   </span>
-                  <span className="text-[10px] text-white/70">&lt;2m Gift</span>
+                  <span className="text-[10px] text-white/70 dark:text-[#5C6075]">
+                    &lt;2m Gift
+                  </span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => void handleUserDecision('round_2')}
-                  className="h-14 px-2 rounded-2xl bg-[#ECECFD] border border-[#3A42F8]/25 text-[#3A42F8] flex flex-col items-center justify-center gap-0.5 active:scale-[0.98] transition-transform"
+                  className="h-14 px-2 rounded-2xl bg-[#ECECFD] dark:bg-indigo-500/20 border border-[#3A42F8]/25 dark:border-indigo-400/25 text-[#3A42F8] dark:text-indigo-300 flex flex-col items-center justify-center gap-0.5 ui-press"
                 >
                   <Flag className="w-4 h-4" />
                   <span className="text-[12px] font-extrabold leading-tight">
                     Round 2
                   </span>
-                  <span className="text-[10px] text-[#3A42F8]/80">
+                  <span className="text-[10px] text-[#3A42F8]/80 dark:text-indigo-300/80">
                     3–5m Grinder
                   </span>
                 </button>
@@ -444,13 +446,13 @@ export const InstinctDrillView: React.FC<InstinctDrillViewProps> = ({
                 <button
                   type="button"
                   onClick={() => void handleUserDecision('hard_skip')}
-                  className="h-14 px-2 rounded-2xl bg-[#FCECF4] border border-[#EA36A5]/25 text-[#9F1764] flex flex-col items-center justify-center gap-0.5 active:scale-[0.98] transition-transform"
+                  className="h-14 px-2 rounded-2xl bg-[#FCECF4] dark:bg-rose-500/20 border border-[#EA36A5]/25 dark:border-rose-400/25 text-[#9F1764] dark:text-rose-300 flex flex-col items-center justify-center gap-0.5 ui-press"
                 >
                   <SkipForward className="w-4 h-4" />
                   <span className="text-[12px] font-extrabold leading-tight">
                     Hard Skip
                   </span>
-                  <span className="text-[10px] text-[#9F1764]/80">
+                  <span className="text-[10px] text-[#9F1764]/80 dark:text-rose-300/80">
                     Time-Sink Trap
                   </span>
                 </button>
@@ -726,7 +728,7 @@ export const InstinctDrillView: React.FC<InstinctDrillViewProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="h-11 rounded-2xl bg-[#0B0B0F] text-white text-[13px] font-bold"
+                className="h-11 rounded-2xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[13px] font-bold ui-press"
               >
                 Back to Tests
               </button>

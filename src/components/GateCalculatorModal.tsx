@@ -137,17 +137,17 @@ export const GateCalculatorModal: React.FC<GateCalculatorModalProps> = ({
             exit={{ y: 40, opacity: 0 }}
             transition={{ type: 'spring', damping: 28, stiffness: 320 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[390px] bg-white rounded-[28px] p-4 shadow-floating border border-black/[0.06]"
+            className="w-full max-w-[390px] bg-white dark:bg-[#12121A] rounded-[28px] p-4 shadow-floating border border-black/[0.06] dark:border-white/[0.08]"
           >
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
-                <span className="text-[14px] font-bold text-[#0E0E12]">
+                <span className="text-[14px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
                   GATE Scientific Calculator
                 </span>
                 <button
                   type="button"
                   onClick={() => setIsDeg(!isDeg)}
-                  className="px-2 py-0.5 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[11px] font-bold"
+                  className="px-2 py-0.5 rounded-full bg-[#ECECFD] dark:bg-indigo-500/20 text-[#3A42F8] dark:text-indigo-300 text-[11px] font-bold"
                 >
                   {isDeg ? 'DEG' : 'RAD'}
                 </button>
@@ -156,18 +156,18 @@ export const GateCalculatorModal: React.FC<GateCalculatorModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Close calculator"
-                className="w-8 h-8 rounded-full bg-[#F4F5FA] flex items-center justify-center"
+                className="w-8 h-8 rounded-full bg-[#F4F5FA] dark:bg-white/[0.08] text-[#0E0E12] dark:text-[#F4F5FA] flex items-center justify-center ui-press"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* Display */}
-            <div className="rounded-[18px] bg-[#F4F5FA] p-3 text-right mb-3 border border-black/[0.04]">
-              <p className="text-[11px] text-[#84889C] h-4 truncate tabular-nums">
+            <div className="rounded-[18px] bg-[#F4F5FA] dark:bg-[#1A1A26] p-3 text-right mb-3 border border-black/[0.04] dark:border-white/[0.08]">
+              <p className="text-[11px] text-[#84889C] dark:text-[#A1A6BE] h-4 truncate tabular-nums">
                 {expr}
               </p>
-              <p className="text-[24px] font-extrabold text-[#0E0E12] tabular-nums truncate">
+              <p className="text-[24px] font-extrabold text-[#0E0E12] dark:text-[#F4F5FA] tabular-nums truncate">
                 {display}
               </p>
             </div>
@@ -338,7 +338,7 @@ export const GateCalculatorModal: React.FC<GateCalculatorModalProps> = ({
               <button
                 type="button"
                 onClick={handleEquals}
-                className="h-10 rounded-[12px] bg-[#0B0B0F] text-white font-bold text-[16px]"
+                className="h-10 rounded-[12px] bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] font-bold text-[16px] ui-press"
               >
                 =
               </button>

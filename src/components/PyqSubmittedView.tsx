@@ -71,9 +71,9 @@ export const PyqSubmittedView: React.FC<PyqSubmittedViewProps> = ({
             </span>
           </div>
 
-          <div className="w-full h-2 rounded-full bg-[#ECECFD] overflow-hidden">
+          <div className="w-full h-2 rounded-full bg-[#ECECFD] dark:bg-white/[0.08] overflow-hidden">
             <div
-              className="h-full rounded-full hero-gradient transition-all duration-300"
+              className="h-full rounded-full hero-gradient transition-[width] duration-300 ease-out"
               style={{ width: `${Math.max(8, pct)}%` }}
             />
           </div>
@@ -83,7 +83,7 @@ export const PyqSubmittedView: React.FC<PyqSubmittedViewProps> = ({
           <button
             type="button"
             onClick={onGoBack}
-            className="w-full h-11 rounded-full bg-[#0B0B0F] text-white text-[13.5px] font-semibold flex items-center justify-center gap-2"
+            className="w-full h-11 rounded-full bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[13.5px] font-semibold flex items-center justify-center gap-2 ui-press"
           >
             <ArrowLeft className="w-4 h-4" />
             Go Back
@@ -92,7 +92,7 @@ export const PyqSubmittedView: React.FC<PyqSubmittedViewProps> = ({
           <button
             type="button"
             onClick={onOpenReviewSection}
-            className="w-full h-11 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[13.5px] font-bold flex items-center justify-center gap-2"
+            className="w-full h-11 rounded-full bg-[#ECECFD] dark:bg-indigo-500/20 text-[#3A42F8] dark:text-indigo-300 text-[13.5px] font-bold flex items-center justify-center gap-2 ui-press"
           >
             <ClipboardCheck className="w-4 h-4" />
             {isCompleted ? 'View Full Result & Review' : 'Open Review Section'}

@@ -52,9 +52,12 @@ import {
 } from '@/lib/storageService';
 import { buildCureTrapsTestConfig } from '@/lib/trapTracker';
 import { useBackgroundJobs } from '@/context/BackgroundJobsContext';
+import { QuickGuideDrillKind } from './QuickGuideSheet';
 
 interface TestsViewProps {
   initialSubTab?: 'create' | 'in_progress' | 'past' | 'bank' | 'review';
+  externalDrillKind?: QuickGuideDrillKind | null;
+  onConsumeExternalDrillKind?: () => void;
   onOpenReview: (testId: string) => void;
   onRetakeWrong: (attempt: TestAttempt) => void;
   onLaunchInstinctDrill?: (params: {
@@ -116,6 +119,8 @@ function mapSubTab(
 
 export const TestsView: React.FC<TestsViewProps> = ({
   initialSubTab = 'create',
+  externalDrillKind,
+  onConsumeExternalDrillKind,
   onOpenReview,
   onRetakeWrong,
   onLaunchInstinctDrill,
@@ -304,6 +309,14 @@ export const TestsView: React.FC<TestsViewProps> = ({
       setCountInput('5');
     }
   };
+
+  useEffect(() => {
+    if (!externalDrillKind) return;
+    setSubTab('create');
+    handleSelectDrillKind(externalDrillKind);
+    onConsumeExternalDrillKind?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalDrillKind]);
 
   const handleLaunchInstinctDrill = async () => {
     if (launchingInstinct) return;
@@ -696,9 +709,9 @@ export const TestsView: React.FC<TestsViewProps> = ({
                   </div>
                 </div>
 
-                <div className="h-1.5 w-full rounded-full bg-[#F4F5FA] overflow-hidden">
+                <div className="h-1.5 w-full rounded-full bg-[#F4F5FA] dark:bg-white/[0.08] overflow-hidden">
                   <div
-                    className="h-full hero-gradient transition-all duration-300"
+                    className="h-full hero-gradient transition-[width] duration-300 ease-out"
                     style={{ width: `${Math.max(4, job.progressPercent)}%` }}
                   />
                 </div>
@@ -707,9 +720,9 @@ export const TestsView: React.FC<TestsViewProps> = ({
                   <button
                     type="button"
                     onClick={() => openGeneratedTestNow(String(job.resultId))}
-                    className="w-full h-10 rounded-xl bg-[#0B0B0F] text-white text-[12.5px] font-bold flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.99] transition-transform"
+                    className="w-full h-10 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[12.5px] font-bold flex items-center justify-center gap-1.5 shadow-sm ui-press"
                   >
-                    <Play className="w-3.5 h-3.5 fill-white" />
+                    <Play className="w-3.5 h-3.5 fill-current" />
                     Start Test Now (Live: {job.completedCount}/{job.totalCount} Ready)
                   </button>
                 ) : (
@@ -725,7 +738,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
       )}
 
       {/* Clean 3-Tab Segmented Control (Create | In Progress | Past) */}
-      <div className="bg-white/80 p-1 rounded-2xl border border-[#EAEBF4] grid grid-cols-3 gap-1">
+      <div className="bg-white/80 dark:bg-[#171722] p-1 rounded-2xl border border-[#EAEBF4] dark:border-white/[0.08] grid grid-cols-3 gap-1">
         {(
           [
             { id: 'create', label: 'Create', count: null },
@@ -739,17 +752,17 @@ export const TestsView: React.FC<TestsViewProps> = ({
               key={t.id}
               type="button"
               onClick={() => setSubTab(t.id)}
-              className={`h-9 px-2 rounded-xl text-[12px] sm:text-[12.5px] font-semibold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+              className={`h-9 px-2 rounded-xl text-[12px] sm:text-[12.5px] font-semibold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ui-press ${
                 active
-                  ? 'bg-[#0E0E12] text-white shadow-sm'
-                  : 'text-[#62667A] hover:text-[#0E0E12]'
+                  ? 'bg-[#0E0E12] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] shadow-sm'
+                  : 'text-[#62667A] dark:text-[#A1A6BE] hover:text-[#0E0E12] dark:hover:text-[#F4F5FA]'
               }`}
             >
               <span>{t.label}</span>
               {t.count !== null && (
                 <span
                   className={`text-[11px] font-bold tabular-nums ${
-                    active ? 'text-white/70' : 'text-[#84889C]'
+                    active ? 'text-white/75 dark:text-[#08080C]/70' : 'text-[#84889C] dark:text-[#6E738D]'
                   }`}
                 >
                   {t.count}
@@ -760,50 +773,51 @@ export const TestsView: React.FC<TestsViewProps> = ({
         })}
       </div>
 
-      {/* 1. Create Test & Elite Drills */}
+      {/* 1. Create Test & Targeted Skill Drills */}
       {subTab === 'create' && (
-        <div className="space-y-3 min-w-0">
-          {/* One-Tap Official 65-Q Full GATE Mock Card */}
-          <div className="bg-white rounded-[24px] border border-black/[0.05] shadow-sm p-4 flex items-center justify-between gap-3">
+        <div key="create" className="ui-tab-enter space-y-3 min-w-0">
+          {/* Tier 1: One-Tap 65-Q Full Mock + Standard/Custom Test */}
+          <div className="bg-white dark:bg-[#12121A] rounded-[24px] border border-black/[0.05] dark:border-white/[0.08] shadow-sm p-4 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-[#3A42F8] shrink-0" />
-                <p className="text-[11px] font-bold text-[#3A42F8] truncate">
-                  Official Pattern · Instant Play
+                <span className="w-2 h-2 rounded-full bg-[#3A42F8] dark:bg-indigo-400 shrink-0" />
+                <p className="text-[11px] font-bold text-[#3A42F8] dark:text-indigo-300 truncate">
+                  Full-Length Exam Pattern
                 </p>
               </div>
-              <p className="text-[14.5px] font-extrabold text-[#0E0E12] tracking-tight truncate mt-0.5">
-                Full 65-Q Official GATE CSE 2027 Mock
+              <p className="text-[14.5px] font-extrabold text-[#0E0E12] dark:text-[#F4F5FA] tracking-tight truncate mt-0.5">
+                Full 65-Q Official GATE CSE Mock
               </p>
-              <p className="text-[11.5px] text-[#84889C] truncate">
-                180 min · 100 Marks (15M GA + 85M CS)
+              <p className="text-[11.5px] text-[#84889C] dark:text-[#A1A6BE] truncate">
+                180 min · 100 Marks (15M GA + 85M Core CS)
               </p>
             </div>
             <button
               type="button"
               onClick={launchOfficialFull65Mock}
-              className="h-10 px-3.5 rounded-xl bg-[#0B0B0F] text-white text-[12px] font-bold inline-flex items-center gap-1.5 shrink-0 active:scale-[0.98] transition-transform"
+              className="h-10 px-3.5 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[12px] font-bold inline-flex items-center gap-1.5 shrink-0 ui-press"
             >
-              <Play className="w-3.5 h-3.5 fill-white" />
+              <Play className="w-3.5 h-3.5 fill-current" />
               Start 65Q
             </button>
           </div>
 
-          {/* Calm 5-Mode Selector (Standard card + tidy 2x2 Elite Drills grid) */}
-          <div className="bg-white rounded-[24px] border border-black/[0.05] shadow-sm p-3.5 space-y-2">
+          <div className="bg-white dark:bg-[#12121A] rounded-[24px] border border-black/[0.05] dark:border-white/[0.08] shadow-sm p-3.5 space-y-2.5">
             <button
               type="button"
               onClick={() => handleSelectDrillKind('standard')}
-              className={`w-full p-3 rounded-2xl border text-left flex items-center justify-between gap-2 transition-all ${
+              className={`w-full p-3 rounded-2xl border text-left flex items-center justify-between gap-2 transition-all ui-press ${
                 drillKind === 'standard'
-                  ? 'bg-[#0E0E12] text-white border-[#0E0E12]'
-                  : 'bg-[#F6F7FB] text-[#0E0E12] border-transparent hover:bg-[#ECECFD]/60'
+                  ? 'bg-[#0E0E12] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] border-[#0E0E12] dark:border-[#F4F5FA]'
+                  : 'bg-[#F6F7FB] dark:bg-[#1A1A26] text-[#0E0E12] dark:text-[#F4F5FA] border-transparent hover:bg-[#ECECFD]/60 dark:hover:bg-white/[0.08]'
               }`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <BookOpen
                   className={`w-4 h-4 shrink-0 ${
-                    drillKind === 'standard' ? 'text-[#FCECF4]' : 'text-[#3A42F8]'
+                    drillKind === 'standard'
+                      ? 'text-[#FCECF4] dark:text-[#3A42F8]'
+                      : 'text-[#3A42F8] dark:text-indigo-400'
                   }`}
                 />
                 <div className="min-w-0">
@@ -812,49 +826,69 @@ export const TestsView: React.FC<TestsViewProps> = ({
                   </p>
                   <p
                     className={`text-[11px] truncate ${
-                      drillKind === 'standard' ? 'text-white/75' : 'text-[#84889C]'
+                      drillKind === 'standard'
+                        ? 'text-white/75 dark:text-[#5C6075]'
+                        : 'text-[#84889C] dark:text-[#A1A6BE]'
                     }`}
                   >
-                    Full Mock 65Q, Subject-Wise, or Topic-Wise (1–65 Qs)
+                    Custom 1–65 Qs by subject, topic, and difficulty
                   </p>
                 </div>
               </div>
               {drillKind === 'standard' && <Check className="w-4 h-4 shrink-0" />}
             </button>
 
-            <p className="text-[11px] font-bold text-[#84889C] uppercase tracking-wider px-1 pt-0.5">
-              Elite Drills (PYQ-Anchored)
+            <p className="text-[11px] font-bold text-[#84889C] dark:text-[#A1A6BE] uppercase tracking-wider px-1 pt-0.5">
+              Targeted Skill Drills
             </p>
 
+            {/* Tier 2: Compact 2-Column Grid of All 6 Plain-English Skill Drills */}
             <div className="grid grid-cols-2 gap-2">
               {[
                 {
+                  id: 'cure_traps' as const,
+                  title: 'Fix My Mistakes',
+                  sub:
+                    activeTraps.length > 0
+                      ? `${activeTraps.length} active wrong Qs`
+                      : 'Fresh Qs from your mistakes',
+                  icon: Flame,
+                  tint: 'text-[#EA36A5] dark:text-rose-400',
+                },
+                {
+                  id: 'instinct_25s' as const,
+                  title: '25s Skip or Solve',
+                  sub: 'Train Round-1 exam speed',
+                  icon: Zap,
+                  tint: 'text-[#3A42F8] dark:text-indigo-400',
+                },
+                {
                   id: 'hybrid_crossover' as const,
-                  title: 'Hybrid Crossover',
-                  sub: '2-Mark Dual Subject',
+                  title: '2-Subject Combo',
+                  sub: '2-mark dual-subject links',
                   icon: Layers,
-                  tint: 'text-[#3A42F8]',
+                  tint: 'text-[#3A42F8] dark:text-indigo-400',
                 },
                 {
                   id: 'counterexample' as const,
-                  title: 'Break It',
-                  sub: 'Counterexample MSQ',
+                  title: 'Find the Edge Case',
+                  sub: 'Spot boundary MSQ traps',
                   icon: ShieldAlert,
-                  tint: 'text-[#EA36A5]',
+                  tint: 'text-[#EA36A5] dark:text-rose-400',
                 },
                 {
                   id: 'nat_precision' as const,
-                  title: 'NAT Precision',
-                  sub: 'Unit & Slip Traps',
+                  title: 'NAT Unit & Rounding',
+                  sub: 'Catch 1024, byte & decimal slips',
                   icon: Gauge,
-                  tint: 'text-[#2648B8]',
+                  tint: 'text-[#2648B8] dark:text-sky-400',
                 },
                 {
                   id: 'step_lock' as const,
-                  title: 'Step-Lock Dry-Run',
-                  sub: 'Checkpoint Tracer',
+                  title: 'Step-by-Step Trace',
+                  sub: 'Trace C, pipelines & TCP states',
                   icon: GitCommitHorizontal,
-                  tint: 'text-[#177A48]',
+                  tint: 'text-[#177A48] dark:text-emerald-400',
                 },
               ].map((tile) => {
                 const Icon = tile.icon;
@@ -864,21 +898,25 @@ export const TestsView: React.FC<TestsViewProps> = ({
                     key={tile.id}
                     type="button"
                     onClick={() => handleSelectDrillKind(tile.id)}
-                    className={`p-3 rounded-2xl border text-left transition-all space-y-1 ${
+                    className={`p-3 rounded-[20px] border text-left transition-all space-y-1 ui-press ${
                       active
-                        ? 'bg-[#0E0E12] text-white border-[#0E0E12]'
-                        : 'bg-[#F6F7FB] text-[#0E0E12] border-transparent hover:bg-[#ECECFD]/50'
+                        ? 'bg-[#0E0E12] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] border-[#0E0E12] dark:border-[#F4F5FA]'
+                        : 'bg-[#F6F7FB] dark:bg-[#1A1A26] text-[#0E0E12] dark:text-[#F4F5FA] border-transparent hover:bg-[#ECECFD]/50 dark:hover:bg-white/[0.08]'
                     }`}
                   >
                     <Icon
-                      className={`w-4 h-4 ${active ? 'text-[#FCECF4]' : tile.tint}`}
+                      className={`w-4 h-4 ${
+                        active ? 'text-[#FCECF4] dark:text-[#3A42F8]' : tile.tint
+                      }`}
                     />
                     <p className="text-[12.5px] font-bold leading-tight">
                       {tile.title}
                     </p>
                     <p
-                      className={`text-[11px] leading-tight ${
-                        active ? 'text-white/75' : 'text-[#84889C]'
+                      className={`text-[11px] leading-snug ${
+                        active
+                          ? 'text-white/75 dark:text-[#5C6075]'
+                          : 'text-[#84889C] dark:text-[#A1A6BE]'
                       }`}
                     >
                       {tile.sub}
@@ -887,83 +925,13 @@ export const TestsView: React.FC<TestsViewProps> = ({
                 );
               })}
             </div>
-
-            {/* Cure My Traps Mode Option */}
-            <button
-              type="button"
-              onClick={() => handleSelectDrillKind('cure_traps')}
-              className={`w-full p-3 rounded-2xl border text-left flex items-center justify-between gap-2 transition-all ${
-                drillKind === 'cure_traps'
-                  ? 'bg-[#0E0E12] text-white border-[#0E0E12]'
-                  : 'bg-[#F6F7FB] text-[#0E0E12] border-transparent hover:bg-[#FCECF4]/70'
-              }`}
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Flame
-                  className={`w-4 h-4 shrink-0 ${
-                    drillKind === 'cure_traps' ? 'text-[#FCECF4]' : 'text-[#EA36A5]'
-                  }`}
-                />
-                <div className="min-w-0">
-                  <p className="text-[13px] font-bold truncate">
-                    Cure My Traps (Auto-Mutated Retest)
-                  </p>
-                  <p
-                    className={`text-[11px] truncate tabular-nums ${
-                      drillKind === 'cure_traps'
-                        ? 'text-white/75'
-                        : 'text-[#84889C]'
-                    }`}
-                  >
-                    {activeTraps.length} Active Traps · {curedTraps.length} Cured
-                  </p>
-                </div>
-              </div>
-              {drillKind === 'cure_traps' && <Check className="w-4 h-4 shrink-0" />}
-            </button>
-
-            {/* 25-Second Skip or Solve Exam Temperament Trainer */}
-            <button
-              type="button"
-              onClick={() => handleSelectDrillKind('instinct_25s')}
-              className={`w-full p-3 rounded-2xl border text-left flex items-center justify-between gap-2 transition-all ${
-                drillKind === 'instinct_25s'
-                  ? 'bg-[#0E0E12] text-white border-[#0E0E12]'
-                  : 'bg-[#F6F7FB] text-[#0E0E12] border-transparent hover:bg-[#EBF4FF]'
-              }`}
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Zap
-                  className={`w-4 h-4 shrink-0 ${
-                    drillKind === 'instinct_25s' ? 'text-[#86EFAC]' : 'text-[#3A42F8]'
-                  }`}
-                />
-                <div className="min-w-0">
-                  <p className="text-[13px] font-bold truncate">
-                    Skip or Solve (25s)
-                  </p>
-                  <p
-                    className={`text-[11px] truncate tabular-nums ${
-                      drillKind === 'instinct_25s'
-                        ? 'text-white/75'
-                        : 'text-[#84889C]'
-                    }`}
-                  >
-                    Round-1 Temperament ·{' '}
-                    {instinctSessions.length > 0
-                      ? `${instinctSessions.length} drills · Latest ${instinctSessions[0].instinctAccuracyPct}%`
-                      : 'Instant PYQs or IITM Mix'}
-                  </p>
-                </div>
-              </div>
-              {drillKind === 'instinct_25s' && (
-                <Check className="w-4 h-4 shrink-0" />
-              )}
-            </button>
           </div>
 
-          {/* Builder Form Card */}
-          <div className="bg-white rounded-[24px] border border-black/[0.05] shadow-sm p-4 sm:p-5 space-y-4 min-w-0">
+          {/* Builder Form Card (Shows ONLY the active drill config) */}
+          <div
+            key={drillKind}
+            className="ui-tab-enter bg-white dark:bg-[#12121A] rounded-[24px] border border-black/[0.05] dark:border-white/[0.08] shadow-sm p-4 sm:p-5 space-y-4 min-w-0"
+          >
             {/* STANDARD MODE CONTROLS */}
             {drillKind === 'standard' && (
               <>
@@ -1246,32 +1214,31 @@ export const TestsView: React.FC<TestsViewProps> = ({
                 )}
 
                 {drillKind === 'nat_precision' && (
-                  <p className="text-[11.5px] text-[#2648B8] bg-[#EBF4FF] rounded-xl px-3 py-2 font-medium">
-                    NAT-Only Precision Mode: Instant diagnosis separates concept errors
-                    from 1024/1000, Mbps/MBps, and rounding slips.
+                  <p className="text-[11.5px] text-[#2648B8] dark:text-sky-300 bg-[#EBF4FF] dark:bg-sky-500/15 border border-transparent dark:border-sky-400/20 rounded-xl px-3 py-2 font-medium">
+                    NAT Unit &amp; Rounding: Targets 1024 vs 1000, Mbps vs MBps, bit/byte, and decimal rounding slips.
                   </p>
                 )}
               </div>
             )}
 
-            {/* CURE MY TRAPS CONTROLS */}
+            {/* FIX MY MISTAKES CONTROLS */}
             {drillKind === 'cure_traps' && (
               <div className="space-y-3">
                 {activeTraps.length === 0 ? (
-                  <div className="rounded-2xl bg-[#F4F5FA] p-4 text-center space-y-1">
-                    <p className="text-[13px] font-bold text-[#0E0E12]">
-                      0 Active Traps · {curedTraps.length} Cured
+                  <div className="rounded-2xl bg-[#F4F5FA] dark:bg-[#1A1A26] p-4 text-center space-y-1">
+                    <p className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
+                      0 Active Mistakes · {curedTraps.length} Fixed
                     </p>
-                    <p className="text-[12px] text-[#84889C]">
-                      No traps logged yet — solve PYQs or a test first.
+                    <p className="text-[12px] text-[#84889C] dark:text-[#A1A6BE]">
+                      No unresolved mistakes yet — wrong PYQs and test questions appear here automatically.
                     </p>
                   </div>
                 ) : (
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-[12px]">
-                      <span className="font-semibold text-[#84889C]">
-                        Active Trap Queue ({activeTraps.length} active ·{' '}
-                        {curedTraps.length} cured)
+                      <span className="font-semibold text-[#84889C] dark:text-[#A1A6BE]">
+                        Mistake Queue ({activeTraps.length} active ·{' '}
+                        {curedTraps.length} fixed)
                       </span>
                     </div>
                     <div className="space-y-1.5 max-h-44 overflow-y-auto">
@@ -1534,7 +1501,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
                 type="button"
                 disabled={launchingInstinct}
                 onClick={handleLaunchInstinctDrill}
-                className="w-full h-12 rounded-2xl bg-[#0B0B0F] text-white font-semibold text-[14px] flex items-center justify-center gap-2 active:scale-[0.99] transition-transform disabled:opacity-60"
+                className="w-full h-12 rounded-2xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] font-semibold text-[14px] flex items-center justify-center gap-2 ui-press disabled:opacity-60"
               >
                 {launchingInstinct ? (
                   <>
@@ -1543,8 +1510,8 @@ export const TestsView: React.FC<TestsViewProps> = ({
                   </>
                 ) : (
                   <>
-                    <Zap className="w-4 h-4 text-[#86EFAC]" />
-                    Start 25s Skip-or-Solve ({instinctCount} Cards)
+                    <Zap className="w-4 h-4 text-[#86EFAC] dark:text-[#3A42F8]" />
+                    Start 25s Skip or Solve ({instinctCount} Cards)
                   </>
                 )}
               </button>
@@ -1553,13 +1520,13 @@ export const TestsView: React.FC<TestsViewProps> = ({
                 type="button"
                 disabled={drillKind === 'cure_traps' && activeTraps.length === 0}
                 onClick={handleLaunchTest}
-                className="w-full h-12 rounded-2xl bg-[#0B0B0F] text-white font-semibold text-[14px] flex items-center justify-center gap-2 active:scale-[0.99] transition-transform disabled:opacity-40"
+                className="w-full h-12 rounded-2xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] font-semibold text-[14px] flex items-center justify-center gap-2 ui-press disabled:opacity-40"
               >
-                <Play className="w-4 h-4 fill-white" />
+                <Play className="w-4 h-4 fill-current" />
                 {drillKind === 'cure_traps'
                   ? activeTraps.length === 0
-                    ? 'No Traps Logged Yet'
-                    : `Start Cure My Traps (${questionCount >= 8 ? 10 : 5}Q)`
+                    ? 'No Active Mistakes Yet'
+                    : `Start Fix My Mistakes (${questionCount >= 8 ? 10 : 5}Q)`
                   : `Launch ${questionCount}-Q Exam (${untimed ? 'Untimed' : `${computedMinutes}m`})`}
               </button>
             )}
@@ -1609,11 +1576,24 @@ export const TestsView: React.FC<TestsViewProps> = ({
 
       {/* 2. In Progress Tests */}
       {subTab === 'in_progress' && (
-        <div className="space-y-3 min-w-0">
+        <div key="in_progress" className="ui-tab-enter space-y-3 min-w-0">
           {inProgressTests.length === 0 ? (
-            <div className="bg-white rounded-[24px] border border-black/[0.04] p-6 text-center text-[13px] text-[#84889C]">
-              No paused tests right now. Use Save &amp; Exit inside an active exam to
-              pause and resume anytime.
+            <div className="bg-white dark:bg-[#12121A] rounded-[24px] border border-black/[0.04] dark:border-white/[0.08] p-6 text-center space-y-3">
+              <div className="space-y-1">
+                <p className="text-[14px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
+                  No paused tests right now
+                </p>
+                <p className="text-[12.5px] text-[#84889C] dark:text-[#A1A6BE]">
+                  Tap Save &amp; Exit inside an active exam anytime to resume it here later.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSubTab('create')}
+                className="h-9 px-4 rounded-full bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[12px] font-bold ui-press"
+              >
+                Create a Test
+              </button>
             </div>
           ) : (
             inProgressTests.map((attempt) => {
@@ -1654,9 +1634,9 @@ export const TestsView: React.FC<TestsViewProps> = ({
                     <button
                       type="button"
                       onClick={() => resumeInProgressAttempt(attempt)}
-                      className="h-9 px-4 rounded-xl bg-[#0B0B0F] text-white text-[12px] font-semibold inline-flex items-center gap-1.5"
+                      className="h-9 px-4 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[12px] font-semibold inline-flex items-center gap-1.5 ui-press"
                     >
-                      <Play className="w-3.5 h-3.5 fill-white" />
+                      <Play className="w-3.5 h-3.5 fill-current" />
                       Resume Test
                     </button>
                   </div>
@@ -1669,11 +1649,24 @@ export const TestsView: React.FC<TestsViewProps> = ({
 
       {/* 3. Past Tests / Review */}
       {subTab === 'past' && (
-        <div className="space-y-3 min-w-0">
+        <div key="past" className="ui-tab-enter space-y-3 min-w-0">
           {submittedTests.length === 0 ? (
-            <div className="bg-white rounded-[24px] border border-black/[0.04] p-6 text-center text-[13px] text-[#84889C]">
-              No completed tests yet. Create a test or launch a timed PYQ drill from
-              the PYQs tab.
+            <div className="bg-white dark:bg-[#12121A] rounded-[24px] border border-black/[0.04] dark:border-white/[0.08] p-6 text-center space-y-3">
+              <div className="space-y-1">
+                <p className="text-[14px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
+                  No completed tests yet
+                </p>
+                <p className="text-[12.5px] text-[#84889C] dark:text-[#A1A6BE]">
+                  Finish a custom test or a timed PYQ drill to unlock reports and Risk Audit.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSubTab('create')}
+                className="h-9 px-4 rounded-full bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[12px] font-bold ui-press"
+              >
+                Start a Test
+              </button>
             </div>
           ) : (
             submittedTests.map((attempt) => {

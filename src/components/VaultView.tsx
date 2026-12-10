@@ -218,7 +218,7 @@ export const VaultView: React.FC<VaultViewProps> = ({
       )}
 
       {/* Row 1 — Full-Width 3-Tab Segmented Control */}
-      <div className="bg-white/80 p-1 rounded-2xl border border-[#EAEBF4] grid grid-cols-3 gap-1">
+      <div className="bg-white/80 dark:bg-[#171722] p-1 rounded-2xl border border-[#EAEBF4] dark:border-white/[0.08] grid grid-cols-3 gap-1">
         {(
           [
             { id: 'history', label: 'History', count: submittedTests.length },
@@ -235,16 +235,16 @@ export const VaultView: React.FC<VaultViewProps> = ({
                 setSection(tab.id);
                 setMenuOpen(false);
               }}
-              className={`h-9 px-2 rounded-xl text-[12.5px] font-semibold flex items-center justify-center gap-1.5 transition-all ${
+              className={`h-9 px-2 rounded-xl text-[12.5px] font-semibold flex items-center justify-center gap-1.5 transition-all ui-press ${
                 active
-                  ? 'bg-[#0E0E12] text-white shadow-sm'
-                  : 'text-[#62667A] hover:text-[#0E0E12]'
+                  ? 'bg-[#0E0E12] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] shadow-sm'
+                  : 'text-[#62667A] dark:text-[#A1A6BE] hover:text-[#0E0E12] dark:hover:text-[#F4F5FA]'
               }`}
             >
               <span>{tab.label}</span>
               <span
                 className={`text-[11px] font-bold tabular-nums ${
-                  active ? 'text-white/70' : 'text-[#84889C]'
+                  active ? 'text-white/75 dark:text-[#08080C]/70' : 'text-[#84889C] dark:text-[#6E738D]'
                 }`}
               >
                 {tab.count}
@@ -256,11 +256,15 @@ export const VaultView: React.FC<VaultViewProps> = ({
 
       {/* 1. History Section */}
       {section === 'history' && (
-        <div className="space-y-3 min-w-0">
+        <div key="history" className="ui-tab-enter space-y-3 min-w-0">
           {submittedTests.length === 0 ? (
-            <div className="bg-white rounded-[24px] border border-black/[0.04] p-6 text-center text-[13px] text-[#84889C]">
-              No completed tests yet. Submit a mock or timed PYQ test to see your
-              review history here.
+            <div className="bg-white dark:bg-[#12121A] rounded-[24px] border border-black/[0.04] dark:border-white/[0.08] p-6 text-center space-y-1">
+              <p className="text-[14px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
+                No completed tests yet
+              </p>
+              <p className="text-[12.5px] text-[#84889C] dark:text-[#A1A6BE]">
+                Submit a custom test in the Tests tab or a timed PYQ drill to view full reports here.
+              </p>
             </div>
           ) : (
             submittedTests.map((attempt) => {
@@ -351,36 +355,36 @@ export const VaultView: React.FC<VaultViewProps> = ({
         </div>
       )}
 
-      {/* Cure My Traps Card at Top of Bank & Notes */}
+      {/* Fix My Mistakes Card at Top of Bank & Notes */}
       {(section === 'bank' || section === 'notes') && (
-        <div className="bg-white rounded-[24px] border border-black/[0.05] shadow-sm p-4 space-y-2.5 min-w-0">
+        <div className="bg-white dark:bg-[#12121A] rounded-[24px] border border-black/[0.05] dark:border-white/[0.08] shadow-sm p-4 space-y-2.5 min-w-0">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2 min-w-0">
-              <div className="w-8 h-8 rounded-full bg-[#FCECF4] text-[#EA36A5] flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-full bg-[#FCECF4] dark:bg-rose-500/15 text-[#EA36A5] dark:text-rose-300 flex items-center justify-center shrink-0">
                 <Flame className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <p className="text-[14px] font-extrabold text-[#0E0E12] truncate">
-                  Cure My Traps
+                <p className="text-[14px] font-extrabold text-[#0E0E12] dark:text-[#F4F5FA] truncate">
+                  Fix My Mistakes
                 </p>
-                <p className="text-[11.5px] font-semibold text-[#84889C] tabular-nums truncate">
-                  {activeTraps.length} Active Traps · {curedTraps.length} Cured
+                <p className="text-[11.5px] font-semibold text-[#84889C] dark:text-[#A1A6BE] tabular-nums truncate">
+                  {activeTraps.length} Active Mistakes · {curedTraps.length} Fixed
                 </p>
               </div>
             </div>
 
             {activeTraps.length > 0 && (
               <div className="flex items-center gap-2 shrink-0">
-                <div className="bg-[#F4F5FA] p-0.5 rounded-xl grid grid-cols-2 gap-0.5">
+                <div className="bg-[#F4F5FA] dark:bg-[#1A1A26] p-0.5 rounded-xl grid grid-cols-2 gap-0.5">
                   {([5, 10] as const).map((cnt) => (
                     <button
                       key={cnt}
                       type="button"
                       onClick={() => setCureCount(cnt)}
-                      className={`h-7 px-2 rounded-lg text-[11px] font-bold transition-colors ${
+                      className={`h-7 px-2 rounded-lg text-[11px] font-bold transition-colors ui-press ${
                         cureCount === cnt
-                          ? 'bg-white text-[#0E0E12] shadow-sm'
-                          : 'text-[#84889C]'
+                          ? 'bg-white dark:bg-[#2A2A3B] text-[#0E0E12] dark:text-[#F4F5FA] shadow-sm'
+                          : 'text-[#84889C] dark:text-[#A1A6BE]'
                       }`}
                     >
                       {cnt}Q
@@ -391,24 +395,22 @@ export const VaultView: React.FC<VaultViewProps> = ({
                   type="button"
                   disabled={launchingCure}
                   onClick={handleStartCureRetest}
-                  className="h-8 px-3 rounded-xl bg-[#0B0B0F] text-white text-[11.5px] font-bold inline-flex items-center gap-1.5"
+                  className="h-8 px-3 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[11.5px] font-bold inline-flex items-center gap-1.5 ui-press"
                 >
-                  <Play className="w-3 h-3 fill-white" />
-                  Cure Retest
+                  <Play className="w-3 h-3 fill-current" />
+                  Start Retest
                 </button>
               </div>
             )}
           </div>
 
           {activeTraps.length === 0 ? (
-            <p className="text-[12px] text-[#84889C]">
-              No traps logged yet — solve PYQs or a test first. Wrong attempts
-              and saved Trap notes auto-queue here for 2-day mastery curing.
+            <p className="text-[12px] text-[#84889C] dark:text-[#A1A6BE]">
+              No active mistakes queued yet — solve PYQs or a test first. Wrong attempts and saved Trap notes appear here automatically.
             </p>
           ) : (
-            <p className="text-[11.5px] text-[#2B2D38]">
-              Fresh auto-mutated variants — beat each trap on 2 separate days to
-              cure it permanently.
+            <p className="text-[11.5px] text-[#2B2D38] dark:text-[#CBD0E3]">
+              Fresh questions built only from your wrong answers — solve each correctly across 2 separate days to mark it Fixed.
             </p>
           )}
         </div>
@@ -416,7 +418,7 @@ export const VaultView: React.FC<VaultViewProps> = ({
 
       {/* 2. Question Bank Section (Row 2 slim Filter + Overflow Menu + Lighter Editorial Cards) */}
       {section === 'bank' && (
-        <div className="space-y-3 min-w-0">
+        <div key="bank" className="ui-tab-enter space-y-3 min-w-0">
           {/* Row 2 — Single Slim Filter + ⋮ Overflow Menu */}
           <div className="flex items-center justify-between gap-2 relative">
             <button
@@ -485,9 +487,13 @@ export const VaultView: React.FC<VaultViewProps> = ({
           {/* Question Cards */}
           <div className="space-y-3 min-w-0">
             {filteredBank.length === 0 ? (
-              <div className="bg-white rounded-[24px] border border-black/[0.04] p-6 text-center text-[13px] text-[#84889C]">
-                No questions in {activeFilterLabel}. Bookmark PYQs or generate a
-                custom test to save questions automatically.
+              <div className="bg-white dark:bg-[#12121A] rounded-[24px] border border-black/[0.04] dark:border-white/[0.08] p-6 text-center space-y-1">
+                <p className="text-[14px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
+                  No saved questions in {activeFilterLabel}
+                </p>
+                <p className="text-[12.5px] text-[#84889C] dark:text-[#A1A6BE]">
+                  Bookmark tricky questions from PYQs or Test Review to build your revision deck.
+                </p>
               </div>
             ) : (
               filteredBank.map((q) => {
@@ -564,11 +570,15 @@ export const VaultView: React.FC<VaultViewProps> = ({
 
       {/* 3. Notes & Traps Section */}
       {section === 'notes' && (
-        <div className="space-y-3 min-w-0">
+        <div key="notes" className="ui-tab-enter space-y-3 min-w-0">
           {notes.length === 0 ? (
-            <div className="bg-white rounded-[24px] border border-black/[0.04] p-6 text-center text-[13px] text-[#84889C]">
-              No saved notes or trap cards yet. Save notes directly from ApnaNil AI
-              or solved PYQs.
+            <div className="bg-white dark:bg-[#12121A] rounded-[24px] border border-black/[0.04] dark:border-white/[0.08] p-6 text-center space-y-1">
+              <p className="text-[14px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
+                No saved notes or trap cards yet
+              </p>
+              <p className="text-[12.5px] text-[#84889C] dark:text-[#A1A6BE]">
+                Tap Save to Notes in ApnaNil AI Chat or inside any solved PYQ explanation.
+              </p>
             </div>
           ) : (
             notes.map((n) => (

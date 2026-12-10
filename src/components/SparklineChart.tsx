@@ -64,9 +64,10 @@ export const SparklineChart: React.FC<{ data: SparklinePoint[] }> = ({ data }) =
             y1={height * ratio}
             x2={width - padX}
             y2={height * ratio}
-            stroke="#0E0E12"
-            strokeOpacity="0.06"
+            stroke="currentColor"
+            strokeOpacity="0.08"
             strokeWidth="1"
+            className="text-[#0E0E12] dark:text-[#F4F5FA]"
           />
         ))}
 
@@ -82,7 +83,7 @@ export const SparklineChart: React.FC<{ data: SparklinePoint[] }> = ({ data }) =
           cx={last.x}
           cy={last.y}
           r="5"
-          fill="#FFFFFF"
+          fill="var(--surface-card)"
           stroke="#3A42F8"
           strokeWidth="3"
         />
@@ -94,8 +95,8 @@ export const SparklineChart: React.FC<{ data: SparklinePoint[] }> = ({ data }) =
             key={d.day}
             className={
               idx === data.length - 1
-                ? 'font-bold text-[#0E0E12]'
-                : 'font-medium text-[#84889C]'
+                ? 'font-bold text-[#0E0E12] dark:text-[#F4F5FA]'
+                : 'font-medium text-[#84889C] dark:text-[#A1A6BE]'
             }
           >
             {d.day}

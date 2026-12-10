@@ -47,6 +47,7 @@ import { useBackgroundJobs } from '@/context/BackgroundJobsContext';
 import { ApnaNilAvatar } from './ApnaNilAvatar';
 import { MathMarkdown } from './MathMarkdown';
 import { MermaidDiagram } from './MermaidDiagram';
+import { InfoPopoverButton } from './InfoPopoverButton';
 
 interface AiWorkspaceViewProps {
   pendingPrompt: string | null;
@@ -113,9 +114,9 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
             : [];
       return (
         <div className="flex justify-end min-w-0 max-w-full">
-          <div className="max-w-[90%] rounded-[22px] bg-[#0B0B0F] text-white px-4 py-3 text-[13.5px] leading-relaxed shadow-sm space-y-2 min-w-0 overflow-x-hidden">
+          <div className="max-w-[90%] rounded-[22px] bg-[#0B0B0F] dark:bg-[#1E1E2E] text-white dark:text-[#F4F5FA] border border-transparent dark:border-white/[0.10] px-4 py-3 text-[13.5px] leading-relaxed shadow-sm space-y-2 min-w-0 overflow-x-hidden">
             {msg.sourceLabel && (
-              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[10.5px] font-bold">
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#ECECFD] dark:bg-indigo-500/20 text-[#3A42F8] dark:text-indigo-300 text-[10.5px] font-bold">
                 {msg.sourceLabel}
               </span>
             )}
@@ -846,13 +847,13 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
 
       {/* Sticky Input Composer Dock (strictly above bottom nav / keyboard, zero pill row) */}
       <div
-        className={`shrink-0 bg-[#F6F5FB]/95 backdrop-blur-md border-t border-[#E8EAF4] px-3 pt-2 ${
+        className={`shrink-0 bg-[#F6F5FB]/95 dark:bg-[#0C0C12]/88 backdrop-blur-xl border-t border-[#E8EAF4] dark:border-white/[0.08] px-3 pt-2 ${
           keyboardOpen
             ? 'pb-2'
             : 'pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-3'
         } min-w-0`}
       >
-        <div className="bg-white rounded-[24px] shadow-sm border border-[#E6E9F5] p-2">
+        <div className="bg-white dark:bg-[#171722] rounded-[24px] shadow-sm border border-[#E6E9F5] dark:border-white/[0.10] p-2">
           {(imageDataUrls.length > 0 || compressingImages) && (
             <div className="mb-2 px-1 space-y-1.5">
               <div className="flex items-center justify-between text-[11px] font-bold">
@@ -915,7 +916,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
               type="button"
               onClick={() => fileInputRef.current?.click()}
               aria-label="Attach images"
-              className="relative shrink-0 w-10 h-10 rounded-full bg-[#F4F5FA] hover:bg-[#ECECFD] flex items-center justify-center text-[#2B2D38] transition-colors"
+              className="relative shrink-0 w-10 h-10 rounded-full bg-[#F4F5FA] dark:bg-white/[0.08] hover:bg-[#ECECFD] dark:hover:bg-white/[0.14] flex items-center justify-center text-[#2B2D38] dark:text-[#CBD0E3] transition-colors ui-press"
             >
               <Paperclip className="w-4 h-4" />
               {imageDataUrls.length > 0 && (
@@ -938,7 +939,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                 }
               }}
               placeholder="Ask ApnaNil, paste a PYQ, or attach images..."
-              className="flex-1 min-w-0 min-h-[40px] max-h-28 overflow-y-auto resize-none bg-transparent text-[14px] leading-snug text-[#0E0E12] placeholder:text-[#84889C] outline-none py-2 px-1"
+              className="flex-1 min-w-0 min-h-[40px] max-h-28 overflow-y-auto resize-none bg-transparent text-[14px] leading-snug text-[#0E0E12] dark:text-[#F4F5FA] placeholder:text-[#84889C] dark:placeholder:text-[#6E738D] outline-none py-2 px-1"
             />
 
             {/* Voice + Pitch-Black Send Button (Always visible on Right) */}
@@ -985,7 +986,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                 }
                 onClick={() => sendMessage()}
                 aria-label="Send prompt"
-                className="shrink-0 w-10 h-10 rounded-full bg-[#0B0B0F] text-white flex items-center justify-center disabled:opacity-35 active:scale-95 transition-transform"
+                className="shrink-0 w-10 h-10 rounded-full bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] flex items-center justify-center disabled:opacity-35 ui-press"
               >
                 <ArrowUp className="w-4 h-4" />
               </button>
@@ -1129,10 +1130,17 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                 </div>
 
                 <div className="space-y-1">
-                  <p className="text-[11px] font-bold text-[#84889C]">
-                    Reasoning Depth (subq-savant-1.4)
-                  </p>
-                  <div className="grid grid-cols-3 gap-1.5 bg-[#F4F5FA] p-1 rounded-2xl">
+                  <div className="flex items-center gap-1.5">
+                    <p className="text-[11px] font-bold text-[#84889C] dark:text-[#A1A6BE]">
+                      AI Mode (Fast · Deep · Max)
+                    </p>
+                    <InfoPopoverButton
+                      align="left"
+                      title="AI Mode (Fast · Deep · Max)"
+                      body="Fast gives instant replies for daily doubts. Deep thinks longer for 2-mark derivations. Max uses maximum reasoning for tricky IIT edge cases."
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5 bg-[#F4F5FA] dark:bg-[#1A1A26] p-1 rounded-2xl">
                     {(
                       [
                         { id: 'low', label: 'Fast' },
@@ -1149,10 +1157,10 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                             reasoningLevel: lvl.id,
                           })
                         }
-                        className={`h-9 rounded-xl text-[12px] font-semibold transition-all inline-flex items-center justify-center gap-1 ${
+                        className={`h-9 rounded-xl text-[12px] font-semibold transition-all inline-flex items-center justify-center gap-1 ui-press ${
                           activeReasoning === lvl.id
-                            ? 'bg-[#0E0E12] text-white shadow-sm'
-                            : 'text-[#62667A]'
+                            ? 'bg-[#0E0E12] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] shadow-sm'
+                            : 'text-[#62667A] dark:text-[#A1A6BE]'
                         }`}
                       >
                         {lvl.label}

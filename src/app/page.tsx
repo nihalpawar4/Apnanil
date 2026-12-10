@@ -41,6 +41,11 @@ import {
   PersonalizationModal,
   SettingsModal,
 } from '@/components/SettingsModals';
+import {
+  QuickGuideDrillKind,
+  QuickGuideSheet,
+  QuickGuideTarget,
+} from '@/components/QuickGuideSheet';
 
 export default function ApnaNilPage() {
   const {
@@ -120,6 +125,9 @@ export default function ApnaNilPage() {
   const [personalizationOpen, setPersonalizationOpen] = useState(false);
   const [addSkillOpen, setAddSkillOpen] = useState(false);
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
+  const [quickGuideOpen, setQuickGuideOpen] = useState(false);
+  const [pendingDrillKind, setPendingDrillKind] =
+    useState<QuickGuideDrillKind | null>(null);
 
   useEffect(() => {
     return installAiChatMemoryBridge();
@@ -633,6 +641,7 @@ export default function ApnaNilPage() {
             profile={profile}
             googlePhotoUrl={firebaseUser.photoURL}
             tests={tests}
+            notes={notes}
             pyqSolutions={pyqSolutions}
             syllabusMap={syllabusMap}
             weeklyAccuracy={weeklyAccuracy}
@@ -640,6 +649,16 @@ export default function ApnaNilPage() {
             onOpenSettings={() => setSettingsOpen(true)}
             onOpenAvatarPicker={() => setAvatarPickerOpen(true)}
             onOpenPersonalization={() => setPersonalizationOpen(true)}
+            onOpenQuickGuide={() => setQuickGuideOpen(true)}
+            onOpenFixMistakes={() => {
+              setTestsSubTab('create');
+              setPendingDrillKind('cure_traps');
+              setActiveTab('tests');
+            }}
+            onResumeTest={(tid) => {
+              const found = tests.find((t) => t.id === tid);
+              if (found) void resumeInProgressAttempt(found);
+            }}
             onLaunchDailyTest={() => {
               const targetSub =
                 profile.focusSubject &&
@@ -653,9 +672,9 @@ export default function ApnaNilPage() {
                   subject: targetSub,
                   topic: 'High-Yield GATE Core',
                   difficulty: 'GATE Standard',
-                  questionCount: 15,
+                  questionCount: 5,
                   questionMix: ['MCQ', 'MSQ', 'NAT'],
-                  durationMinutes: 45,
+                  durationMinutes: 15,
                 },
                 { openArena: true }
               );
@@ -690,6 +709,8 @@ export default function ApnaNilPage() {
         {activeTab === 'tests' && (
           <TestsView
             initialSubTab={testsSubTab}
+            externalDrillKind={pendingDrillKind}
+            onConsumeExternalDrillKind={() => setPendingDrillKind(null)}
             onOpenReview={(tid) => {
               setReviewQuestionIndex(0);
               setReviewTestId(tid);
@@ -844,6 +865,18 @@ export default function ApnaNilPage() {
         open={addSkillOpen}
         onClose={() => setAddSkillOpen(false)}
         onAddSkill={addSkill}
+      />
+
+      <QuickGuideSheet
+        open={quickGuideOpen}
+        onClose={() => setQuickGuideOpen(false)}
+        onTryFeature={(target: QuickGuideTarget) => {
+          if (target.tab === 'tests') {
+            setTestsSubTab('create');
+            setPendingDrillKind(target.drillKind || 'standard');
+          }
+          setActiveTab(target.tab);
+        }}
       />
     </div>
   );

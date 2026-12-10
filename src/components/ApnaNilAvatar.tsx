@@ -32,21 +32,21 @@ export const ApnaNilAvatar: React.FC<ApnaNilAvatarProps> = ({
       ? 'ring-2 ring-[#EA36A5]'
       : state === 'thinking'
         ? 'ring-2 ring-[#3A42F8]'
-        : 'ring-2 ring-white';
+        : 'ring-2 ring-white dark:ring-white/15';
 
   const useCustomEmblem = !src || src === 'monogram:AN' || src === 'emblem:apnanil' || imgFailed;
   const isMonogramIitm = src === 'monogram:IITM' && !imgFailed;
 
   const content = isMonogramIitm ? (
     <div
-      className={`w-full h-full bg-[#0B0B0F] text-[#ECECFD] font-extrabold tracking-tight flex items-center justify-center select-none ${
+      className={`w-full h-full bg-[#0B0B0F] dark:bg-[#1E1E2E] text-[#ECECFD] dark:text-[#A5B4FC] dark:border dark:border-white/[0.1] font-extrabold tracking-tight flex items-center justify-center select-none ${
         size >= 72 ? 'text-[16px]' : 'text-[10px]'
       }`}
     >
       IITM
     </div>
   ) : useCustomEmblem ? (
-    <div className="w-full h-full flex items-center justify-center bg-[#FAF3F8]">
+    <div className="w-full h-full flex items-center justify-center bg-[#FAF3F8] dark:bg-[#1A1A26]">
       <ApnaNilLogo size={size} />
     </div>
   ) : (

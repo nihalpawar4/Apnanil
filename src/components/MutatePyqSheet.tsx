@@ -214,20 +214,20 @@ export const MutatePyqSheet: React.FC<MutatePyqSheetProps> = ({
           animate={{ y: 0, opacity: 1 }}
           exit={{ y: 40, opacity: 0 }}
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-[460px] bg-white rounded-t-[28px] sm:rounded-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] shadow-floating space-y-4 max-h-[88dvh] overflow-y-auto"
+          className="w-full max-w-[460px] bg-white dark:bg-[#12121A] border border-black/[0.06] dark:border-white/[0.08] rounded-t-[28px] sm:rounded-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] shadow-floating space-y-4 max-h-[88dvh] overflow-y-auto ui-sheet-panel"
         >
           {/* Sheet Header */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-[#ECECFD] text-[#3A42F8] flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-[#ECECFD] dark:bg-indigo-500/15 text-[#3A42F8] dark:text-indigo-300 flex items-center justify-center shrink-0">
                 <GitBranch className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <h3 className="text-[16px] font-extrabold text-[#0E0E12] truncate">
-                  Mutate PYQ
+                <h3 className="text-[16px] font-extrabold text-[#0E0E12] dark:text-[#F4F5FA] truncate">
+                  Twist This PYQ
                 </h3>
-                <p className="text-[11.5px] text-[#84889C] truncate">
-                  GATE {pyq.year} · {pyq.subject}
+                <p className="text-[11.5px] text-[#84889C] dark:text-[#A1A6BE] truncate">
+                  Flip 1–2 rules on GATE {pyq.year} · {pyq.subject}
                 </p>
               </div>
             </div>
@@ -237,18 +237,18 @@ export const MutatePyqSheet: React.FC<MutatePyqSheetProps> = ({
                 type="button"
                 disabled={loading}
                 onClick={handleMutateAgain}
-                className="h-8 px-2.5 rounded-xl bg-[#F4F5FA] hover:bg-[#ECECFD] text-[11.5px] font-semibold text-[#0E0E12] inline-flex items-center gap-1 disabled:opacity-40"
+                className="h-8 px-2.5 rounded-xl bg-[#F4F5FA] dark:bg-[#1A1A26] hover:bg-[#ECECFD] dark:hover:bg-white/[0.1] text-[11.5px] font-semibold text-[#0E0E12] dark:text-[#F4F5FA] inline-flex items-center gap-1 disabled:opacity-40 ui-press"
               >
                 <RefreshCw
-                  className={`w-3.5 h-3.5 text-[#3A42F8] ${loading ? 'animate-spin' : ''}`}
+                  className={`w-3.5 h-3.5 text-[#3A42F8] dark:text-indigo-300 ${loading ? 'animate-spin' : ''}`}
                 />
-                Mutate Again
+                New Twist
               </button>
               <button
                 type="button"
                 onClick={handleCloseSheet}
                 aria-label="Close mutation sheet"
-                className="w-8 h-8 rounded-full bg-[#F4F5FA] flex items-center justify-center"
+                className="w-8 h-8 rounded-full bg-[#F4F5FA] dark:bg-white/[0.08] text-[#0E0E12] dark:text-[#F4F5FA] flex items-center justify-center ui-press"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -256,7 +256,7 @@ export const MutatePyqSheet: React.FC<MutatePyqSheetProps> = ({
           </div>
 
           {/* 2-Option Segmented Twist Level */}
-          <div className="bg-[#F4F5FA] p-1 rounded-2xl grid grid-cols-2 gap-1">
+          <div className="bg-[#F4F5FA] dark:bg-[#1A1A26] p-1 rounded-2xl grid grid-cols-2 gap-1">
             {(
               [
                 { id: 'iit_twist', label: 'IIT Twist' },
@@ -272,10 +272,10 @@ export const MutatePyqSheet: React.FC<MutatePyqSheetProps> = ({
                   key={opt.id}
                   type="button"
                   onClick={() => handleSwitchTwist(opt.id)}
-                  className={`h-9 rounded-xl text-[12px] font-semibold transition-all ${
+                  className={`h-9 rounded-xl text-[12px] font-semibold transition-all ui-press ${
                     active
-                      ? 'bg-[#0E0E12] text-white shadow-sm'
-                      : 'text-[#62667A]'
+                      ? 'bg-[#0E0E12] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] shadow-sm'
+                      : 'text-[#62667A] dark:text-[#A1A6BE]'
                   }`}
                 >
                   {opt.label}
@@ -285,28 +285,28 @@ export const MutatePyqSheet: React.FC<MutatePyqSheetProps> = ({
           </div>
 
           {errorMsg && (
-            <div className="rounded-2xl bg-[#FCECF4] p-3 text-[12px] font-medium text-[#9F1764]">
+            <div className="rounded-2xl bg-[#FCECF4] dark:bg-rose-500/15 p-3 text-[12px] font-medium text-[#9F1764] dark:text-rose-300">
               {errorMsg}
             </div>
           )}
 
           {loading && (
-            <div className="rounded-2xl bg-[#F7F8FC] p-5 space-y-3">
+            <div className="rounded-2xl bg-[#F7F8FC] dark:bg-[#1A1A26] p-5 space-y-3">
               <div className="flex items-center gap-2.5">
-                <Loader2 className="w-5 h-5 animate-spin text-[#3A42F8] shrink-0" />
+                <Loader2 className="w-5 h-5 animate-spin text-[#3A42F8] dark:text-indigo-400 shrink-0" />
                 <div className="min-w-0">
-                  <p className="text-[13px] font-bold text-[#0E0E12] truncate">
+                  <p className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F4F5FA] truncate">
                     Twisting GATE {pyq.year} {pyq.subject} question...
                   </p>
-                  <p className="text-[11px] text-[#84889C]">
-                    Deriving mutated constraints &amp; verifying answer key
+                  <p className="text-[11px] text-[#84889C] dark:text-[#A1A6BE]">
+                    Changing constraints &amp; checking the updated answer key
                   </p>
                 </div>
               </div>
               <div className="space-y-2 animate-pulse">
-                <div className="h-3.5 rounded-full bg-[#E8EAF4] w-11/12" />
-                <div className="h-3.5 rounded-full bg-[#E8EAF4] w-4/5" />
-                <div className="h-3.5 rounded-full bg-[#ECECFD] w-2/3" />
+                <div className="h-3.5 rounded-full bg-[#E8EAF4] dark:bg-white/[0.1] w-11/12" />
+                <div className="h-3.5 rounded-full bg-[#E8EAF4] dark:bg-white/[0.1] w-4/5" />
+                <div className="h-3.5 rounded-full bg-[#ECECFD] dark:bg-indigo-500/20 w-2/3" />
               </div>
             </div>
           )}
@@ -397,8 +397,8 @@ export const MutatePyqSheet: React.FC<MutatePyqSheetProps> = ({
                           <span
                             className={`w-6 h-6 rounded-full text-[11.5px] font-bold flex items-center justify-center shrink-0 mt-0.5 ${
                               isSel
-                                ? 'bg-[#0E0E12] text-white'
-                                : 'bg-white text-[#0E0E12] border border-black/[0.08]'
+                                ? 'bg-[#0E0E12] dark:bg-[#F4F5FA] text-white dark:text-[#08080C]'
+                                : 'bg-white dark:bg-[#12121A] text-[#0E0E12] dark:text-[#F4F5FA] border border-black/[0.08] dark:border-white/[0.12]'
                             }`}
                           >
                             {currentMutation.questionType === 'MSQ' && isSel ? (
@@ -438,7 +438,7 @@ export const MutatePyqSheet: React.FC<MutatePyqSheetProps> = ({
                   type="button"
                   disabled={!hasAnswer}
                   onClick={() => setChecked(true)}
-                  className="w-full h-11 rounded-2xl bg-[#0B0B0F] text-white text-[13.5px] font-semibold disabled:opacity-40"
+                  className="w-full h-11 rounded-2xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[13.5px] font-semibold disabled:opacity-40 ui-press"
                 >
                   Check Answer
                 </button>

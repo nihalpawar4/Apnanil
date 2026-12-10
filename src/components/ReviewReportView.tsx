@@ -22,6 +22,7 @@ import {
   GitCompareArrows,
   Flame,
 } from 'lucide-react';
+import { InfoPopoverButton } from './InfoPopoverButton';
 import {
   KeyVerificationResult,
   MistakeCategory,
@@ -303,15 +304,20 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
       </motion.div>
 
       {/* Negative-Marking Risk Audit Card (Instant Deterministic Telemetry) */}
-      <div className="bg-white rounded-[24px] border border-black/[0.05] shadow-sm p-4.5 p-5 space-y-3 min-w-0">
+      <div className="bg-white dark:bg-[#12121A] rounded-[24px] border border-black/[0.05] dark:border-white/[0.08] shadow-sm p-4.5 p-5 space-y-3 min-w-0">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 rounded-full bg-[#ECECFD] flex items-center justify-center text-[#3A42F8] shrink-0">
+            <div className="w-8 h-8 rounded-full bg-[#ECECFD] dark:bg-indigo-500/15 flex items-center justify-center text-[#3A42F8] dark:text-indigo-300 shrink-0">
               <Scale className="w-4 h-4" />
             </div>
-            <h2 className="text-[14.5px] font-bold text-[#0E0E12] truncate">
+            <h2 className="text-[14.5px] font-bold text-[#0E0E12] dark:text-[#F4F5FA] truncate">
               Negative-Marking Risk Audit
             </h2>
+            <InfoPopoverButton
+              align="left"
+              title="Negative-Marking Risk Audit"
+              body="Shows positive marks earned vs negative marks lost on wrong MCQs (-1/3 on 1-mark, -2/3 on 2-mark). MSQs and NATs have zero negative marking."
+            />
           </div>
 
           <span
@@ -386,10 +392,10 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
                 <Flame className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <h2 className="text-[14.5px] font-bold text-[#0E0E12] truncate">
-                  Trap Cure Summary
+                <h2 className="text-[14.5px] font-bold text-[#0E0E12] dark:text-[#F4F5FA] truncate">
+                  Fix My Mistakes Progress
                 </h2>
-                <p className="text-[12px] font-semibold text-[#3A42F8] truncate">
+                <p className="text-[12px] font-semibold text-[#3A42F8] dark:text-indigo-300 truncate">
                   {formatTrapSummaryHeadline(attempt.trapCureSummary)}
                 </p>
               </div>
@@ -562,7 +568,7 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
                   <MinusCircle className="w-3.5 h-3.5" />
                 )}
                 {keyPending
-                  ? 'Verify Key'
+                  ? 'Key Check'
                   : correct
                     ? 'Correct'
                     : attempted
@@ -574,58 +580,102 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
             <div className="grid grid-cols-2 gap-2.5">
               <div
                 className={`rounded-[16px] p-3 ${
-                  correct ? 'bg-[#E7F8EE]' : attempted ? 'bg-[#FCECF4]' : 'bg-[#F4F5FA]'
+                  correct
+                    ? 'bg-[#E7F8EE] dark:bg-emerald-500/15'
+                    : attempted
+                      ? 'bg-[#FCECF4] dark:bg-rose-500/15'
+                      : 'bg-[#F4F5FA] dark:bg-white/[0.05]'
                 }`}
               >
-                <p className="text-[11px] font-medium text-[#84889C]">
+                <p className="text-[11px] font-medium text-[#84889C] dark:text-[#A1A6BE]">
                   Your Answer
                 </p>
-                <p className="text-[14px] font-extrabold text-[#0E0E12] mt-0.5 tabular-nums">
+                <p className="text-[14px] font-extrabold text-[#0E0E12] dark:text-[#F4F5FA] mt-0.5 tabular-nums">
                   {normalizeAnswerText(userAns)}
                 </p>
               </div>
-              <div className="rounded-[16px] bg-[#E7F8EE] p-3">
-                <p className="text-[11px] font-medium text-[#177A48]">
+              <div className="rounded-[16px] bg-[#E7F8EE] dark:bg-emerald-500/15 p-3">
+                <p className="text-[11px] font-medium text-[#177A48] dark:text-emerald-300">
                   Official Answer
                 </p>
-                <p className="text-[14px] font-extrabold text-[#0E0E12] mt-0.5 tabular-nums">
+                <p className="text-[14px] font-extrabold text-[#0E0E12] dark:text-[#F4F5FA] mt-0.5 tabular-nums">
                   {normalizeAnswerText(currentQ.correctAnswer)}
                 </p>
               </div>
             </div>
 
-            {/* Blind Dual-Pass Key Verifier (reasoning_effort: high, no key leak) */}
+            {/* Tidy AI Tools Strip + Deep Derivation Toggle */}
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#84889C] dark:text-[#A1A6BE] mr-0.5">
+                  AI Tools:
+                </span>
                 <button
                   type="button"
                   disabled={verifyingQId === currentQ.id}
                   onClick={handleRunBlindKeyVerify}
-                  className="h-9 px-3.5 rounded-xl bg-[#ECECFD] hover:bg-[#3A42F8] hover:text-white text-[#3A42F8] text-[12px] font-bold inline-flex items-center gap-1.5 transition-colors disabled:opacity-60"
+                  title="Re-solve independently in Deep Mode to verify"
+                  className="h-8 px-3 rounded-xl bg-[#ECECFD] dark:bg-indigo-500/15 hover:bg-[#3A42F8] hover:text-white text-[#3A42F8] dark:text-indigo-300 text-[11.5px] font-bold inline-flex items-center gap-1.5 transition-colors disabled:opacity-60 ui-press"
                 >
                   {verifyingQId === currentQ.id ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      Verifying in Deep Mode...
+                      Double-Checking...
                     </>
                   ) : (
                     <>
                       <ShieldCheck className="w-3.5 h-3.5" />
-                      {currentQ.keyVerification ? 'Re-Verify Key' : 'Verify Key'}
+                      {currentQ.keyVerification
+                        ? 'Double-Check Again'
+                        : 'Double-Check Key'}
                     </>
                   )}
                 </button>
 
-                {currentQ.keyVerification && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setExpandedDerivationQId((prev) =>
-                        prev === currentQ.id ? null : currentQ.id
-                      )
-                    }
-                    className="text-[11.5px] font-bold text-[#3A42F8] inline-flex items-center gap-1"
-                  >
+                {(currentQ.type === 'MCQ' || currentQ.type === 'MSQ') &&
+                  currentQ.options &&
+                  currentQ.options.length >= 2 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDistractorTarget({
+                          questionId: currentQ.id,
+                          questionText: currentQ.question,
+                          questionType: currentQ.type,
+                          options: currentQ.options,
+                          correctAnswer: currentQ.correctAnswer,
+                          subject: currentQ.subject,
+                        })
+                      }
+                      title="See the trap behind each wrong choice"
+                      className="h-8 px-3 rounded-xl bg-[#F4F5FA] dark:bg-white/[0.06] hover:bg-[#ECECFD] dark:hover:bg-white/[0.12] text-[#2B2D38] dark:text-[#CBD0E3] hover:text-[#3A42F8] text-[11.5px] font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ui-press"
+                    >
+                      <GitCompareArrows className="w-3.5 h-3.5" />
+                      Why Options Fail
+                    </button>
+                  )}
+
+                <button
+                  type="button"
+                  onClick={() => onAskApnaNil(currentQ, userAns, qIdx)}
+                  className="h-8 px-3 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[11.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap ui-press"
+                >
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  Ask AI
+                </button>
+              </div>
+
+              {currentQ.keyVerification && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedDerivationQId((prev) =>
+                      prev === currentQ.id ? null : currentQ.id
+                    )
+                  }
+                  className="text-[11.5px] font-bold text-[#3A42F8] dark:text-indigo-300 inline-flex items-center gap-1"
+                >
                     {expandedDerivationQId === currentQ.id
                       ? 'Hide Deep Derivation'
                       : 'Show Deep Derivation'}
@@ -840,32 +890,9 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
 
           {/* 2. Why Every Wrong Option Fails (Explicit Breakdown) */}
           <div className="swiss-card p-5 space-y-3">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <h3 className="text-[14.5px] font-bold text-[#0E0E12]">
-                Why Every Wrong Option Fails
-              </h3>
-              {(currentQ.type === 'MCQ' || currentQ.type === 'MSQ') &&
-                currentQ.options &&
-                currentQ.options.length >= 2 && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDistractorTarget({
-                        questionId: currentQ.id,
-                        questionText: currentQ.question,
-                        questionType: currentQ.type,
-                        options: currentQ.options,
-                        correctAnswer: currentQ.correctAnswer,
-                        subject: currentQ.subject,
-                      })
-                    }
-                    className="h-8 px-3 rounded-xl bg-[#F4F5FA] hover:bg-[#ECECFD] text-[#3A42F8] text-[11.5px] font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
-                  >
-                    <GitCompareArrows className="w-3.5 h-3.5" />
-                    Why Wrong Options Fail
-                  </button>
-                )}
-            </div>
+            <h3 className="text-[14.5px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
+              Why Options Fail
+            </h3>
 
             {typeof currentQ.wrongOptionReasons === 'object' &&
             currentQ.wrongOptionReasons !== null ? (
