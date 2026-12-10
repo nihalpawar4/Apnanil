@@ -304,6 +304,8 @@ function buildCompactModeDirective(
       return `NAT Trap Mode (options=[]): test unit/log/rounding trap; fill exact numeric correctAnswer, natRange {min,max}, commonWrongTraps[].`;
     case 'step_lock':
       return `Step-Lock Trace: include codeOrScenario + 2-3 sequential checkpoints[] with stepNumber, prompt, expectedAnswer, options[], catchBugMessage, stateSummaryAfterStep.`;
+    case 'cure_traps':
+      return `Cure-My-Traps Mutation: NEVER repeat old question text, numbers, or variable names verbatim! Create a brand-new problem targeting the recorded student trap.`;
     default:
       return `GATE CSE Standard: match each slot type (MCQ/MSQ/NAT) and marks (1 or 2).`;
   }
@@ -323,7 +325,12 @@ export async function POST(req: NextRequest) {
     const testId = body.testId || `batch_${Date.now()}`;
     const difficulty = body.difficulty || 'GATE Standard';
     const eliteMode: EliteModeKind = rawSlots[0].eliteMode || 'standard';
-    const usedStems = [...(Array.isArray(body.avoidStems) ? body.avoidStems : [])];
+    const usedStems = [
+      ...(Array.isArray(body.avoidStems) ? body.avoidStems : []),
+      ...rawSlots
+        .map((s) => s.trapQuestionExcerpt || '')
+        .filter((s) => s.trim().length > 12),
+    ];
 
     if (!hasSubqApiKey()) {
       const offlineList: Question[] = [];
@@ -345,6 +352,7 @@ export async function POST(req: NextRequest) {
             id: `${piece[0].id}_s${slot.slotNumber}`,
             questionNumber: String(slot.slotNumber),
             marks: slot.marks,
+            ...(slot.sourceTrapId ? { sourceTrapId: slot.sourceTrapId } : {}),
           });
         }
       }
@@ -388,7 +396,7 @@ export async function POST(req: NextRequest) {
     const slotLines = rawSlots
       .map(
         (slot, idx) =>
-          `${idx + 1}. Slot#${slot.slotNumber}(${slot.section}) type=${slot.type} marks=${slot.marks} sub="${slot.subject}"${slot.secondarySubject ? ` x "${slot.secondarySubject}"` : ''} topic="${slot.topic}" angle="${slot.angleHint}"`
+          `${idx + 1}. Slot#${slot.slotNumber}(${slot.section}) type=${slot.type} marks=${slot.marks} sub="${slot.subject}"${slot.secondarySubject ? ` x "${slot.secondarySubject}"` : ''} topic="${slot.topic}" angle="${slot.angleHint}"${slot.trapSummary ? ` targetTrap="${slot.trapSummary.slice(0, 120)}"` : ''}${slot.trapQuestionExcerpt ? ` doNotCopyOldQuestion="${slot.trapQuestionExcerpt.slice(0, 140)}"` : ''}`
       )
       .join('\n');
 
@@ -471,6 +479,7 @@ ${slotLines}${avoidBlock}`;
       accepted.push({
         ...normalized,
         questionNumber: String(slot.slotNumber),
+        ...(slot.sourceTrapId ? { sourceTrapId: slot.sourceTrapId } : {}),
       });
     }
 

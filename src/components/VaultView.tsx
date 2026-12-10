@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Trash2,
@@ -17,9 +17,17 @@ import {
   AlertTriangle,
   ChevronDown,
   MoreVertical,
+  Flame,
+  Play,
 } from 'lucide-react';
-import { AISkill, Question, SavedNote, TestAttempt } from '@/types';
+import { AISkill, Question, SavedNote, TestAttempt, TrapRecord } from '@/types';
 import { isKeyPendingQuestion, isQuestionCorrect } from '@/lib/scoring';
+import {
+  COMPLETED_PYQS_UPDATED_EVENT,
+  TRAPS_UPDATED_EVENT,
+  loadAndSyncTraps,
+} from '@/lib/storageService';
+import { buildCureTrapsTestConfig } from '@/lib/trapTracker';
 import { useBackgroundJobs } from '@/context/BackgroundJobsContext';
 import { MathMarkdown } from './MathMarkdown';
 
@@ -37,6 +45,7 @@ interface VaultViewProps {
   onDeleteSkill: (skillId: string) => void;
   onUseSkillInAi: (skillId: string) => void;
   onAskQuestionInAi: (q: Question) => void;
+  onStartedCureRetest?: () => void;
 }
 
 type BankFilter = 'ALL' | 'VERIFIED_PYQ' | 'APNANIL_AI';
@@ -55,15 +64,62 @@ export const VaultView: React.FC<VaultViewProps> = ({
   onDeleteSkill,
   onUseSkillInAi,
   onAskQuestionInAi,
+  onStartedCureRetest,
 }) => {
   const {
+    uid,
     discardTestAttempt,
     deleteBankQuestion,
     dedupeQuestionBank,
     clearQuestionBank,
+    startTestGenerationJob,
   } = useBackgroundJobs();
 
   const [section, setSection] = useState<'history' | 'bank' | 'notes'>('history');
+  const [traps, setTraps] = useState<TrapRecord[]>([]);
+  const [cureCount, setCureCount] = useState<5 | 10>(5);
+  const [launchingCure, setLaunchingCure] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const syncNow = async () => {
+      const synced = await loadAndSyncTraps({ uid, tests, notes });
+      if (active) setTraps(synced);
+    };
+    void syncNow();
+
+    const onTrapsUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<TrapRecord[]>)?.detail;
+      if (Array.isArray(detail)) setTraps(detail);
+      else void syncNow();
+    };
+    const onPyqUpdated = () => {
+      void syncNow();
+    };
+    window.addEventListener(TRAPS_UPDATED_EVENT, onTrapsUpdated);
+    window.addEventListener(COMPLETED_PYQS_UPDATED_EVENT, onPyqUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(TRAPS_UPDATED_EVENT, onTrapsUpdated);
+      window.removeEventListener(COMPLETED_PYQS_UPDATED_EVENT, onPyqUpdated);
+    };
+  }, [uid, tests, notes]);
+
+  const activeTraps = traps.filter((t) => t.status === 'active');
+  const curedTraps = traps.filter((t) => t.status === 'cured');
+
+  const handleStartCureRetest = () => {
+    if (activeTraps.length === 0 || launchingCure) return;
+    setLaunchingCure(true);
+    const cfg = buildCureTrapsTestConfig({
+      activeTraps,
+      requestedCount: cureCount,
+    });
+    void startTestGenerationJob(cfg, { openArena: false });
+    showToast(`Launching ${cureCount}-Q Cure My Traps retest...`);
+    setLaunchingCure(false);
+    onStartedCureRetest?.();
+  };
   const [bankFilter, setBankFilter] = useState<BankFilter>('ALL');
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -291,6 +347,69 @@ export const VaultView: React.FC<VaultViewProps> = ({
                 </div>
               );
             })
+          )}
+        </div>
+      )}
+
+      {/* Cure My Traps Card at Top of Bank & Notes */}
+      {(section === 'bank' || section === 'notes') && (
+        <div className="bg-white rounded-[24px] border border-black/[0.05] shadow-sm p-4 space-y-2.5 min-w-0">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-full bg-[#FCECF4] text-[#EA36A5] flex items-center justify-center shrink-0">
+                <Flame className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[14px] font-extrabold text-[#0E0E12] truncate">
+                  Cure My Traps
+                </p>
+                <p className="text-[11.5px] font-semibold text-[#84889C] tabular-nums truncate">
+                  {activeTraps.length} Active Traps · {curedTraps.length} Cured
+                </p>
+              </div>
+            </div>
+
+            {activeTraps.length > 0 && (
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="bg-[#F4F5FA] p-0.5 rounded-xl grid grid-cols-2 gap-0.5">
+                  {([5, 10] as const).map((cnt) => (
+                    <button
+                      key={cnt}
+                      type="button"
+                      onClick={() => setCureCount(cnt)}
+                      className={`h-7 px-2 rounded-lg text-[11px] font-bold transition-colors ${
+                        cureCount === cnt
+                          ? 'bg-white text-[#0E0E12] shadow-sm'
+                          : 'text-[#84889C]'
+                      }`}
+                    >
+                      {cnt}Q
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  disabled={launchingCure}
+                  onClick={handleStartCureRetest}
+                  className="h-8 px-3 rounded-xl bg-[#0B0B0F] text-white text-[11.5px] font-bold inline-flex items-center gap-1.5"
+                >
+                  <Play className="w-3 h-3 fill-white" />
+                  Cure Retest
+                </button>
+              </div>
+            )}
+          </div>
+
+          {activeTraps.length === 0 ? (
+            <p className="text-[12px] text-[#84889C]">
+              No traps logged yet — solve PYQs or a test first. Wrong attempts
+              and saved Trap notes auto-queue here for 2-day mastery curing.
+            </p>
+          ) : (
+            <p className="text-[11.5px] text-[#2B2D38]">
+              Fresh auto-mutated variants — beat each trap on 2 separate days to
+              cure it permanently.
+            </p>
           )}
         </div>
       )}

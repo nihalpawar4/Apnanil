@@ -9,7 +9,8 @@ export type EliteModeKind =
   | 'hybrid_crossover'
   | 'counterexample'
   | 'nat_precision'
-  | 'step_lock';
+  | 'step_lock'
+  | 'cure_traps';
 
 export type MutationTwistLevel = 'iit_twist' | 'harvard_oxford_challenge';
 
@@ -83,6 +84,58 @@ export interface Question {
   checkpoints?: StepLockCheckpoint[];
   deepVerified?: boolean;
   keyVerification?: KeyVerificationResult;
+  sourceTrapId?: string;
+}
+
+export interface DistractorAnatomyItem {
+  optionLabel: string;
+  examinerTrap: string;
+  whyItFailsHere: string;
+  whenItWouldBeTrue: string;
+}
+
+export interface DistractorAnatomyResult {
+  questionId: string;
+  instantEliminationCue: string;
+  distractors: DistractorAnatomyItem[];
+  cachedAt: string;
+}
+
+export interface TrapRecord {
+  id: string;
+  subject: string;
+  topic: string;
+  trapSummary: string;
+  sourceQuestionText: string;
+  sourceKind: 'pyq' | 'test' | 'vault_note';
+  sourceRefId?: string;
+  status: 'active' | 'cured';
+  passCount: number;
+  passedDates: string[]; // IST YYYY-MM-DD
+  lastTestedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TrapTargetSpec {
+  trapId: string;
+  subject: string;
+  topic: string;
+  trapSummary: string;
+  sourceQuestionText: string;
+}
+
+export interface TrapCureSummaryItem {
+  trapId: string;
+  subject: string;
+  topic: string;
+  outcome:
+    | 'cured_now'
+    | 'progress_day1'
+    | 'still_same_day'
+    | 'reset_failed'
+    | 'already_cured';
+  daysCompleted: number;
 }
 
 export interface MutatedPyqResult {
@@ -149,7 +202,8 @@ export type TestMode =
   | 'Hybrid Crossover'
   | 'Break It (Counterexample)'
   | 'NAT Precision Traps'
-  | 'Step-Lock Dry-Run';
+  | 'Step-Lock Dry-Run'
+  | 'Cure My Traps';
 
 export interface TestConfig {
   mode: TestMode;
@@ -162,6 +216,7 @@ export interface TestConfig {
   eliteMode?: EliteModeKind;
   secondarySubject?: string;
   crossoverTier?: 'IIT 2-Mark Standard' | 'Oxford / Harvard Elite';
+  trapTargets?: TrapTargetSpec[];
   questionCount: number;
   questionMix: QuestionType[];
   durationMinutes: number;
@@ -195,6 +250,7 @@ export interface TestAttempt {
   evaluatedCount?: number;
   totalToEvaluate?: number;
   evaluatedQuestionIds?: string[];
+  trapCureSummary?: TrapCureSummaryItem[];
   createdAt: string;
   updatedAt?: string;
 }
@@ -306,6 +362,9 @@ export interface SlotSpec {
   type: QuestionType;
   eliteMode: EliteModeKind;
   angleHint: string;
+  sourceTrapId?: string;
+  trapSummary?: string;
+  trapQuestionExcerpt?: string;
 }
 
 export interface MicroBatchSpec {

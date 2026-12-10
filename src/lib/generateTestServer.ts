@@ -211,7 +211,10 @@ export function normalizeAiQuestion(
   };
 }
 
-const ELITE_FALLBACKS: Record<Exclude<EliteModeKind, 'standard'>, Question[]> = {
+const ELITE_FALLBACKS: Record<
+  Exclude<EliteModeKind, 'standard' | 'cure_traps'>,
+  Question[]
+> = {
   counterexample: [
     {
       id: 'ce-1',
@@ -514,7 +517,7 @@ export function buildStrictUniqueFallback(
   customTopic?: string
 ): Question[] {
   const sourcePool =
-    eliteMode !== 'standard'
+    eliteMode !== 'standard' && eliteMode !== 'cure_traps'
       ? [...ELITE_FALLBACKS[eliteMode], ...VERIFIED_PYQ_FALLBACK_PACK]
       : VERIFIED_PYQ_FALLBACK_PACK;
 

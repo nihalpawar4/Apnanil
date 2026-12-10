@@ -19,12 +19,15 @@ import {
   Scale,
   ChevronDown,
   ChevronUp,
+  GitCompareArrows,
+  Flame,
 } from 'lucide-react';
 import {
   KeyVerificationResult,
   MistakeCategory,
   Question,
   TestAttempt,
+  TrapCureSummaryItem,
 } from '@/types';
 import {
   diagnoseNatAnswer,
@@ -36,6 +39,7 @@ import {
   predictGateAirBand,
 } from '@/lib/scoring';
 import { computeNegativeRiskAudit } from '@/lib/riskAuditor';
+import { formatTrapSummaryHeadline } from '@/lib/trapTracker';
 import {
   applyVerifiedKeyToAttempt,
   cacheVerificationOnAttempt,
@@ -45,8 +49,13 @@ import { ApnaNilAvatar } from './ApnaNilAvatar';
 import { MathMarkdown } from './MathMarkdown';
 import { MathContent } from './MathContent';
 import { MermaidDiagram } from './MermaidDiagram';
+import {
+  DistractorAnatomySheet,
+  DistractorTargetQuestion,
+} from './DistractorAnatomySheet';
 
 interface ReviewReportViewProps {
+  uid?: string;
   attempt: TestAttempt;
   avatarUrl?: string;
   initialQuestionIndex?: number;
@@ -67,6 +76,7 @@ interface ReviewReportViewProps {
 const MISTAKE_TYPES: MistakeCategory[] = ['Conceptual', 'Calculation', 'Guessing'];
 
 export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
+  uid,
   attempt,
   avatarUrl,
   initialQuestionIndex,
@@ -85,6 +95,8 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
   const [expandedDerivationQId, setExpandedDerivationQId] = useState<string | null>(
     null
   );
+  const [distractorTarget, setDistractorTarget] =
+    useState<DistractorTargetQuestion | null>(null);
 
   useEffect(() => {
     setQIdx(initialQuestionIndex ?? 0);
@@ -364,6 +376,62 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
           {riskAudit.actionableRule}
         </div>
       </div>
+
+      {/* Trap Cure Summary Card (Shown on Cure My Traps Retests) */}
+      {attempt.trapCureSummary && attempt.trapCureSummary.length > 0 && (
+        <div className="bg-white rounded-[24px] border border-black/[0.05] shadow-sm p-5 space-y-3 min-w-0">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-full bg-[#FCECF4] flex items-center justify-center text-[#EA36A5] shrink-0">
+                <Flame className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-[14.5px] font-bold text-[#0E0E12] truncate">
+                  Trap Cure Summary
+                </h2>
+                <p className="text-[12px] font-semibold text-[#3A42F8] truncate">
+                  {formatTrapSummaryHeadline(attempt.trapCureSummary)}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            {attempt.trapCureSummary.map((item: TrapCureSummaryItem) => {
+              const badgeStyle =
+                item.outcome === 'cured_now' || item.outcome === 'already_cured'
+                  ? 'bg-[#E7F8EE] text-[#177A48]'
+                  : item.outcome === 'reset_failed'
+                    ? 'bg-[#FCECF4] text-[#9F1764]'
+                    : 'bg-[#ECECFD] text-[#3A42F8]';
+              const badgeText =
+                item.outcome === 'cured_now' || item.outcome === 'already_cured'
+                  ? 'CURED ✓ (2/2 days)'
+                  : item.outcome === 'reset_failed'
+                    ? 'Reset to 0/2 · Triggered'
+                    : item.outcome === 'still_same_day'
+                      ? `${item.daysCompleted}/2 Days · Same Day`
+                      : '1/2 Days · Beat tomorrow!';
+
+              return (
+                <div
+                  key={item.trapId}
+                  className="rounded-[14px] bg-[#F7F8FC] px-3 py-2 flex items-center justify-between gap-2 text-[12px]"
+                >
+                  <span className="font-semibold text-[#0E0E12] truncate min-w-0">
+                    {item.subject} · {item.topic}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0 whitespace-nowrap ${badgeStyle}`}
+                  >
+                    {badgeText}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Subject & Mistake Breakdown */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -772,9 +840,32 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
 
           {/* 2. Why Every Wrong Option Fails (Explicit Breakdown) */}
           <div className="swiss-card p-5 space-y-3">
-            <h3 className="text-[14.5px] font-bold text-[#0E0E12]">
-              Why Every Wrong Option Fails
-            </h3>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <h3 className="text-[14.5px] font-bold text-[#0E0E12]">
+                Why Every Wrong Option Fails
+              </h3>
+              {(currentQ.type === 'MCQ' || currentQ.type === 'MSQ') &&
+                currentQ.options &&
+                currentQ.options.length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDistractorTarget({
+                        questionId: currentQ.id,
+                        questionText: currentQ.question,
+                        questionType: currentQ.type,
+                        options: currentQ.options,
+                        correctAnswer: currentQ.correctAnswer,
+                        subject: currentQ.subject,
+                      })
+                    }
+                    className="h-8 px-3 rounded-xl bg-[#F4F5FA] hover:bg-[#ECECFD] text-[#3A42F8] text-[11.5px] font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                  >
+                    <GitCompareArrows className="w-3.5 h-3.5" />
+                    Why Wrong Options Fail
+                  </button>
+                )}
+            </div>
 
             {typeof currentQ.wrongOptionReasons === 'object' &&
             currentQ.wrongOptionReasons !== null ? (
@@ -932,6 +1023,12 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
           </div>
         </div>
       )}
+
+      <DistractorAnatomySheet
+        target={distractorTarget}
+        uid={uid}
+        onClose={() => setDistractorTarget(null)}
+      />
     </div>
   );
 };

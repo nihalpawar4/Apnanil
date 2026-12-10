@@ -138,6 +138,7 @@ export function resolveBlueprintMode(config: TestConfig): EliteModeKind {
   if (m.includes('hybrid') || m.includes('crossover')) return 'hybrid_crossover';
   if (m.includes('nat') || m.includes('precision')) return 'nat_precision';
   if (m.includes('step') || m.includes('dry')) return 'step_lock';
+  if (m.includes('cure') || m.includes('trap')) return 'cure_traps';
   return 'standard';
 }
 
@@ -244,6 +245,30 @@ export function buildTestBlueprint(config: TestConfig): SlotSpec[] {
         type: 'NAT',
         eliteMode: 'nat_precision',
         angleHint: `NAT Trap family: ${trapFamily} — Slot #${slotNum}`,
+      });
+      continue;
+    }
+
+    if (eliteMode === 'cure_traps') {
+      const targets = Array.isArray(config.trapTargets) ? config.trapTargets : [];
+      const fallbackSub = allSubjects[(i + 3) % allSubjects.length];
+      const target = targets.length > 0 ? targets[i % targets.length] : null;
+      const targetSub = target?.subject || fallbackSub.name;
+      const targetTopic =
+        target?.topic || fallbackSub.topics[i % fallbackSub.topics.length];
+      const trapHint = target?.trapSummary || `Core trap scenario in ${targetTopic}`;
+      slots.push({
+        slotNumber: slotNum,
+        section: targetSub === 'General Aptitude' ? 'GA' : 'CS',
+        subject: targetSub,
+        topic: targetTopic,
+        marks: 2,
+        type,
+        eliteMode: 'cure_traps',
+        sourceTrapId: target?.trapId,
+        trapSummary: trapHint,
+        trapQuestionExcerpt: target?.sourceQuestionText?.slice(0, 260),
+        angleHint: `Fresh mutated variant #${slotNum} targeting trap "${trapHint.slice(0, 85)}" — NEW numbers/variables, NEVER copy verbatim`,
       });
       continue;
     }

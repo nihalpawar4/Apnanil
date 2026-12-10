@@ -5,6 +5,7 @@ import {
   ChatMessage,
   ChatThread,
   CompletedPyqRecord,
+  DistractorAnatomyResult,
   MasteryStage,
   MutatedPyqResult,
   PyqSolution,
@@ -12,6 +13,7 @@ import {
   SavedNote,
   SkillColorTone,
   TestAttempt,
+  TrapRecord,
   UserProfile,
 } from '@/types';
 import { invalidateServerMemoryCacheClient } from './aiMemoryClient';
@@ -24,6 +26,12 @@ import {
   dbSetDoc,
 } from './dbClient';
 import { normalizeQuestionStem } from './questionDedupe';
+import {
+  buildTrapFromNote,
+  buildTrapFromPyqRecord,
+  buildTrapFromTestQuestion,
+} from './trapTracker';
+import { isKeyPendingQuestion, hasAttemptedQuestion, isQuestionCorrect } from './scoring';
 
 const KEYS = {
   PROFILE: 'apnanil_v2_profile',
@@ -37,6 +45,8 @@ const KEYS = {
   PYQ_SOLUTIONS: 'apnanil_v2_pyq_solutions',
   PYQ_MUTATIONS: 'apnanil_v2_pyq_mutations',
   COMPLETED_PYQS: 'apnanil_v2_completed_pyqs',
+  DISTRACTOR_CACHE: 'apnanil_v2_distractor_cache',
+  TRAPS: 'apnanil_v2_traps',
   JOBS: 'apnanil_v2_jobs',
   AI_MEMORY: 'apnanil_v2_ai_memory',
 };
@@ -1332,7 +1342,206 @@ export async function deleteCompletedPyq(
 }
 
 /* -------------------------------------------------------------------------- */
-/* 8B. Cached PYQ Mutations (users/{uid}/pyqMutations/{cacheKey})             */
+/* 8D. Distractor Anatomy Cache (users/{uid}/distractorCache/{questionId})    */
+/* -------------------------------------------------------------------------- */
+export async function loadDistractorCache(
+  uid?: string
+): Promise<Record<string, DistractorAnatomyResult>> {
+  const local = safeReadLocal<Record<string, DistractorAnatomyResult>>(
+    KEYS.DISTRACTOR_CACHE,
+    {}
+  );
+  if (!uid || !uid.trim()) return local;
+
+  try {
+    const docs = await dbListCollection<DistractorAnatomyResult>(
+      `users/${uid}/distractorCache`
+    );
+    if (docs === null) return local;
+    const merged: Record<string, DistractorAnatomyResult> = {};
+    docs.forEach((data) => {
+      const qId = String(
+        data.questionId || (data as unknown as { id?: string }).id || ''
+      );
+      if (!qId) return;
+      merged[qId] = {
+        ...data,
+        questionId: qId,
+        cachedAt: toIsoString(data.cachedAt),
+      };
+    });
+    safeWriteLocal(KEYS.DISTRACTOR_CACHE, merged);
+    return merged;
+  } catch (err) {
+    reportFirestoreError(err, 'loadDistractorCache');
+  }
+  return local;
+}
+
+export async function saveDistractorAnatomy(
+  anatomy: DistractorAnatomyResult,
+  uid?: string
+): Promise<Record<string, DistractorAnatomyResult>> {
+  const current = safeReadLocal<Record<string, DistractorAnatomyResult>>(
+    KEYS.DISTRACTOR_CACHE,
+    {}
+  );
+  const next = { ...current, [anatomy.questionId]: anatomy };
+  safeWriteLocal(KEYS.DISTRACTOR_CACHE, next);
+
+  const safeId = toSafePyqDocId(anatomy.questionId);
+  if (uid && uid.trim() && safeId) {
+    try {
+      await dbSetDoc(
+        `users/${uid}/distractorCache/${safeId}`,
+        { ...anatomy },
+        true
+      );
+    } catch (err) {
+      reportFirestoreError(err, 'saveDistractorAnatomy');
+    }
+  }
+  return next;
+}
+
+/* -------------------------------------------------------------------------- */
+/* 8E. Cure My Traps Tracker (users/{uid}/traps/{trapId})                     */
+/* -------------------------------------------------------------------------- */
+export const TRAPS_UPDATED_EVENT = 'apnanil:traps-updated';
+
+function emitTrapsUpdated(records: TrapRecord[]): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(
+    new CustomEvent<TrapRecord[]>(TRAPS_UPDATED_EVENT, { detail: records })
+  );
+}
+
+function sortTraps(records: TrapRecord[]): TrapRecord[] {
+  return [...records].sort((a, b) => {
+    if (a.status !== b.status) return a.status === 'active' ? -1 : 1;
+    const tb = Date.parse(b.updatedAt || b.createdAt || '') || 0;
+    const ta = Date.parse(a.updatedAt || a.createdAt || '') || 0;
+    return tb - ta;
+  });
+}
+
+export async function loadTraps(uid?: string): Promise<TrapRecord[]> {
+  const local = sortTraps(safeReadLocal<TrapRecord[]>(KEYS.TRAPS, []));
+  if (!uid || !uid.trim()) return local;
+
+  try {
+    const docs = await dbListCollection<TrapRecord>(`users/${uid}/traps`);
+    if (docs === null) return local;
+    const normalized: TrapRecord[] = docs
+      .map((d) => {
+        const id = String(d.id || '');
+        if (!id) return null;
+        return {
+          ...d,
+          id,
+          status: d.status === 'cured' ? 'cured' : 'active',
+          passedDates: Array.isArray(d.passedDates)
+            ? d.passedDates.map(String).filter(Boolean)
+            : [],
+          passCount: Number(d.passCount) || 0,
+          createdAt: toIsoString(d.createdAt),
+          updatedAt: toIsoString(d.updatedAt || d.createdAt),
+        } as TrapRecord;
+      })
+      .filter((x): x is TrapRecord => Boolean(x));
+
+    const sorted = sortTraps(normalized);
+    safeWriteLocal(KEYS.TRAPS, sorted);
+    return sorted;
+  } catch (err) {
+    reportFirestoreError(err, 'loadTraps');
+  }
+  return local;
+}
+
+export async function saveTrapsBatch(
+  records: TrapRecord[],
+  uid?: string
+): Promise<TrapRecord[]> {
+  if (!records || records.length === 0) {
+    return sortTraps(safeReadLocal<TrapRecord[]>(KEYS.TRAPS, []));
+  }
+  const current = safeReadLocal<TrapRecord[]>(KEYS.TRAPS, []);
+  const map = new Map<string, TrapRecord>();
+  current.forEach((t) => map.set(t.id, t));
+  records.forEach((r) => map.set(r.id, r));
+
+  const next = sortTraps(Array.from(map.values()));
+  safeWriteLocal(KEYS.TRAPS, next);
+  emitTrapsUpdated(next);
+
+  if (uid && uid.trim()) {
+    await Promise.all(
+      records.map(async (r) => {
+        const safeId = toSafePyqDocId(r.id);
+        if (!safeId) return;
+        try {
+          await dbSetDoc(`users/${uid}/traps/${safeId}`, { ...r }, true);
+        } catch (err) {
+          reportFirestoreError(err, 'saveTrapsBatch');
+        }
+      })
+    );
+  }
+  return next;
+}
+
+export async function loadAndSyncTraps(params: {
+  uid?: string;
+  tests: TestAttempt[];
+  notes: SavedNote[];
+}): Promise<TrapRecord[]> {
+  const { uid, tests, notes } = params;
+  const [existing, completedPyqs] = await Promise.all([
+    loadTraps(uid),
+    loadCompletedPyqs(uid),
+  ]);
+
+  const seenIds = new Set(existing.map((t) => t.id));
+  const missing: TrapRecord[] = [];
+
+  for (const pyqRec of completedPyqs) {
+    if (pyqRec.isCorrect !== false) continue;
+    const candidate = buildTrapFromPyqRecord(pyqRec);
+    if (!seenIds.has(candidate.id)) {
+      seenIds.add(candidate.id);
+      missing.push(candidate);
+    }
+  }
+
+  for (const test of tests) {
+    if (!test || test.status === 'in_progress') continue;
+    for (const q of test.questions || []) {
+      if (!q || q.sourceTrapId || isKeyPendingQuestion(q)) continue;
+      const ans = test.answers?.[q.id];
+      if (!hasAttemptedQuestion(ans) || isQuestionCorrect(q, ans)) continue;
+      const candidate = buildTrapFromTestQuestion(q, test.createdAt);
+      if (!seenIds.has(candidate.id)) {
+        seenIds.add(candidate.id);
+        missing.push(candidate);
+      }
+    }
+  }
+
+  for (const note of notes) {
+    if (!note || note.category !== 'Trap') continue;
+    const candidate = buildTrapFromNote(note);
+    if (!seenIds.has(candidate.id)) {
+      seenIds.add(candidate.id);
+      missing.push(candidate);
+    }
+  }
+
+  if (missing.length > 0) {
+    return saveTrapsBatch(missing, uid);
+  }
+  return existing;
+}
 /* -------------------------------------------------------------------------- */
 export async function loadPyqMutations(
   uid?: string
@@ -1565,6 +1774,9 @@ export async function resetAllUserProgress(
   safeWriteLocal(KEYS.PYQ_MUTATIONS, {});
   safeWriteLocal(KEYS.COMPLETED_PYQS, []);
   emitCompletedPyqsUpdated([]);
+  safeWriteLocal(KEYS.DISTRACTOR_CACHE, {});
+  safeWriteLocal(KEYS.TRAPS, []);
+  emitTrapsUpdated([]);
   safeWriteLocal(KEYS.JOBS, []);
   safeWriteLocal(KEYS.CHATS, []);
   safeWriteLocal(KEYS.AI_MEMORY, emptyAiMemory());
@@ -1578,6 +1790,8 @@ export async function resetAllUserProgress(
       'pyqSolutions',
       'pyqMutations',
       'completedPyqs',
+      'distractorCache',
+      'traps',
       'jobs',
       'chats',
       'aiMemory',

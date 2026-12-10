@@ -408,6 +408,7 @@ export default function ApnaNilPage() {
       <div className="min-h-dvh app-bg">
         <div className="max-w-[760px] mx-auto px-4 pt-[max(0.75rem,env(safe-area-inset-top))]">
           <ReviewReportView
+            uid={firebaseUser.uid}
             attempt={activeReviewAttempt}
             avatarUrl={profile.avatarUrl}
             initialQuestionIndex={reviewQuestionIndex}
@@ -761,6 +762,7 @@ export default function ApnaNilPage() {
               setActiveTab('ai');
             }}
             onAskQuestionInAi={openVaultQuestionInAi}
+            onStartedCureRetest={() => setActiveTab('tests')}
           />
         )}
       </main>

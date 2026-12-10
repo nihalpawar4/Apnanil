@@ -21,6 +21,7 @@ import {
   GitBranch,
   Check,
   RotateCcw,
+  GitCompareArrows,
 } from 'lucide-react';
 import { CompletedPyqRecord, PyqSolution, Question, QuestionType } from '@/types';
 import { GATE_CSE_2027_SUBJECTS } from '@/data/gateSyllabus';
@@ -34,8 +35,11 @@ import {
   COMPLETED_PYQS_UPDATED_EVENT,
   deleteCompletedPyq,
   loadCompletedPyqs,
+  loadTraps,
   saveCompletedPyq,
+  saveTrapsBatch,
 } from '@/lib/storageService';
+import { buildTrapFromPyqRecord } from '@/lib/trapTracker';
 import {
   CompletedPyqFilter,
   PyqStatusTab,
@@ -47,6 +51,10 @@ import { hasAttemptedQuestion, normalizeAnswerText } from '@/lib/scoring';
 import { useBackgroundJobs } from '@/context/BackgroundJobsContext';
 import { MathContent } from './MathContent';
 import { MutatePyqSheet } from './MutatePyqSheet';
+import {
+  DistractorAnatomySheet,
+  DistractorTargetQuestion,
+} from './DistractorAnatomySheet';
 
 interface PyqsViewProps {
   onAskPyqInAi: (pyq: GateRPyqItem, cachedAnswer?: string) => void;
@@ -107,6 +115,8 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
   const [savedNoteIds, setSavedNoteIds] = useState<Set<string>>(new Set());
   const [pyqToast, setPyqToast] = useState<string | null>(null);
   const [mutatingPyq, setMutatingPyq] = useState<GateRPyqItem | null>(null);
+  const [distractorTarget, setDistractorTarget] =
+    useState<DistractorTargetQuestion | null>(null);
 
   const syncCompletedListToMap = (list: CompletedPyqRecord[]) => {
     const map: Record<string, CompletedPyqRecord> = {};
@@ -326,6 +336,14 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
       const updatedList = await saveCompletedPyq(nextRecord, uid);
       syncCompletedListToMap(updatedList);
       await markActivity(pyq.id);
+
+      if (isCorrect === false) {
+        const existingTraps = await loadTraps(uid);
+        const candidateTrap = buildTrapFromPyqRecord(nextRecord, pyq.stemHtml);
+        if (!existingTraps.some((t) => t.id === candidateTrap.id)) {
+          await saveTrapsBatch([candidateTrap], uid);
+        }
+      }
 
       setLocalAttemptStatus((prev) => ({
         ...prev,
@@ -928,6 +946,33 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
                     Mutate PYQ
                   </button>
 
+                  {(pyq.type === 'MCQ' || pyq.type === 'MSQ') &&
+                    pyq.optionsHtml &&
+                    pyq.optionsHtml.length >= 2 &&
+                    (isCompleted ||
+                      showCompletedBanner ||
+                      Boolean(attemptState?.checked) ||
+                      isDrawerOpen ||
+                      Boolean(cachedSolution)) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDistractorTarget({
+                            questionId: pyq.id,
+                            questionText: pyq.stemHtml,
+                            questionType: pyq.type,
+                            options: pyq.optionsHtml,
+                            correctAnswer: cachedSolution?.finalAnswer,
+                            subject: pyq.subject,
+                          })
+                        }
+                        className="h-9 px-3 rounded-xl bg-[#F4F5FA] hover:bg-[#ECECFD] text-[#2B2D38] hover:text-[#3A42F8] text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                      >
+                        <GitCompareArrows className="w-3.5 h-3.5" />
+                        Why Wrong Options Fail
+                      </button>
+                    )}
+
                   <a
                     href={pyq.link}
                     target="_blank"
@@ -1331,6 +1376,12 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
         onAskQuestionInAi={(mutQ, ans) => {
           onAskMutatedInAi?.(mutQ, ans);
         }}
+      />
+
+      <DistractorAnatomySheet
+        target={distractorTarget}
+        uid={uid}
+        onClose={() => setDistractorTarget(null)}
       />
     </div>
   );

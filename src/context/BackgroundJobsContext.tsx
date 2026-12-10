@@ -53,6 +53,7 @@ import {
   loadSkills,
   loadSyllabusMastery,
   loadTests,
+  loadTraps,
   persistChatTurn,
   recordUserActivity,
   removeDuplicateQuestionsFromBank,
@@ -65,11 +66,16 @@ import {
   savePyqSolution,
   saveQuestionsToBank,
   saveTestRecord,
+  saveTrapsBatch,
   subscribeFirestoreIssues,
   subscribeTests,
   toggleBookmarkQuestionInBank,
   updateSubtopicStage,
 } from '@/lib/storageService';
+import {
+  buildTrapFromNote,
+  evaluateTrapsFromAttempt,
+} from '@/lib/trapTracker';
 import {
   parseStructuredAiOutput,
   stripUnwantedBracketMarkers,
@@ -724,6 +730,21 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
         }
 
         await enqueuePersist(true);
+        try {
+          const existingTraps = await loadTraps(uidRef.current);
+          const finalAttempt = testsRef.current.find((t) => t.id === attempt.id);
+          if (finalAttempt) {
+            const { updatedTrapsToSave } = evaluateTrapsFromAttempt({
+              attempt: finalAttempt,
+              existingTraps,
+            });
+            if (updatedTrapsToSave.length > 0) {
+              await saveTrapsBatch(updatedTrapsToSave, uidRef.current);
+            }
+          }
+        } catch {
+          // trap sync must never block PYQ evaluation completion
+        }
         showCompletionToast({
           jobId,
           type: 'pyq_evaluation',
@@ -1667,7 +1688,24 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
         evaluatedQuestionIds: resolvedIds,
       });
 
-      const updatedTests = await saveTestRecord(evaluated, uidRef.current);
+      let finalEvaluated = evaluated;
+      try {
+        const existingTraps = await loadTraps(uidRef.current);
+        const { updatedTrapsToSave, cureSummary } = evaluateTrapsFromAttempt({
+          attempt: evaluated,
+          existingTraps,
+        });
+        if (updatedTrapsToSave.length > 0) {
+          await saveTrapsBatch(updatedTrapsToSave, uidRef.current);
+        }
+        if (cureSummary.length > 0) {
+          finalEvaluated = { ...evaluated, trapCureSummary: cureSummary };
+        }
+      } catch {
+        // Never block exam submission if trap tracker write fails
+      }
+
+      const updatedTests = await saveTestRecord(finalEvaluated, uidRef.current);
       setTests(updatedTests);
       setExamConfig(null);
       setExamTestId(null);
@@ -1675,10 +1713,10 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
 
       await markActivity();
       if (hasPending) {
-        void startPyqEvaluationJob(evaluated);
+        void startPyqEvaluationJob(finalEvaluated);
       }
 
-      return { evaluated, hasPending };
+      return { evaluated: finalEvaluated, hasPending };
     },
     [markActivity, startPyqEvaluationJob]
   );
@@ -1803,6 +1841,17 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
         saveAndUpdateNote: async (note) => {
           const next = await saveNote(note, uidRef.current);
           setNotes(next);
+          if (note.category === 'Trap') {
+            try {
+              const existing = await loadTraps(uidRef.current);
+              const candidate = buildTrapFromNote(note);
+              if (!existing.some((t) => t.id === candidate.id)) {
+                await saveTrapsBatch([candidate], uidRef.current);
+              }
+            } catch {
+              // ignore non-critical trap mirror error
+            }
+          }
           await markActivity();
         },
         removeNote: async (noteId) => {

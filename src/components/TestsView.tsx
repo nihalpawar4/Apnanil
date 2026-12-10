@@ -19,6 +19,7 @@ import {
   BookOpen,
   X,
   AlertTriangle,
+  Flame,
 } from 'lucide-react';
 import {
   EliteModeKind,
@@ -26,6 +27,7 @@ import {
   TestAttempt,
   TestConfig,
   TestDifficulty,
+  TrapRecord,
 } from '@/types';
 import { GATE_CSE_2027_SUBJECTS } from '@/data/gateSyllabus';
 import {
@@ -33,6 +35,12 @@ import {
   isKeyPendingQuestion,
   isQuestionCorrect,
 } from '@/lib/scoring';
+import {
+  COMPLETED_PYQS_UPDATED_EVENT,
+  TRAPS_UPDATED_EVENT,
+  loadAndSyncTraps,
+} from '@/lib/storageService';
+import { buildCureTrapsTestConfig } from '@/lib/trapTracker';
 import { useBackgroundJobs } from '@/context/BackgroundJobsContext';
 
 interface TestsViewProps {
@@ -97,6 +105,8 @@ export const TestsView: React.FC<TestsViewProps> = ({
   onRetakeWrong,
 }) => {
   const {
+    uid,
+    notes,
     questionBank,
     tests,
     evaluatingTestIds,
@@ -113,6 +123,42 @@ export const TestsView: React.FC<TestsViewProps> = ({
     startPyqEvaluationJob,
     pyqSolutions,
   } = useBackgroundJobs();
+
+  const [traps, setTraps] = useState<TrapRecord[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    const syncNow = async () => {
+      const synced = await loadAndSyncTraps({ uid, tests, notes });
+      if (active) setTraps(synced);
+    };
+    void syncNow();
+
+    const onTrapsUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<TrapRecord[]>)?.detail;
+      if (Array.isArray(detail)) setTraps(detail);
+      else void syncNow();
+    };
+    const onPyqUpdated = () => {
+      void syncNow();
+    };
+    window.addEventListener(TRAPS_UPDATED_EVENT, onTrapsUpdated);
+    window.addEventListener(COMPLETED_PYQS_UPDATED_EVENT, onPyqUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(TRAPS_UPDATED_EVENT, onTrapsUpdated);
+      window.removeEventListener(COMPLETED_PYQS_UPDATED_EVENT, onPyqUpdated);
+    };
+  }, [uid, tests, notes]);
+
+  const activeTraps = useMemo(
+    () => traps.filter((t) => t.status === 'active'),
+    [traps]
+  );
+  const curedTraps = useMemo(
+    () => traps.filter((t) => t.status === 'cured'),
+    [traps]
+  );
 
   const [subTab, setSubTab] = useState<'create' | 'in_progress' | 'past'>(() =>
     mapSubTab(initialSubTab)
@@ -205,6 +251,10 @@ export const TestsView: React.FC<TestsViewProps> = ({
       setCountInput('5');
     } else if (kind === 'step_lock') {
       setSubject('Mixed Dry-Run (All Core Domains)');
+      setQuestionCount(5);
+      setCountInput('5');
+    } else if (kind === 'cure_traps') {
+      setMix(['MCQ', 'MSQ', 'NAT']);
       setQuestionCount(5);
       setCountInput('5');
     }
@@ -342,6 +392,19 @@ export const TestsView: React.FC<TestsViewProps> = ({
         },
         { openArena: false }
       );
+      return;
+    }
+
+    if (drillKind === 'cure_traps') {
+      if (activeTraps.length === 0) return;
+      const requested: 5 | 10 = finalCount >= 8 ? 10 : 5;
+      const cfg = buildCureTrapsTestConfig({
+        activeTraps,
+        requestedCount: requested,
+        questionMix: mix,
+        untimed,
+      });
+      startTestGenerationJob(cfg, { openArena: false });
       return;
     }
 
@@ -687,6 +750,40 @@ export const TestsView: React.FC<TestsViewProps> = ({
                 );
               })}
             </div>
+
+            {/* Cure My Traps Mode Option */}
+            <button
+              type="button"
+              onClick={() => handleSelectDrillKind('cure_traps')}
+              className={`w-full p-3 rounded-2xl border text-left flex items-center justify-between gap-2 transition-all ${
+                drillKind === 'cure_traps'
+                  ? 'bg-[#0E0E12] text-white border-[#0E0E12]'
+                  : 'bg-[#F6F7FB] text-[#0E0E12] border-transparent hover:bg-[#FCECF4]/70'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Flame
+                  className={`w-4 h-4 shrink-0 ${
+                    drillKind === 'cure_traps' ? 'text-[#FCECF4]' : 'text-[#EA36A5]'
+                  }`}
+                />
+                <div className="min-w-0">
+                  <p className="text-[13px] font-bold truncate">
+                    Cure My Traps (Auto-Mutated Retest)
+                  </p>
+                  <p
+                    className={`text-[11px] truncate tabular-nums ${
+                      drillKind === 'cure_traps'
+                        ? 'text-white/75'
+                        : 'text-[#84889C]'
+                    }`}
+                  >
+                    {activeTraps.length} Active Traps · {curedTraps.length} Cured
+                  </p>
+                </div>
+              </div>
+              {drillKind === 'cure_traps' && <Check className="w-4 h-4 shrink-0" />}
+            </button>
           </div>
 
           {/* Builder Form Card */}
@@ -981,8 +1078,82 @@ export const TestsView: React.FC<TestsViewProps> = ({
               </div>
             )}
 
+            {/* CURE MY TRAPS CONTROLS */}
+            {drillKind === 'cure_traps' && (
+              <div className="space-y-3">
+                {activeTraps.length === 0 ? (
+                  <div className="rounded-2xl bg-[#F4F5FA] p-4 text-center space-y-1">
+                    <p className="text-[13px] font-bold text-[#0E0E12]">
+                      0 Active Traps · {curedTraps.length} Cured
+                    </p>
+                    <p className="text-[12px] text-[#84889C]">
+                      No traps logged yet — solve PYQs or a test first.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-[12px]">
+                      <span className="font-semibold text-[#84889C]">
+                        Active Trap Queue ({activeTraps.length} active ·{' '}
+                        {curedTraps.length} cured)
+                      </span>
+                    </div>
+                    <div className="space-y-1.5 max-h-44 overflow-y-auto">
+                      {activeTraps.slice(0, 5).map((trap) => (
+                        <div
+                          key={trap.id}
+                          className="rounded-xl bg-[#F7F8FC] px-3 py-2 flex items-center justify-between gap-2 text-[12px]"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-bold text-[#0E0E12] truncate">
+                              {trap.subject} · {trap.topic}
+                            </p>
+                            <p className="text-[11px] text-[#84889C] truncate">
+                              {trap.trapSummary}
+                            </p>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0 whitespace-nowrap ${
+                              trap.passedDates.length >= 1
+                                ? 'bg-[#ECECFD] text-[#3A42F8]'
+                                : 'bg-[#FCECF4] text-[#9F1764]'
+                            }`}
+                          >
+                            {trap.passedDates.length}/2 days
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-semibold text-[#84889C]">
+                    Retest Questions
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5 w-36">
+                    {([5, 10] as const).map((cnt) => (
+                      <button
+                        key={cnt}
+                        type="button"
+                        onClick={() => setValidCount(cnt)}
+                        className={`h-9 rounded-xl text-[12px] font-bold transition-colors ${
+                          questionCount === cnt
+                            ? 'bg-[#0E0E12] text-white'
+                            : 'bg-[#F4F5FA] text-[#2B2D38]'
+                        }`}
+                      >
+                        {cnt} Qs
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Shared Count & Timer Controls */}
-            <div className="space-y-2">
+            {drillKind !== 'cure_traps' && (
+              <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <label
                   htmlFor="custom-q-count"
@@ -1060,7 +1231,8 @@ export const TestsView: React.FC<TestsViewProps> = ({
                   )}
                 </div>
               </div>
-            </div>
+              </div>
+            )}
 
             {/* Format Controls (hidden in NAT-only Precision mode) */}
             {drillKind !== 'nat_precision' && drillKind !== 'step_lock' && (
@@ -1100,11 +1272,16 @@ export const TestsView: React.FC<TestsViewProps> = ({
 
             <button
               type="button"
+              disabled={drillKind === 'cure_traps' && activeTraps.length === 0}
               onClick={handleLaunchTest}
-              className="w-full h-12 rounded-2xl bg-[#0B0B0F] text-white font-semibold text-[14px] flex items-center justify-center gap-2 active:scale-[0.99] transition-transform"
+              className="w-full h-12 rounded-2xl bg-[#0B0B0F] text-white font-semibold text-[14px] flex items-center justify-center gap-2 active:scale-[0.99] transition-transform disabled:opacity-40"
             >
               <Play className="w-4 h-4 fill-white" />
-              Launch {questionCount}-Q Exam ({untimed ? 'Untimed' : `${computedMinutes}m`})
+              {drillKind === 'cure_traps'
+                ? activeTraps.length === 0
+                  ? 'No Traps Logged Yet'
+                  : `Start Cure My Traps (${questionCount >= 8 ? 10 : 5}Q)`
+                : `Launch ${questionCount}-Q Exam (${untimed ? 'Untimed' : `${computedMinutes}m`})`}
             </button>
           </div>
 

@@ -483,3 +483,58 @@ ${stripHtmlForSeed(params.questionText) || params.questionText}${optionsBlock}`;
 
   return { systemPrompt, userPrompt };
 }
+
+/**
+ * Generates Distractor Anatomy ("Trap", "Why Wrong Here", "True Only If...")
+ * for every incorrect option on an MCQ/MSQ problem.
+ */
+export function buildDistractorAnatomyPrompts(params: {
+  questionText: string;
+  questionType: 'MCQ' | 'MSQ';
+  options: string[];
+  wrongOptionLetters: string[];
+  correctAnswerLabel?: string;
+  subject?: string;
+}): { systemPrompt: string; userPrompt: string } {
+  const systemPrompt = `You are an IIT Madras GATE CSE 2027 Examiner dissecting wrong MCQ/MSQ options ("Distractor Anatomy").
+${IITM_2027_CALC_PREFIX}
+For EACH listed incorrect option, diagnose:
+1. "examinerTrap": The exact misconception, off-by-one bug, formula slip, or theorem misuse a student makes to pick it (concise, concrete).
+2. "whyItFailsHere": Crisp 1-2 sentence mathematical/logical proof (using clean KaTeX $...$) of why this choice fails under the exact problem constraints.
+3. "whenItWouldBeTrue": The exact modified condition/assumption under which THIS choice WOULD become correct (e.g., "Would be true if cache were write-through instead of write-back, or loop used < instead of <="), OR state "Always impossible under any valid input because [invariant]" if strictly impossible.
+Also provide "instantEliminationCue": 1 crisp tip to eliminate 2 wrong options in under 15 seconds.
+
+Escape JSON backslashes cleanly ("\\\\frac", "\\\\Sigma", "\\\\theta"). Return ONLY valid raw JSON (no markdown fences wrapping JSON):
+{
+  "instantEliminationCue": "1-sentence fast elimination heuristic",
+  "distractors": [
+    {
+      "optionLabel": "B",
+      "examinerTrap": "Concise student bug",
+      "whyItFailsHere": "KaTeX proof why it fails",
+      "whenItWouldBeTrue": "Exact modified premise/constraint making it true"
+    }
+  ]
+}`;
+
+  const optionsBlock = params.options
+    .map((o, idx) => `${String.fromCharCode(65 + idx)}. ${stripHtmlForSeed(o) || o}`)
+    .join('\n');
+
+  const targetsLine =
+    params.wrongOptionLetters.length > 0
+      ? `Analyze ONLY these wrong option labels in order: ${params.wrongOptionLetters.join(', ')}`
+      : 'Identify the incorrect option(s) first and analyze every incorrect option letter in order.';
+
+  const userPrompt = `Subject: ${params.subject || 'GATE CSE'} | Format: ${params.questionType}
+${params.correctAnswerLabel ? `Verified Correct Option(s): ${params.correctAnswerLabel}` : 'Correct option: derive from first principles'}
+${targetsLine}
+
+Question:
+${stripHtmlForSeed(params.questionText) || params.questionText}
+
+Options:
+${optionsBlock}`;
+
+  return { systemPrompt, userPrompt };
+}
