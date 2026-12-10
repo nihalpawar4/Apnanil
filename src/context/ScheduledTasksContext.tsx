@@ -8,7 +8,8 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { ScheduledTask } from '@/types';
+import { ScheduledTask, ScheduledTaskType } from '@/types';
+import { invalidateServerMemoryCacheClient } from '@/lib/aiMemoryClient';
 import { fetchWithFirebaseAuth } from '@/lib/authHeaders';
 import { sendAppNotification } from '@/lib/notifications';
 import {
@@ -25,9 +26,22 @@ import { useToast } from '@/context/ToastContext';
 interface ScheduledTasksContextValue {
   tasks: ScheduledTask[];
   activeReaderTask: ScheduledTask | null;
+  drawerOpen: boolean;
+  hasPendingOrUnreadTasks: boolean;
   runningTaskIds: Set<string>;
   openTaskReader: (task: ScheduledTask) => void;
   closeTaskReader: () => void;
+  openTasksDrawer: () => void;
+  closeTasksDrawer: () => void;
+  createManualTask: (input: {
+    title: string;
+    taskType: ScheduledTaskType;
+    subject: string;
+    topic: string;
+    scheduledFor: string;
+    questionCount?: number;
+    instructions?: string;
+  }) => Promise<ScheduledTask | null>;
   runTaskNow: (taskId: string, force?: boolean) => Promise<void>;
   removeScheduledTask: (taskId: string) => Promise<void>;
   refreshScheduledTasks: () => Promise<void>;
@@ -78,10 +92,21 @@ export const ScheduledTaskProvider: React.FC<{
   const { showToast } = useToast();
 
   const [tasks, setTasks] = useState<ScheduledTask[]>([]);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeReaderTask, setActiveReaderTask] =
     useState<ScheduledTask | null>(null);
   const [runningTaskIds, setRunningTaskIds] = useState<Set<string>>(
     () => new Set()
+  );
+
+  const openTasksDrawer = useCallback(() => setDrawerOpen(true), []);
+  const closeTasksDrawer = useCallback(() => setDrawerOpen(false), []);
+
+  const hasPendingOrUnreadTasks = tasks.some(
+    (t) =>
+      t.status === 'pending' ||
+      t.status === 'running' ||
+      (t.status === 'completed' && !t.notified)
   );
 
   const tasksRef = useRef<ScheduledTask[]>(tasks);
@@ -134,6 +159,43 @@ export const ScheduledTaskProvider: React.FC<{
   const closeTaskReader = useCallback(() => {
     setActiveReaderTask(null);
   }, []);
+
+  const createManualTask = useCallback(
+    async (input: {
+      title: string;
+      taskType: ScheduledTaskType;
+      subject: string;
+      topic: string;
+      scheduledFor: string;
+      questionCount?: number;
+      instructions?: string;
+    }): Promise<ScheduledTask | null> => {
+      const currentUid = uidRef.current;
+      if (!currentUid) return null;
+      const cleanTitle = input.title.trim() || input.topic.trim() || 'GATE Prep';
+      const newTask: ScheduledTask = {
+        id: `sched-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: cleanTitle,
+        taskType: input.taskType,
+        subject: input.subject || 'Operating Systems',
+        topic: input.topic.trim() || cleanTitle,
+        scheduledFor: input.scheduledFor,
+        instructions: input.instructions?.trim() || input.topic.trim() || cleanTitle,
+        questionCount:
+          input.taskType === 'generate_test'
+            ? Math.min(65, Math.max(1, Math.round(input.questionCount || 5)))
+            : undefined,
+        status: 'pending',
+        createdAt: new Date().toISOString(),
+        notified: false,
+      };
+      const updatedList = await saveScheduledTask(newTask, currentUid);
+      setTasks(updatedList);
+      void invalidateServerMemoryCacheClient();
+      return newTask;
+    },
+    []
+  );
 
   const removeScheduledTask = useCallback(async (taskId: string) => {
     await deleteScheduledTask(taskId, uidRef.current);
@@ -332,9 +394,14 @@ export const ScheduledTaskProvider: React.FC<{
       value={{
         tasks,
         activeReaderTask,
+        drawerOpen,
+        hasPendingOrUnreadTasks,
         runningTaskIds,
         openTaskReader,
         closeTaskReader,
+        openTasksDrawer,
+        closeTasksDrawer,
+        createManualTask,
         runTaskNow,
         removeScheduledTask,
         refreshScheduledTasks,
@@ -351,9 +418,14 @@ export function useScheduledTasks(): ScheduledTasksContextValue {
     return {
       tasks: [],
       activeReaderTask: null,
+      drawerOpen: false,
+      hasPendingOrUnreadTasks: false,
       runningTaskIds: new Set(),
       openTaskReader: () => {},
       closeTaskReader: () => {},
+      openTasksDrawer: () => {},
+      closeTasksDrawer: () => {},
+      createManualTask: async () => null,
       runTaskNow: async () => {},
       removeScheduledTask: async () => {},
       refreshScheduledTasks: async () => {},

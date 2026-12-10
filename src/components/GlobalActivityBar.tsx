@@ -252,9 +252,11 @@ export const GlobalActivityBar: React.FC<GlobalActivityBarProps> = ({
       const title =
         job.type === 'ai_chat'
           ? 'ApnaNil AI writing reply...'
-          : job.statusNotice
-            ? `${job.title} · ${job.statusNotice}`
-            : job.title;
+          : job.completedCount === 0 && job.statusNotice
+            ? job.statusNotice
+            : job.statusNotice
+              ? `${job.title} · ${job.statusNotice}`
+              : job.title;
 
       out.push({
         id: `bg_${job.id}`,
@@ -264,7 +266,9 @@ export const GlobalActivityBar: React.FC<GlobalActivityBarProps> = ({
         subtitle:
           job.type === 'ai_chat'
             ? undefined
-            : `${job.progressPercent}% (${job.completedCount}/${job.totalCount})`,
+            : job.completedCount === 0
+              ? `0/${job.totalCount}`
+              : `${job.completedCount}/${job.totalCount} ready · ${job.progressPercent}%`,
         percent: job.type === 'ai_chat' ? undefined : job.progressPercent,
         primaryActionLabel: canStartNow ? 'Start Now' : undefined,
         onPrimaryAction: canStartNow
@@ -329,19 +333,39 @@ export const GlobalActivityBar: React.FC<GlobalActivityBarProps> = ({
         continue;
       }
       seenIds.add(job.id);
+      const isPartial =
+        job.type === 'test_generation' &&
+        job.completedCount > 0 &&
+        Boolean(job.resultId);
       out.push({
         id: `bg_${job.id}`,
         source: 'bg_job',
         status: 'error',
-        title: humanizeActivityError(job.error || `${job.title} failed`),
-        primaryActionLabel: job.type === 'test_generation' ? 'Retry' : undefined,
-        onPrimaryAction:
-          job.type === 'test_generation'
+        title: isPartial
+          ? `${job.completedCount}/${job.totalCount} ready (tap Start or Retry)`
+          : humanizeActivityError(job.error || `${job.title} failed`),
+        primaryActionLabel: isPartial
+          ? `Start (${job.completedCount}Q)`
+          : job.type === 'test_generation'
+            ? 'Retry'
+            : undefined,
+        onPrimaryAction: isPartial
+          ? () => {
+              acknowledgeBgJob(job.id);
+              openGeneratedTestNow(String(job.resultId));
+            }
+          : job.type === 'test_generation'
             ? () => {
                 acknowledgeBgJob(job.id);
                 void retryTestJob(job);
               }
             : undefined,
+        onTapBody: isPartial
+          ? () => {
+              acknowledgeBgJob(job.id);
+              openGeneratedTestNow(String(job.resultId));
+            }
+          : undefined,
         onDismiss: () => {
           acknowledgeBgJob(job.id);
           void dismissJob(job.id);

@@ -382,6 +382,7 @@ export type LanguageMode = 'English' | 'Hinglish';
 export type ResponseMode = 'AIR 10 Professor' | 'Sprint Fast';
 export type DiagramMode = 'Visual Diagrams ON' | 'Skip Diagrams';
 export type ReasoningLevel = 'low' | 'high' | 'max';
+export type ThinkPreset = 'turbo' | 'deep' | 'max';
 export type SubqReasoningEffort = 'low' | 'medium' | 'high';
 export type AiChatMode = 'air10' | 'shortcuts' | 'socratic' | 'debugger';
 

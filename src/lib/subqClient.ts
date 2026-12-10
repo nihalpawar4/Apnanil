@@ -15,10 +15,12 @@ export interface SubqCallParams {
   reasoningEffort?: ReasoningLevel;
   responseFormat?: SubqJsonSchemaFormat;
   timeoutMs?: number;
+  idleTimeoutMs?: number;
   rawJsonInstruction?: string;
   stream?: boolean;
   signal?: AbortSignal;
   noStore?: boolean;
+  onTokenActivity?: () => void;
 }
 
 export interface SubqCallResult {
@@ -100,7 +102,8 @@ export function humanizeSubqError(status: number, bodyText = ''): string {
 
 async function readStreamedSubqResponse(
   res: Response,
-  signal: AbortSignal
+  signal: AbortSignal,
+  onChunkActivity?: () => void
 ): Promise<{ content: string; finishReason: string | null }> {
   if (!res.body) {
     return { content: '', finishReason: null };
@@ -119,6 +122,7 @@ async function readStreamedSubqResponse(
       }
       const { done, value } = await reader.read();
       if (done) break;
+      onChunkActivity?.();
       sseBuf += decoder.decode(value, { stream: true });
       const lines = sseBuf.split('\n');
       sseBuf = lines.pop() || '';
@@ -168,9 +172,11 @@ async function executeSingleSubqRequest(params: {
   userPrompt: string;
   responseFormat?: SubqJsonSchemaFormat;
   timeoutMs: number;
+  idleTimeoutMs?: number;
   stream: boolean;
   parentSignal?: AbortSignal;
   noStore?: boolean;
+  onTokenActivity?: () => void;
 }): Promise<{
   ok: boolean;
   status: number;
@@ -194,8 +200,28 @@ async function executeSingleSubqRequest(params: {
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), params.timeoutMs);
-  const onParentAbort = () => controller.abort();
+  let abortReason: 'hard' | 'idle' | 'parent' | null = null;
+  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const hardTimer = setTimeout(() => {
+    abortReason = 'hard';
+    controller.abort();
+  }, params.timeoutMs);
+
+  const resetIdleTimer = () => {
+    if (!params.stream || !params.idleTimeoutMs) return;
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      abortReason = 'idle';
+      controller.abort();
+    }, params.idleTimeoutMs);
+  };
+  resetIdleTimer();
+
+  const onParentAbort = () => {
+    abortReason = 'parent';
+    controller.abort();
+  };
   params.parentSignal?.addEventListener('abort', onParentAbort, { once: true });
 
   const t0 = performance.now();
@@ -246,6 +272,8 @@ async function executeSingleSubqRequest(params: {
       };
     }
 
+    resetIdleTimer();
+
     const contentType = res.headers?.get?.('content-type') || '';
     let finishReason: string | null = null;
     let rawContent = '';
@@ -255,7 +283,10 @@ async function executeSingleSubqRequest(params: {
       res.body &&
       (contentType.includes('text/event-stream') || typeof res.json !== 'function')
     ) {
-      const streamed = await readStreamedSubqResponse(res, controller.signal);
+      const streamed = await readStreamedSubqResponse(res, controller.signal, () => {
+        resetIdleTimer();
+        params.onTokenActivity?.();
+      });
       rawContent = streamed.content;
       finishReason = streamed.finishReason;
     } else {
@@ -295,7 +326,7 @@ async function executeSingleSubqRequest(params: {
     };
   } catch (err) {
     const latencyMs = Math.max(1, Math.round(performance.now() - t0));
-    if (params.parentSignal?.aborted) {
+    if (params.parentSignal?.aborted || abortReason === 'parent') {
       return {
         ok: false,
         status: 499,
@@ -310,7 +341,10 @@ async function executeSingleSubqRequest(params: {
       controller.signal.aborted ||
       (err instanceof Error &&
         (err.name === 'AbortError' || /abort/i.test(err.message)));
-    const sec = Math.round(params.timeoutMs / 1000);
+    const timeoutSec =
+      abortReason === 'idle' && params.idleTimeoutMs
+        ? Math.round(params.idleTimeoutMs / 1000)
+        : Math.round(params.timeoutMs / 1000);
     return {
       ok: false,
       status: isAbort ? 504 : 502,
@@ -318,13 +352,16 @@ async function executeSingleSubqRequest(params: {
       finishReason: null,
       content: '',
       error: isAbort
-        ? `SubQ timeout after ${sec}s`
+        ? abortReason === 'idle'
+          ? `SubQ idle timeout after ${timeoutSec}s between tokens`
+          : `SubQ timeout after ${timeoutSec}s`
         : err instanceof Error
           ? `SubQ network error: ${err.message}`
           : 'SubQ network request failed',
     };
   } finally {
-    clearTimeout(timeout);
+    clearTimeout(hardTimer);
+    if (idleTimer) clearTimeout(idleTimer);
     params.parentSignal?.removeEventListener('abort', onParentAbort);
   }
 }
@@ -370,9 +407,11 @@ export async function callSubqChatCompletion(
     userPrompt: params.userPrompt,
     responseFormat: params.responseFormat,
     timeoutMs,
+    idleTimeoutMs: params.idleTimeoutMs,
     stream: useStream,
     parentSignal: params.signal,
     noStore: params.noStore,
+    onTokenActivity: params.onTokenActivity,
   });
 
   if (first.ok || first.aborted) {
@@ -437,9 +476,11 @@ export async function callSubqChatCompletion(
     userPrompt: fallbackPrompt,
     responseFormat: undefined,
     timeoutMs,
+    idleTimeoutMs: params.idleTimeoutMs,
     stream: useStream,
     parentSignal: params.signal,
     noStore: params.noStore,
+    onTokenActivity: params.onTokenActivity,
   });
 
   return {

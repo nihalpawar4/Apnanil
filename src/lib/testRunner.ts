@@ -23,11 +23,16 @@ export interface ParallelRunCallbacks {
     latestBatch: Question[],
     remainingSlots: SlotSpec[]
   ) => Promise<void> | void;
+  onPartialComplete?: (
+    questionsSoFar: Question[],
+    remainingSlots: SlotSpec[],
+    reason: string
+  ) => Promise<void> | void;
   onStatusNotice?: (notice: string | null) => void;
   onError?: (msg: string) => Promise<void> | void;
 }
 
-const CLIENT_BATCH_TIMEOUT_MS = 40000;
+const CLIENT_BATCH_TIMEOUT_MS = 58000;
 
 function formatCleanRunnerError(rawMsg: string): string {
   const clean = (rawMsg || '')
@@ -38,11 +43,13 @@ function formatCleanRunnerError(rawMsg: string): string {
 }
 
 /**
- * Shared-Pool Adaptive Wave Runner:
- * - Dispatches ALL micro-batches into the shared global 6-slot Fast-Lane pool
- *   so simultaneous 5Q & 65Q jobs never exceed SubQ's 10-concurrent limit.
- * - Keeps 55s AbortController per-request timeout + upstream cancellation cleanup.
- * - Handles 429 rate-limit self-healing via GlobalSubqBatchPool (6->3->2 + 4 retries).
+ * Shared-Pool Q1-First Adaptive Wave Runner:
+ * - Solo 1Q worker runs first so Q1 completes in ~5-10s and unlocks Start Now.
+ * - Remaining chunks run through GlobalSubqBatchPool (smooth cap = 3 + 200ms stagger).
+ * - Smart Auto-Split Fallback: when a 2Q batch fails, automatically splits into
+ *   two solo 1Q retries (max 1 retry per chunk) instead of retrying the same 2Q call.
+ * - Client-side fetch timeout = 58s (matching server maxDuration = 60 + NDJSON keep-alives).
+ * - Preserves partial completed questions cleanly whenever some chunks succeed.
  */
 export async function runWaveTestGeneration(params: {
   testConfig: TestConfig;
@@ -147,6 +154,9 @@ export async function runWaveTestGeneration(params: {
       res = await fetchWithFirebaseAuth('/api/ai/generate-batch', {
         method: 'POST',
         signal: reqController.signal,
+        headers: {
+          'x-batch-stream': '1',
+        },
         body: JSON.stringify({
           slots,
           testId,
@@ -167,7 +177,7 @@ export async function runWaveTestGeneration(params: {
           (err.name === 'AbortError' || /abort/i.test(err.message)));
       if (isAbort) {
         throw new PoolTaskError(
-          'Request timed out after 38s waiting for AI batch.',
+          'Request timed out after 58s waiting for AI batch.',
           504,
           { retryableTransient: true }
         );
@@ -177,18 +187,88 @@ export async function runWaveTestGeneration(params: {
         502,
         { retryableTransient: true }
       );
+    }
+
+    let bodyJson: {
+      questions?: Question[];
+      error?: string;
+      status?: number;
+      detail?: string;
+    } = {};
+
+    try {
+      const contentType = res.headers?.get?.('content-type') || '';
+      if (res.body && contentType.includes('application/x-ndjson')) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let lineBuf = '';
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          lineBuf += decoder.decode(value, { stream: true });
+          const lines = lineBuf.split('\n');
+          lineBuf = lines.pop() || '';
+          for (const rawLine of lines) {
+            const trimmed = rawLine.trim();
+            if (!trimmed) continue;
+            try {
+              const obj = JSON.parse(trimmed) as {
+                tick?: number;
+                questions?: Question[];
+                error?: string;
+                status?: number;
+                detail?: string;
+              };
+              if (obj.tick && !obj.questions && !obj.error) {
+                continue;
+              }
+              bodyJson = obj;
+            } catch {
+              // ignore partial NDJSON line
+            }
+          }
+        }
+        if (lineBuf.trim()) {
+          try {
+            const tailObj = JSON.parse(lineBuf.trim()) as typeof bodyJson;
+            if (!('tick' in tailObj) || tailObj.questions || tailObj.error) {
+              bodyJson = tailObj;
+            }
+          } catch {
+            // ignore trailing non-JSON
+          }
+        }
+      } else {
+        bodyJson = (await res.json().catch(() => ({}))) as typeof bodyJson;
+      }
+    } catch (readErr) {
+      if (signal?.aborted) {
+        throw new Error('Cancelled by user');
+      }
+      const isAbort =
+        reqController.signal.aborted ||
+        (readErr instanceof Error &&
+          (readErr.name === 'AbortError' || /abort/i.test(readErr.message)));
+      throw new PoolTaskError(
+        isAbort
+          ? 'Request timed out after 58s while streaming AI batch.'
+          : readErr instanceof Error
+            ? readErr.message
+            : 'Failed reading AI batch stream.',
+        isAbort ? 504 : 502,
+        { retryableTransient: true }
+      );
     } finally {
       clearTimeout(timeoutTimer);
       signal?.removeEventListener('abort', onExternalAbort);
     }
 
-    const bodyJson = (await res.json().catch(() => ({}))) as {
-      questions?: Question[];
-      error?: string;
-      detail?: string;
-    };
+    const effectiveStatus =
+      typeof bodyJson.status === 'number' && bodyJson.status >= 400
+        ? bodyJson.status
+        : res.status;
 
-    if (res.status === 429) {
+    if (effectiveStatus === 429) {
       throw new PoolTaskError(
         bodyJson.error || 'SubQ 429: Concurrent requests limit exceeded.',
         429,
@@ -196,20 +276,20 @@ export async function runWaveTestGeneration(params: {
       );
     }
 
-    if (res.status === 502 || res.status === 504) {
+    if (effectiveStatus === 502 || effectiveStatus === 504) {
       throw new PoolTaskError(
-        bodyJson.error || `Upstream HTTP ${res.status}`,
-        res.status,
+        bodyJson.error || `Upstream HTTP ${effectiveStatus}`,
+        effectiveStatus,
         { retryableTransient: true }
       );
     }
 
-    if (!res.ok) {
+    if (!res.ok || (typeof bodyJson.status === 'number' && bodyJson.status >= 400)) {
       throw new PoolTaskError(
         formatCleanRunnerError(
-          bodyJson.error || bodyJson.detail || `Server HTTP ${res.status}`
+          bodyJson.error || bodyJson.detail || `Server HTTP ${effectiveStatus}`
         ),
-        res.status
+        effectiveStatus
       );
     }
 
@@ -243,6 +323,11 @@ export async function runWaveTestGeneration(params: {
   signal?.addEventListener('abort', onAbortPool, { once: true });
 
   let hardErrorMsg: string | null = null;
+  const failedAfterFallbackSlots = new Set<number>();
+
+  if (accepted.length === 0) {
+    callbacks.onStatusNotice?.('Generating Q1...');
+  }
 
   try {
     await Promise.all(
@@ -259,6 +344,9 @@ export async function runWaveTestGeneration(params: {
           await enqueueMerge(async () => {
             if (signal?.aborted) return;
             const added = mergeUniqueBatch(rawQuestions, batch.slots);
+            if (accepted.length >= 1) {
+              callbacks.onStatusNotice?.(null);
+            }
             const satisfiedCount = Math.min(added.length, batch.slots.length);
             for (let sIdx = 0; sIdx < satisfiedCount; sIdx++) {
               pendingSlots.delete(batch.slots[sIdx].slotNumber);
@@ -273,11 +361,62 @@ export async function runWaveTestGeneration(params: {
           });
         } catch (err) {
           if (signal?.aborted) return;
-          const msg =
-            err instanceof Error
-              ? formatCleanRunnerError(err.message)
-              : 'Micro-batch generation failed';
-          hardErrorMsg = hardErrorMsg || msg;
+
+          // Smart Auto-Split Fallback:
+          // Never blindly retry a failed 2-Q chunk — split it into two solo 1-Q calls (max 1 retry per chunk).
+          const soloRetryTasks =
+            batch.slots.length > 1
+              ? batch.slots.map((soloSlot) => [soloSlot])
+              : [batch.slots];
+
+          await Promise.all(
+            soloRetryTasks.map(async (soloSlots, sIdx) => {
+              if (signal?.aborted || accepted.length >= total) return;
+              const targetSlot = soloSlots[0];
+              try {
+                const retryRaw = await pool.enqueue(
+                  poolJobKey,
+                  `fallback-1q-${batch.batchId}-${targetSlot.slotNumber}-${sIdx}`,
+                  () =>
+                    fetchMicroBatch(
+                      soloSlots,
+                      usedStems.slice(-14),
+                      `Solo fallback Slot#${targetSlot.slotNumber}: ${targetSlot.subject} (${targetSlot.topic})`
+                    )
+                );
+                if (signal?.aborted) return;
+
+                await enqueueMerge(async () => {
+                  if (signal?.aborted || accepted.length >= total) return;
+                  const added = mergeUniqueBatch(retryRaw, soloSlots);
+                  if (accepted.length >= 1) {
+                    callbacks.onStatusNotice?.(null);
+                  }
+                  if (added.length > 0) {
+                    pendingSlots.delete(targetSlot.slotNumber);
+                  } else {
+                    failedAfterFallbackSlots.add(targetSlot.slotNumber);
+                  }
+                  await callbacks.onBatchReady(
+                    [...accepted],
+                    accepted.length,
+                    total,
+                    added,
+                    Array.from(pendingSlots.values())
+                  );
+                });
+              } catch (retryErr) {
+                failedAfterFallbackSlots.add(targetSlot.slotNumber);
+                const retryMsg =
+                  retryErr instanceof Error
+                    ? formatCleanRunnerError(retryErr.message)
+                    : err instanceof Error
+                      ? formatCleanRunnerError(err.message)
+                      : 'Question worker timed out';
+                hardErrorMsg = hardErrorMsg || retryMsg;
+              }
+            })
+          );
         }
       })
     );
@@ -288,78 +427,76 @@ export async function runWaveTestGeneration(params: {
       return accepted;
     }
 
-    // Targeted 1-round top-up via shared pool ONLY if >= 1 Q succeeded and gaps remain
+    // Targeted 1-Q replacement ONLY for dedupe-skipped slots (NOT already-retried failed slots)
     if (accepted.length > 0 && accepted.length < total && !signal?.aborted) {
-      const missingTotal = total - accepted.length;
-      const leftover = Array.from(pendingSlots.values());
-      const neededSlots: SlotSpec[] = [];
-
-      for (let i = 0; i < missingTotal; i++) {
-        if (i < leftover.length) {
-          const s = leftover[i];
-          neededSlots.push({
-            ...s,
-            angleHint: `${s.angleHint} — fresh angle top-up`,
-          });
-        } else {
-          const fallbackSlot =
-            fullBlueprint[(accepted.length + i) % fullBlueprint.length];
-          neededSlots.push({
-            ...fallbackSlot,
-            slotNumber: accepted.length + i + 1,
-            angleHint: `${fallbackSlot.angleHint} — distinct top-up #${i + 1}`,
-          });
-        }
-      }
-
-      const topUpBatches = groupBlueprintIntoMicroBatches(neededSlots, eliteMode);
-      await Promise.all(
-        topUpBatches.map(async (batch, idx) => {
-          if (signal?.aborted || accepted.length >= total) return;
-          try {
-            const topUpRaw = await pool.enqueue(
-              poolJobKey,
-              `topup-${idx}-${batch.batchId}`,
-              () => fetchMicroBatch(batch.slots, usedStems.slice(-14), batch.workerTopicHint)
-            );
-            if (signal?.aborted) return;
-            await enqueueMerge(async () => {
-              if (signal?.aborted || accepted.length >= total) return;
-              const added = mergeUniqueBatch(topUpRaw, batch.slots);
-              for (
-                let sIdx = 0;
-                sIdx < Math.min(added.length, batch.slots.length);
-                sIdx++
-              ) {
-                pendingSlots.delete(batch.slots[sIdx].slotNumber);
-              }
-              await callbacks.onBatchReady(
-                [...accepted],
-                accepted.length,
-                total,
-                added,
-                Array.from(pendingSlots.values())
-              );
-            });
-          } catch (err) {
-            hardErrorMsg =
-              hardErrorMsg ||
-              (err instanceof Error
-                ? formatCleanRunnerError(err.message)
-                : 'Top-up batch failed');
-          }
-        })
+      const dedupeLeftover = Array.from(pendingSlots.values()).filter(
+        (s) => !failedAfterFallbackSlots.has(s.slotNumber)
+      );
+      const missingFromDedupe = Math.min(
+        total - accepted.length,
+        dedupeLeftover.length
       );
 
-      await persistChain;
+      if (missingFromDedupe > 0) {
+        const soloTopUps = dedupeLeftover.slice(0, missingFromDedupe);
+        await Promise.all(
+          soloTopUps.map(async (slot, idx) => {
+            if (signal?.aborted || accepted.length >= total) return;
+            try {
+              const topUpRaw = await pool.enqueue(
+                poolJobKey,
+                `topup-1q-${idx}-${slot.slotNumber}`,
+                () =>
+                  fetchMicroBatch(
+                    [slot],
+                    usedStems.slice(-14),
+                    `Solo unique top-up Slot#${slot.slotNumber}: ${slot.subject} (${slot.topic})`
+                  )
+              );
+              if (signal?.aborted) return;
+              await enqueueMerge(async () => {
+                if (signal?.aborted || accepted.length >= total) return;
+                const added = mergeUniqueBatch(topUpRaw, [slot]);
+                if (added.length > 0) {
+                  pendingSlots.delete(slot.slotNumber);
+                }
+                await callbacks.onBatchReady(
+                  [...accepted],
+                  accepted.length,
+                  total,
+                  added,
+                  Array.from(pendingSlots.values())
+                );
+              });
+            } catch (err) {
+              hardErrorMsg =
+                hardErrorMsg ||
+                (err instanceof Error
+                  ? formatCleanRunnerError(err.message)
+                  : 'Top-up worker failed');
+            }
+          })
+        );
+
+        await persistChain;
+      }
     }
 
     if (accepted.length === 0 && !signal?.aborted) {
       await callbacks.onError?.(
         hardErrorMsg ||
-          'All AI generation requests failed after retries. Please check Settings -> Test AI Speed.'
+          'All AI generation requests failed after retries. Please check Settings -> SubQ Savant speed.'
       );
       return [];
+    }
+
+    if (accepted.length > 0 && accepted.length < total && !signal?.aborted) {
+      await callbacks.onPartialComplete?.(
+        accepted.slice(0, total),
+        Array.from(pendingSlots.values()),
+        hardErrorMsg ||
+          `${accepted.length}/${total} questions completed; tap Start (${accepted.length}Q Ready) or Retry Missing ${total - accepted.length}Q.`
+      );
     }
 
     return accepted.slice(0, total).map((q, idx) => ({

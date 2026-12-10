@@ -677,19 +677,41 @@ export const TestsView: React.FC<TestsViewProps> = ({
 
           {activeTestGenJobs.map((job) => {
             if (job.status === 'failed') {
+              const isPartial =
+                job.completedCount > 0 && Boolean(job.resultId);
+              const missingCount = Math.max(
+                1,
+                job.totalCount - job.completedCount
+              );
               return (
                 <div
                   key={job.id}
-                  className="rounded-[22px] bg-[#FCECF4] border border-[#EA36A5]/25 shadow-sm p-4 space-y-2.5"
+                  className={
+                    isPartial
+                      ? 'glass-card !rounded-[22px] border-amber-500/25 dark:border-amber-400/25 p-4 space-y-2.5'
+                      : 'rounded-[22px] bg-[#FCECF4] dark:bg-rose-950/40 border border-[#EA36A5]/25 p-4 space-y-2.5'
+                  }
                 >
                   <div className="flex items-start justify-between gap-2.5">
                     <div className="flex items-start gap-2.5 min-w-0">
-                      <AlertTriangle className="w-4 h-4 text-[#9F1764] shrink-0 mt-0.5" />
+                      <AlertTriangle
+                        className={`w-4 h-4 shrink-0 mt-0.5 ${
+                          isPartial
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-[#9F1764] dark:text-rose-300'
+                        }`}
+                      />
                       <div className="min-w-0">
-                        <p className="text-[13.5px] font-bold text-[#0E0E12] truncate">
+                        <p className="text-[13.5px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] truncate">
                           {job.title}
                         </p>
-                        <p className="text-[11.5px] font-medium text-[#9F1764] break-words mt-0.5">
+                        <p
+                          className={`text-[11.5px] font-medium break-words mt-0.5 ${
+                            isPartial
+                              ? 'text-[#4E5468] dark:text-[#A1A1A6]'
+                              : 'text-[#9F1764] dark:text-rose-300'
+                          }`}
+                        >
                           {job.error ||
                             'Test generation failed before completing all questions.'}
                         </p>
@@ -699,13 +721,26 @@ export const TestsView: React.FC<TestsViewProps> = ({
                       type="button"
                       onClick={() => void dismissJob(job.id)}
                       aria-label="Dismiss failed job"
-                      className="w-7 h-7 rounded-full bg-white/80 text-[#9F1764] flex items-center justify-center shrink-0"
+                      className="w-7 h-7 rounded-full glass-pill text-[#4E5468] dark:text-[#A1A1A6] flex items-center justify-center shrink-0"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isPartial && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openGeneratedTestNow(String(job.resultId))
+                        }
+                        className="h-9 px-4 rounded-xl bg-[#0B0B0F] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[12px] font-bold inline-flex items-center gap-1.5 ui-press"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        Start ({job.completedCount}Q Ready)
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       disabled={retryingJobIds.has(job.id)}
@@ -721,7 +756,11 @@ export const TestsView: React.FC<TestsViewProps> = ({
                           });
                         }
                       }}
-                      className="h-9 px-4 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[12px] font-bold inline-flex items-center gap-1.5 disabled:opacity-60 ui-press"
+                      className={`h-9 px-4 rounded-xl text-[12px] font-bold inline-flex items-center gap-1.5 disabled:opacity-60 ui-press ${
+                        isPartial
+                          ? 'glass-inset text-[#2563EB] dark:text-[#2997FF]'
+                          : 'bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C]'
+                      }`}
                     >
                       {retryingJobIds.has(job.id) ? (
                         <>
@@ -731,14 +770,15 @@ export const TestsView: React.FC<TestsViewProps> = ({
                       ) : (
                         <>
                           <RefreshCw className="w-3.5 h-3.5" />
-                          Retry
+                          {isPartial ? `Retry Missing ${missingCount}Q` : 'Retry'}
                         </>
                       )}
                     </button>
+
                     <button
                       type="button"
                       onClick={() => void dismissJob(job.id)}
-                      className="h-9 px-3.5 rounded-xl bg-white text-[#2B2D38] text-[12px] font-semibold"
+                      className="h-9 px-3.5 rounded-xl glass-pill text-[#2B2D38] dark:text-[#F5F5F7] text-[12px] font-semibold"
                     >
                       Dismiss
                     </button>
@@ -762,8 +802,10 @@ export const TestsView: React.FC<TestsViewProps> = ({
                       <p className="text-[13.5px] font-bold text-[#0E0E12] truncate">
                         {job.title}
                       </p>
-                      <p className="text-[11.5px] text-[#3A42F8] font-semibold tabular-nums">
-                        Generating {job.completedCount}/{job.totalCount} · {job.progressPercent}%
+                      <p className="text-[11.5px] text-[#3A42F8] dark:text-[#2997FF] font-semibold tabular-nums">
+                        {job.completedCount === 0
+                          ? 'Generating Q1...'
+                          : `${job.completedCount}/${job.totalCount} ready · ${job.progressPercent}%`}
                       </p>
                       {job.statusNotice && (
                         <p className="text-[10.5px] font-semibold text-[#2648B8] bg-[#EBF4FF] px-2 py-0.5 rounded-lg inline-block mt-1">

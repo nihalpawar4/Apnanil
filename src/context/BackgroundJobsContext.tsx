@@ -29,6 +29,7 @@ import {
   SubqReasoningEffort,
   TestAttempt,
   TestConfig,
+  ThinkPreset,
   UserProfile,
 } from '@/types';
 import { subscribeAuthState, signOutUser } from '@/lib/firebase';
@@ -244,6 +245,7 @@ interface BackgroundJobsContextValue {
     isAutoQuestion?: boolean;
     activateThread?: boolean;
     reasoningEffort?: SubqReasoningEffort;
+    thinkPreset?: ThinkPreset;
     chatMode?: AiChatMode;
     skipUserMessage?: boolean;
     replaceAssistantId?: string;
@@ -799,6 +801,9 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
       jobAbortControllersRef.current.set(jobId, abortController);
       let recordedFailureMsg: string | null = null;
 
+      let partialFailureHandled = false;
+      let latestRemainingSlots: SlotSpec[] = options?.resumeSlots || [];
+
       if (options?.openArena === true) {
         setExamTestId(testId);
         setExamConfig(config);
@@ -816,6 +821,10 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
           totalCount > 0
             ? Math.min(99, Math.round((existingQuestions.length / totalCount) * 100))
             : 0,
+        statusNotice:
+          existingQuestions.length === 0
+            ? 'Generating Q1...'
+            : `Generating ${existingQuestions.length}/${totalCount}...`,
         resultId: testId,
         targetTab: 'tests',
         payload: {
@@ -892,6 +901,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
               const pct =
                 total > 0 ? Math.min(100, Math.round((doneCount / total) * 100)) : 100;
               const finished = doneCount >= total;
+              latestRemainingSlots = remainingSlots;
               await upsertJob({
                 id: jobId,
                 type: 'test_generation',
@@ -900,6 +910,12 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
                 completedCount: doneCount,
                 totalCount: total,
                 progressPercent: finished ? 100 : pct,
+                statusNotice:
+                  doneCount === 0
+                    ? 'Generating Q1...'
+                    : finished
+                      ? undefined
+                      : `${doneCount}/${total} ready`,
                 resultId: testId,
                 targetTab: 'tests',
                 payload: {
@@ -907,6 +923,37 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
                   testId,
                   remainingSlots,
                 },
+                createdAt,
+                updatedAt: new Date().toISOString(),
+              });
+            },
+            onPartialComplete: async (soFar, remainingSlots, reason) => {
+              partialFailureHandled = true;
+              latestRemainingSlots = remainingSlots;
+              if (abortController.signal.aborted) return;
+              const done = soFar.length;
+              const missing = Math.max(1, totalCount - done);
+              const pct =
+                totalCount > 0
+                  ? Math.min(99, Math.round((done / totalCount) * 100))
+                  : 0;
+              await upsertJob({
+                id: jobId,
+                type: 'test_generation',
+                title: `${done}/${totalCount} Ready · ${config.title}`,
+                status: 'failed',
+                completedCount: done,
+                totalCount,
+                progressPercent: pct,
+                statusNotice: undefined,
+                resultId: testId,
+                targetTab: 'tests',
+                payload: {
+                  testConfig: config,
+                  testId,
+                  remainingSlots,
+                },
+                error: reason || `${done}/${totalCount} questions ready — tap Start (${done}Q Ready) or Retry Missing ${missing}Q.`,
                 createdAt,
                 updatedAt: new Date().toISOString(),
               });
@@ -952,15 +999,16 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
           return testId;
         }
 
-        if (finalQuestions.length > 0) {
+        if (finalQuestions.length >= totalCount) {
           await upsertJob({
             id: jobId,
             type: 'test_generation',
             title: `Creating ${config.title}`,
             status: 'completed',
             completedCount: finalQuestions.length,
-            totalCount: finalQuestions.length,
+            totalCount,
             progressPercent: 100,
+            statusNotice: undefined,
             resultId: testId,
             targetTab: 'tests',
             payload: { testConfig: config, testId },
@@ -992,7 +1040,31 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
               url: '/?tab=tests',
             });
           }
-        } else if (!recordedFailureMsg) {
+        } else if (finalQuestions.length > 0 && !partialFailureHandled) {
+          const done = finalQuestions.length;
+          const missing = Math.max(1, totalCount - done);
+          const pct = Math.min(99, Math.round((done / totalCount) * 100));
+          await upsertJob({
+            id: jobId,
+            type: 'test_generation',
+            title: `${done}/${totalCount} Ready · ${config.title}`,
+            status: 'failed',
+            completedCount: done,
+            totalCount,
+            progressPercent: pct,
+            statusNotice: undefined,
+            resultId: testId,
+            targetTab: 'tests',
+            payload: {
+              testConfig: config,
+              testId,
+              remainingSlots: latestRemainingSlots,
+            },
+            error: `${done}/${totalCount} questions ready — tap Start (${done}Q Ready) or Retry Missing ${missing}Q.`,
+            createdAt,
+            updatedAt: new Date().toISOString(),
+          });
+        } else if (finalQuestions.length === 0 && !recordedFailureMsg) {
           await upsertJob({
             id: jobId,
             type: 'test_generation',
@@ -1096,6 +1168,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
       isAutoQuestion?: boolean;
       activateThread?: boolean;
       reasoningEffort?: SubqReasoningEffort;
+      thinkPreset?: ThinkPreset;
       chatMode?: AiChatMode;
       skipUserMessage?: boolean;
       replaceAssistantId?: string;
@@ -1125,12 +1198,19 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
           : rawPrefLevel === 'high'
             ? 'medium'
             : 'low');
+      const resolvedThinkPreset: ThinkPreset =
+        params.thinkPreset ||
+        (resolvedEffort === 'high'
+          ? 'max'
+          : resolvedEffort === 'medium'
+            ? 'deep'
+            : 'turbo');
       const resolvedDepthLabel =
         resolvedEffort === 'high'
           ? 'Max'
           : resolvedEffort === 'medium'
             ? 'Deep'
-            : 'Fast';
+            : 'Turbo';
       const resolvedChatMode: AiChatMode = params.chatMode || 'air10';
 
       const userMsg: ChatMessage = {
@@ -1227,7 +1307,15 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
             profile: profileRef.current,
             reasoningLevel: profileRef.current.reasoningLevel || 'low',
             reasoningEffort: resolvedEffort,
+            thinkPreset: resolvedThinkPreset,
             chatMode: resolvedChatMode,
+            language: profileRef.current.language,
+            teachingDepth:
+              profileRef.current.responseMode === 'Sprint Fast'
+                ? 'Sprint'
+                : 'Professor',
+            visualDiagrams:
+              profileRef.current.diagramMode === 'Visual Diagrams ON',
           }),
         });
 
@@ -1364,7 +1452,10 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
           shortcutLabel: finalParsed?.shortcutLabel || fallbackParsed.shortcutLabel,
           syllabusTag: finalParsed?.syllabusTag || fallbackParsed.syllabusTag,
           revisionNote: finalParsed?.revisionNote || fallbackParsed.revisionNote,
-          mermaidCode: finalParsed?.mermaidCode || fallbackParsed.mermaidCode,
+          mermaidCode:
+            profileRef.current.diagramMode === 'Skip Diagrams'
+              ? undefined
+              : finalParsed?.mermaidCode || fallbackParsed.mermaidCode,
           skillName: params.activeSkill?.name,
           scheduledTaskId,
           scheduledTaskSpec: extractedTaskSpec,
@@ -1447,7 +1538,10 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
               shortcutLabel: partialParsed.shortcutLabel,
               syllabusTag: partialParsed.syllabusTag,
               revisionNote: partialParsed.revisionNote,
-              mermaidCode: partialParsed.mermaidCode,
+              mermaidCode:
+                profileRef.current.diagramMode === 'Skip Diagrams'
+                  ? undefined
+                  : partialParsed.mermaidCode,
               skillName: params.activeSkill?.name,
               createdAt: new Date().toISOString(),
             };

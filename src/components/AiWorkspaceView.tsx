@@ -46,6 +46,7 @@ import {
   SavedNote,
   ScheduledTask,
   SubqReasoningEffort,
+  ThinkPreset,
   UserProfile,
 } from '@/types';
 import {
@@ -87,6 +88,7 @@ interface AiWorkspaceViewProps {
   onOpenAddSkill: () => void;
   onOpenPersonalization: () => void;
   onOpenAvatarPicker: () => void;
+  onOpenSettings?: () => void;
 }
 
 const CHAT_MODE_OPTIONS: Array<{
@@ -551,6 +553,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
   onOpenAddSkill,
   onOpenPersonalization,
   onOpenAvatarPicker,
+  onOpenSettings,
 }) => {
   const {
     uid,
@@ -575,6 +578,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
   );
   const [chatMode, setChatMode] = useState<AiChatMode>('air10');
   const [modePopoverOpen, setModePopoverOpen] = useState(false);
+  const [thinkPopoverOpen, setThinkPopoverOpen] = useState(false);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [imageDataUrls, setImageDataUrls] = useState<string[]>([]);
   const [compressingImages, setCompressingImages] = useState(false);
@@ -584,7 +588,9 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
   const { showToast: pushGlobalToast } = useToast();
   const {
     tasks: scheduledTasks,
+    hasPendingOrUnreadTasks,
     openTaskReader,
+    openTasksDrawer,
     removeScheduledTask,
   } = useScheduledTasks();
   const [notifPermission, setNotifPermission] =
@@ -626,6 +632,12 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
   const streamingThinking = threadStream?.streamingThinking || '';
   const errorMsg = localErrorMsg || threadStream?.errorMsg || null;
   const activeReasoning: ReasoningLevel = profile.reasoningLevel || 'low';
+  const activeThinkPreset: ThinkPreset =
+    activeReasoning === 'max'
+      ? 'max'
+      : activeReasoning === 'high'
+        ? 'deep'
+        : 'turbo';
   const mappedReasoningEffort: SubqReasoningEffort =
     activeReasoning === 'max'
       ? 'high'
@@ -697,6 +709,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
       isAutoQuestion: true,
       activateThread: true,
       reasoningEffort: mappedReasoningEffort,
+      thinkPreset: activeThinkPreset,
       chatMode,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -769,19 +782,20 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
     }
   };
 
-  const cycleReasoningDepth = useCallback(() => {
-    const order: ReasoningLevel[] = ['low', 'high', 'max'];
-    const idx = order.indexOf(activeReasoning);
-    const next = order[(idx + 1) % order.length];
-    onUpdateProfile({ ...profile, reasoningLevel: next });
-    const msg =
-      next === 'high'
-        ? 'Deep Think enabled — step-by-step reasoning'
-        : next === 'max'
-          ? 'Max Proof enabled — exhaustive IIT verification'
-          : 'Fast mode enabled — quick direct answers';
-    pushGlobalToast(msg, 'info');
-  }, [activeReasoning, onUpdateProfile, profile, pushGlobalToast]);
+  const selectReasoningDepth = useCallback(
+    (next: ReasoningLevel) => {
+      onUpdateProfile({ ...profile, reasoningLevel: next });
+      setThinkPopoverOpen(false);
+      const msg =
+        next === 'high'
+          ? 'Deep enabled — step-by-step IITM derivation'
+          : next === 'max'
+            ? 'Max enabled — exhaustive proof & calc rules'
+            : 'Turbo (Fast) enabled — instant direct answers';
+      pushGlobalToast(msg, 'info');
+    },
+    [onUpdateProfile, profile, pushGlobalToast]
+  );
 
   const sendMessage = useCallback(
     async (overrideText?: string) => {
@@ -791,6 +805,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
 
       stopSpeaking();
       setModePopoverOpen(false);
+      setThinkPopoverOpen(false);
       isNearBottomRef.current = true;
       setLocalErrorMsg(null);
       const attached = overrideText ? [] : [...imageDataUrls];
@@ -806,11 +821,13 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
         threadId: activeThreadId,
         baseMessages: messages,
         reasoningEffort: mappedReasoningEffort,
+        thinkPreset: activeThinkPreset,
         chatMode,
       });
     },
     [
       activeSkill,
+      activeThinkPreset,
       activeThreadId,
       chatMode,
       compressingImages,
@@ -877,11 +894,13 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
         skipUserMessage: true,
         replaceAssistantId: assistantMsgId,
         reasoningEffort: mappedReasoningEffort,
+        thinkPreset: activeThinkPreset,
         chatMode,
       });
     },
     [
       activeSkill,
+      activeThinkPreset,
       activeThreadId,
       chatMode,
       mappedReasoningEffort,
@@ -1013,7 +1032,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
       ? 'Max'
       : activeReasoning === 'high'
         ? 'Deep'
-        : 'Fast';
+        : 'Turbo';
 
   const air10ModeLabel =
     CHAT_MODE_OPTIONS.find((m) => m.id === chatMode)?.label || 'AIR 10';
@@ -1044,39 +1063,54 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
       {/* Floating Minimal Top Bar */}
       <header className="relative z-10 px-4 pt-2 pb-2 space-y-2 shrink-0 min-w-0">
         <div className="flex items-center justify-between gap-2">
-          {/* Left: Circular Glass Chat History Button */}
-          <button
-            type="button"
-            onClick={() => setHistoryOpen(true)}
-            aria-label="Chat history"
-            className="w-10 h-10 rounded-full glass-pill flex items-center justify-center text-[#0E0E12] dark:text-[#F5F5F7] shrink-0 ui-press"
-          >
-            <History className="w-4 h-4" />
-          </button>
+          {/* Left: Circular Glass Chat History & Scheduled Tasks Buttons */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(true)}
+              aria-label="Chat history"
+              className="w-9 h-9 rounded-full glass-pill flex items-center justify-center text-[#0E0E12] dark:text-[#F5F5F7] shrink-0 ui-press"
+            >
+              <History className="w-4 h-4" strokeWidth={1.75} />
+            </button>
+
+            <button
+              type="button"
+              onClick={openTasksDrawer}
+              aria-label="Scheduled Tasks"
+              title="Scheduled Tasks"
+              className="relative w-9 h-9 rounded-full glass-pill flex items-center justify-center text-[#0E0E12] dark:text-[#F5F5F7] shrink-0 ui-press"
+            >
+              <CalendarClock className="w-4 h-4" strokeWidth={1.75} />
+              {hasPendingOrUnreadTasks && (
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#2563EB] dark:bg-[#2997FF] ring-2 ring-white/90 dark:ring-[#121218]" />
+              )}
+            </button>
+          </div>
 
           {/* Center: Frosted AI Mode Selector Pill with Mini BlueParticleOrb */}
           <button
             type="button"
             onClick={() => setModeSheetOpen(true)}
-            className="h-10 px-3 rounded-full glass-pill inline-flex items-center gap-2 min-w-0 max-w-[60%] ui-press"
+            className="h-9 px-3 rounded-full glass-pill inline-flex items-center gap-1.5 min-w-0 max-w-[54%] ui-press"
           >
             <BlueParticleOrb
-              size={18}
+              size={17}
               state={sending ? 'thinking' : listening ? 'listening' : 'idle'}
             />
-            <span className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] truncate">
+            <span className="text-[12.5px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] truncate">
               ApnaNil AI
             </span>
             <span className="text-[11px] text-[#7C849E] dark:text-[#6E6E73]">
               •
             </span>
-            <span className="text-[12px] font-semibold text-[#4E5468] dark:text-[#A1A1A6] shrink-0">
+            <span className="text-[11.5px] font-semibold text-[#4E5468] dark:text-[#A1A1A6] shrink-0">
               {depthLabel}
             </span>
             <ChevronDown className="w-3.5 h-3.5 text-[#7C849E] dark:text-[#A1A1A6] shrink-0" />
           </button>
 
-          {/* Right: Circular Glass New Chat (+) & Settings Buttons */}
+          {/* Right: Circular Glass New Chat (+) & App Settings Buttons */}
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
@@ -1086,18 +1120,19 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                 onNewThread();
               }}
               aria-label="New chat thread"
-              className="w-10 h-10 rounded-full glass-pill flex items-center justify-center text-[#0E0E12] dark:text-[#F5F5F7] ui-press"
+              className="w-9 h-9 rounded-full glass-pill flex items-center justify-center text-[#0E0E12] dark:text-[#F5F5F7] ui-press"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-4 h-4" strokeWidth={1.75} />
             </button>
 
             <button
               type="button"
-              onClick={onOpenPersonalization}
-              aria-label="Personalization settings"
-              className="w-10 h-10 rounded-full glass-pill flex items-center justify-center text-[#0E0E12] dark:text-[#F5F5F7] ui-press"
+              onClick={onOpenSettings || onOpenPersonalization}
+              aria-label="App Settings"
+              title="App Settings"
+              className="w-9 h-9 rounded-full glass-pill flex items-center justify-center text-[#0E0E12] dark:text-[#F5F5F7] ui-press"
             >
-              <Settings className="w-4 h-4" />
+              <Settings className="w-4 h-4" strokeWidth={1.75} />
             </button>
           </div>
         </div>
@@ -1213,7 +1248,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                         ? 'Deep Thinking'
                         : depthLabel === 'Max'
                           ? 'Max Proof'
-                          : 'Thinking'}{' '}
+                          : 'Turbo Thinking'}{' '}
                       · {thinkingSeconds}s
                     </span>
                   </div>
@@ -1353,6 +1388,70 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
             </button>
           </div>
         )}
+
+        {/* Compact Think Depth Popover (Turbo / Deep / Max) */}
+        <AnimatePresence>
+          {thinkPopoverOpen && !listening && (
+            <>
+              <div
+                className="fixed inset-0 z-20"
+                onClick={() => setThinkPopoverOpen(false)}
+                aria-hidden="true"
+              />
+              <motion.div
+                initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 4, scale: 0.97 }}
+                transition={{ duration: 0.14 }}
+                className="relative z-30 ml-auto w-full max-w-[280px] rounded-[22px] glass-pill p-2 space-y-1 shadow-lg"
+              >
+                {(
+                  [
+                    {
+                      id: 'low',
+                      label: 'Turbo (Fast)',
+                      desc: 'Direct answer first, minimal preamble',
+                    },
+                    {
+                      id: 'high',
+                      label: 'Deep',
+                      desc: 'Structured step-by-step IITM derivation',
+                    },
+                    {
+                      id: 'max',
+                      label: 'Max',
+                      desc: 'Exhaustive textbook proof & TCS calc steps',
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const active = activeReasoning === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => selectReasoningDepth(opt.id)}
+                      className={`w-full px-3 py-2 rounded-[14px] text-left flex items-center justify-between gap-2 transition-colors ${
+                        active
+                          ? 'bg-blue-500/12 dark:bg-[#2997FF]/20 text-[#2563EB] dark:text-[#2997FF]'
+                          : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[#0E0E12] dark:text-[#F5F5F7]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-[12.5px] font-bold leading-tight">
+                          {opt.label}
+                        </p>
+                        <p className="text-[11px] text-[#4E5468] dark:text-[#A1A1A6] truncate">
+                          {opt.desc}
+                        </p>
+                      </div>
+                      {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </motion.div>
+            </>
+          )}
+        </AnimatePresence>
 
         {/* Compact AIR 10 Study Modes Popover */}
         <AnimatePresence>
@@ -1583,7 +1682,10 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => setModePopoverOpen((v) => !v)}
+                    onClick={() => {
+                      setThinkPopoverOpen(false);
+                      setModePopoverOpen((v) => !v);
+                    }}
                     title={`Study mode: ${air10ModeLabel}`}
                     className={`h-8 px-3 rounded-full glass-inset text-[12px] font-bold inline-flex items-center gap-1 truncate max-w-[140px] ui-press ${
                       chatMode !== 'air10'
@@ -1601,16 +1703,20 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    onClick={cycleReasoningDepth}
-                    aria-label={`Cycle reasoning depth (current: ${depthLabel})`}
-                    title={`Depth: ${depthLabel} (tap to switch)`}
-                    className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ui-press ${
+                    onClick={() => {
+                      setModePopoverOpen(false);
+                      setThinkPopoverOpen((v) => !v);
+                    }}
+                    aria-label={`Think depth: ${depthLabel}`}
+                    title={`Think: ${depthLabel} (Turbo / Deep / Max)`}
+                    className={`h-8 px-2.5 rounded-full inline-flex items-center gap-1 text-[11px] font-bold transition-colors ui-press ${
                       activeReasoning !== 'low'
                         ? 'bg-blue-500/15 dark:bg-[#2997FF]/20 text-[#2563EB] dark:text-[#2997FF] ring-1 ring-blue-500/30 dark:ring-[#2997FF]/40'
                         : 'text-[#4E5468] dark:text-[#A1A1A6] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] hover:text-[#0E0E12] dark:hover:text-[#F5F5F7]'
                     }`}
                   >
-                    <Lightbulb className="w-4 h-4" />
+                    <Lightbulb className="w-3.5 h-3.5 shrink-0" />
+                    <span>{depthLabel}</span>
                   </button>
 
                   <button
@@ -1801,18 +1907,18 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                 <div className="space-y-1">
                   <div className="flex items-center gap-1.5">
                     <p className="text-[11px] font-bold text-[#84889C] dark:text-[#A1A1A6]">
-                      AI Mode (Fast · Deep · Max)
+                      Think Depth (Turbo · Deep · Max)
                     </p>
                     <InfoPopoverButton
                       align="left"
-                      title="AI Mode (Fast · Deep · Max)"
-                      body="Fast gives instant replies for daily doubts. Deep thinks longer for 2-mark derivations. Max uses maximum reasoning for tricky IIT edge cases."
+                      title="Think Depth (Turbo · Deep · Max)"
+                      body="Turbo gives direct answers fast with minimal words. Deep gives structured step-by-step IITM derivations. Max runs full canonical proofs, corner cases, and TCS calculator precision."
                     />
                   </div>
                   <div className="grid grid-cols-3 gap-1.5 glass-inset p-1 rounded-2xl">
                     {(
                       [
-                        { id: 'low', label: 'Fast' },
+                        { id: 'low', label: 'Turbo' },
                         { id: 'high', label: 'Deep' },
                         { id: 'max', label: 'Max' },
                       ] as const

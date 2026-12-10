@@ -329,32 +329,37 @@ export function buildTestBlueprint(config: TestConfig): SlotSpec[] {
 }
 
 /**
- * Splits deterministic slots into 2-question parallel micro-workers across ALL modes:
- * - 5Q -> [2, 2, 1] (3 concurrent workers, ~1 round-trip)
- * - 10Q -> [2, 2, 2, 2, 2] (5 concurrent workers, ~1 round-trip)
- * - 65Q -> 33 micro-workers rolling smoothly across our 6-worker concurrency pool
+ * Q1-First Fast-Unlock Chunking:
+ * - Always launches Slot 1 as a solo 1-question fast worker so Q1 finishes in ~5-10s,
+ *   immediately moving progress off 0% and unlocking Start Now.
+ * - Splits remaining slots into 2-question workers:
+ *   - 5Q  -> [1, 2, 2]
+ *   - 10Q -> [1, 2, 2, 2, 2, 1]
+ *   - 65Q -> [1, 2, 2, ..., 2] (33 chunks)
  */
 export function groupBlueprintIntoMicroBatches(
   slots: SlotSpec[],
   _eliteMode?: EliteModeKind
 ): MicroBatchSpec[] {
-  const chunkSize = 2;
+  if (slots.length === 0) return [];
 
-  const batches: MicroBatchSpec[] = [];
-  for (let i = 0; i < slots.length; i += chunkSize) {
-    const chunk = slots.slice(i, i + chunkSize);
+  const chunks: SlotSpec[][] = [[slots[0]]];
+  for (let i = 1; i < slots.length; i += 2) {
+    chunks.push(slots.slice(i, i + 2));
+  }
+
+  return chunks.map((chunk, idx) => {
     const workerTopicHint = chunk
       .map(
         (s) =>
           `Slot#${s.slotNumber} (${s.subject}: ${s.topic} — ${s.angleHint.slice(0, 60)})`
       )
       .join(' | ');
-    batches.push({
-      batchId: `wb-${batches.length + 1}-${chunk[0].slotNumber}`,
-      batchIndex: batches.length,
+    return {
+      batchId: `wb-${idx + 1}-${chunk[0].slotNumber}`,
+      batchIndex: idx,
       workerTopicHint,
       slots: chunk,
-    });
-  }
-  return batches;
+    };
+  });
 }

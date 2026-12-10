@@ -25,7 +25,8 @@ import {
 } from '@/types';
 
 export const runtime = 'nodejs';
-export const maxDuration = 300;
+export const maxDuration = 60;
+export const dynamic = 'force-dynamic';
 
 interface GenerateMicroBatchRequest {
   slots: SlotSpec[];
@@ -39,17 +40,18 @@ interface GenerateMicroBatchRequest {
 
 /**
  * Ultra-lean cacheable system prompt shared byte-for-byte across parallel
- * 2-question micro-workers so subq-savant-1.4 finishes low-effort reasoning fast.
- * Computes "solution" BEFORE "correctAnswer" so speed never harms key accuracy.
+ * micro-workers so subq-savant-1.4 finishes low-effort reasoning fast.
+ * Computes crisp 2-4 line "solution" BEFORE locking "correctAnswer" and keeps C snippets < 15 lines.
  */
 const STATIC_BATCH_SYSTEM_PROMPT = `IIT Madras GATE CSE 2027 Examiner. Generate unique, authentic analytical GATE questions matching the slot specs.
 ${IITM_2027_CALC_PREFIX}
 Rules:
 1. Never repeat avoided stems or trivial definitions; enforce strict IIT Madras 2027 syllabus & standard textbook rigor.
-2. Math MUST use KaTeX ($...$ / $$...$$); code MUST use fenced blocks; escape JSON backslashes ("\\\\frac", "\\\\Sigma").
-3. MCQ/MSQ: 4 distinct options, correctAnswer "A"|"B"|"C"|"D" or "A, C". NAT: options=[], correctAnswer="number".
-4. Compute crisp 3-5 line "solution" BEFORE locking "correctAnswer" in each object, plus 1-line "gateTrap".
-5. Return ONLY valid JSON object {"questions":[{ "questionText", "questionType", "marks", "subject", "topic", "options", "solution", "correctAnswer", "gateTrap", ...extraModeFields }]} with no markdown outside JSON.`;
+2. Keep Programming & DS C/pseudocode valid and concise (< 15 lines) so generation stays fast.
+3. Math MUST use KaTeX ($...$ / $$...$$); code MUST use fenced blocks; escape JSON backslashes ("\\\\frac", "\\\\Sigma").
+4. MCQ/MSQ: 4 distinct options, correctAnswer "A"|"B"|"C"|"D" or "A, C". NAT: options=[], correctAnswer="number".
+5. Compute a crisp 2-4 line "solution" BEFORE locking "correctAnswer" in each object, plus a 1-line "gateTrap".
+6. Return ONLY valid JSON object {"questions":[{ "questionText", "questionType", "marks", "subject", "topic", "options", "solution", "correctAnswer", "gateTrap", ...extraModeFields }]} with no markdown outside JSON.`;
 
 function buildCompactModeDirective(
   eliteMode: EliteModeKind,
@@ -208,12 +210,174 @@ Level: ${describeDifficulty(difficulty)}${customLine}${workerHintLine}${seedLine
 Generate ${rawSlots.length} Q(s) in "questions" (each JSON object ordered: questionText, questionType, marks, subject, topic, options, solution, correctAnswer, gateTrap):
 ${slotLines}${avoidBlock}`;
 
-    // Always pin reasoning_effort='low', omit response_format/json_schema, and enforce 38s stall timeout
+    const wantsNdjsonStream =
+      req.headers.get('x-batch-stream') === '1' ||
+      req.nextUrl.searchParams.get('stream') === '1';
+
+    const buildNormalizedResult = (subqContent: string, latencyMs: number, usedSchemaFallback: boolean, finishReason: string | null) => {
+      const parsed = sanitizeAndParseQuestionArray<RawAiQuestion>(subqContent);
+      const accepted: Question[] = [];
+
+      for (const item of parsed) {
+        if (accepted.length >= rawSlots.length) break;
+        const stem = String(item.questionText || item.question || '').trim();
+        if (!stem || stem.length < 15) continue;
+        if (isDuplicateQuestionStem(stem, usedStems, 0.65)) continue;
+
+        usedStems.push(stem);
+        const slot = rawSlots[accepted.length];
+        const normalized = normalizeAiQuestion(
+          {
+            ...item,
+            question: stem,
+            type:
+              slot.eliteMode === 'nat_precision'
+                ? 'NAT'
+                : item.questionType || item.type || slot.type,
+            marks: slot.marks,
+            subject: item.subject || slot.subject,
+            secondarySubject: slot.secondarySubject || item.secondarySubject,
+            topic: item.topic || slot.topic,
+          },
+          slot.subject,
+          slot.topic,
+          testId,
+          slot.slotNumber - 1,
+          slot.eliteMode,
+          slot.secondarySubject,
+          slot.marks
+        );
+        accepted.push({
+          ...normalized,
+          questionNumber: String(slot.slotNumber),
+          ...(slot.sourceTrapId ? { sourceTrapId: slot.sourceTrapId } : {}),
+        });
+      }
+
+      if (accepted.length === 0) {
+        return {
+          status: 502,
+          payload: {
+            error: 'SubQ returned 0 valid unique questions (JSON parse/dedupe miss).',
+            status: 502,
+            detail: subqContent.slice(0, 200),
+            latencyMs,
+          },
+        };
+      }
+
+      return {
+        status: 200,
+        payload: {
+          questions: accepted,
+          requestedCount: rawSlots.length,
+          generatedCount: accepted.length,
+          fallback: false,
+          usedSchemaFallback,
+          latencyMs,
+          finishReason,
+        },
+      };
+    };
+
+    if (wantsNdjsonStream) {
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        async start(controller) {
+          let closed = false;
+          let lastTickMs = 0;
+          const pushLine = (obj: unknown) => {
+            if (closed) return;
+            try {
+              controller.enqueue(encoder.encode(`${JSON.stringify(obj)}\n`));
+            } catch {
+              // stream already closed
+            }
+          };
+
+          pushLine({ tick: 1 });
+          lastTickMs = Date.now();
+          const heartbeat = setInterval(() => {
+            const now = Date.now();
+            if (now - lastTickMs >= 2800) {
+              lastTickMs = now;
+              pushLine({ tick: 1 });
+            }
+          }, 2800);
+
+          try {
+            // Stream upstream with 28s idle-between-tokens timeout + 55s hard ceiling
+            const subqRes = await callSubqChatCompletion({
+              systemPrompt: STATIC_BATCH_SYSTEM_PROMPT,
+              userPrompt,
+              reasoningEffort: 'low',
+              idleTimeoutMs: 28000,
+              timeoutMs: 55000,
+              stream: true,
+              signal: req.signal,
+              onTokenActivity: () => {
+                const now = Date.now();
+                if (now - lastTickMs >= 1500) {
+                  lastTickMs = now;
+                  pushLine({ tick: 1 });
+                }
+              },
+            });
+
+            if (req.signal?.aborted || subqRes.status === 499) {
+              pushLine({ error: 'Request cancelled by user.', status: 499 });
+            } else if (!subqRes.ok) {
+              pushLine({
+                error: subqRes.error || humanizeSubqError(subqRes.status),
+                status: subqRes.status >= 400 ? subqRes.status : 502,
+                detail: subqRes.detail || subqRes.error,
+                latencyMs: subqRes.latencyMs,
+              });
+            } else {
+              const out = buildNormalizedResult(
+                subqRes.content,
+                subqRes.latencyMs,
+                subqRes.usedSchemaFallback,
+                subqRes.finishReason
+              );
+              pushLine(out.payload);
+            }
+          } catch (streamErr) {
+            const msg =
+              streamErr instanceof Error
+                ? streamErr.message
+                : 'Internal batch generation error';
+            pushLine({ error: msg, status: 500, detail: msg });
+          } finally {
+            clearInterval(heartbeat);
+            if (!closed) {
+              closed = true;
+              try {
+                controller.close();
+              } catch {
+                // already closed
+              }
+            }
+          }
+        },
+      });
+
+      return new NextResponse(stream, {
+        headers: {
+          'Content-Type': 'application/x-ndjson; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          'X-Accel-Buffering': 'no',
+        },
+      });
+    }
+
+    // Standard JSON fallback path with 28s idle-between-tokens + 55s hard ceiling
     const subqRes = await callSubqChatCompletion({
       systemPrompt: STATIC_BATCH_SYSTEM_PROMPT,
       userPrompt,
       reasoningEffort: 'low',
-      timeoutMs: 38000,
+      idleTimeoutMs: 28000,
+      timeoutMs: 55000,
       stream: true,
       signal: req.signal,
     });
@@ -237,66 +401,13 @@ ${slotLines}${avoidBlock}`;
       );
     }
 
-    const parsed = sanitizeAndParseQuestionArray<RawAiQuestion>(subqRes.content);
-    const accepted: Question[] = [];
-
-    for (const item of parsed) {
-      if (accepted.length >= rawSlots.length) break;
-      const stem = String(item.questionText || item.question || '').trim();
-      if (!stem || stem.length < 15) continue;
-      if (isDuplicateQuestionStem(stem, usedStems, 0.65)) continue;
-
-      usedStems.push(stem);
-      const slot = rawSlots[accepted.length];
-      const normalized = normalizeAiQuestion(
-        {
-          ...item,
-          question: stem,
-          type:
-            slot.eliteMode === 'nat_precision'
-              ? 'NAT'
-              : item.questionType || item.type || slot.type,
-          marks: slot.marks,
-          subject: item.subject || slot.subject,
-          secondarySubject: slot.secondarySubject || item.secondarySubject,
-          topic: item.topic || slot.topic,
-        },
-        slot.subject,
-        slot.topic,
-        testId,
-        slot.slotNumber - 1,
-        slot.eliteMode,
-        slot.secondarySubject,
-        slot.marks
-      );
-      accepted.push({
-        ...normalized,
-        questionNumber: String(slot.slotNumber),
-        ...(slot.sourceTrapId ? { sourceTrapId: slot.sourceTrapId } : {}),
-      });
-    }
-
-    if (accepted.length === 0) {
-      return NextResponse.json(
-        {
-          error: 'SubQ returned 0 valid unique questions (JSON parse/dedupe miss).',
-          status: 502,
-          detail: subqRes.content.slice(0, 200),
-          latencyMs: subqRes.latencyMs,
-        },
-        { status: 502 }
-      );
-    }
-
-    return NextResponse.json({
-      questions: accepted,
-      requestedCount: rawSlots.length,
-      generatedCount: accepted.length,
-      fallback: false,
-      usedSchemaFallback: subqRes.usedSchemaFallback,
-      latencyMs: subqRes.latencyMs,
-      finishReason: subqRes.finishReason,
-    });
+    const out = buildNormalizedResult(
+      subqRes.content,
+      subqRes.latencyMs,
+      subqRes.usedSchemaFallback,
+      subqRes.finishReason
+    );
+    return NextResponse.json(out.payload, { status: out.status });
   } catch (err) {
     const message =
       err instanceof Error ? err.message : 'Internal batch generation error';

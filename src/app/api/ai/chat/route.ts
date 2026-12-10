@@ -5,6 +5,7 @@ import {
   ChatMessage,
   ReasoningLevel,
   SubqReasoningEffort,
+  ThinkPreset,
   UserProfile,
 } from '@/types';
 import { parseStructuredAiOutput } from '@/lib/aiTags';
@@ -38,8 +39,21 @@ interface ChatRequestBody {
   profile?: UserProfile;
   reasoningLevel?: ReasoningLevel;
   reasoningEffort?: SubqReasoningEffort;
+  thinkPreset?: ThinkPreset;
   chatMode?: AiChatMode;
+  language?: 'English' | 'Hinglish';
+  teachingDepth?: 'Professor' | 'Sprint';
+  visualDiagrams?: boolean;
 }
+
+const THINK_PRESET_INSTRUCTIONS: Record<ThinkPreset, string> = {
+  turbo:
+    'Turbo (Fast): Answer IMMEDIATELY with high clarity and minimal words. Lead with the direct answer, skip verbose preamble, and add 1 concise GATE takeaway.',
+  deep:
+    'Deep: Provide a structured step-by-step IIT Madras derivation — crisp intuition, exact formula substitution, intermediate check, and 1 key distractor/trap alert.',
+  max:
+    'Max: Deliver exhaustive AIR-10 analytical rigor — cite canonical textbook theorems/invariants (CLRS, Galvin/OSTEP, Korth/Navathe, Ullman, Patterson & Hennessy), inspect boundary/corner cases & counterexamples, show exact TCS iON Virtual Calculator button order/rounding precision when numerical, and expose hidden GATE examiner traps.',
+};
 
 const CHAT_MODE_INSTRUCTIONS: Record<AiChatMode, string> = {
   air10:
@@ -134,10 +148,14 @@ export async function POST(req: NextRequest) {
         : legacyReasoning === 'high'
           ? 'medium'
           : 'low';
+    const thinkPreset: ThinkPreset =
+      body.thinkPreset === 'max' || rawEffort === 'high' || legacyReasoning === 'max'
+        ? 'max'
+        : body.thinkPreset === 'deep' || rawEffort === 'medium' || legacyReasoning === 'high'
+          ? 'deep'
+          : 'turbo';
     const reasoningEffort: SubqReasoningEffort =
-      rawEffort === 'low' || rawEffort === 'medium' || rawEffort === 'high'
-        ? rawEffort
-        : mappedLegacy;
+      thinkPreset === 'max' ? 'high' : thinkPreset === 'deep' ? 'medium' : 'low';
 
     const chatMode: AiChatMode =
       body.chatMode === 'shortcuts' ||
@@ -197,20 +215,28 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const isSprintFast = profile?.responseMode === 'Sprint Fast';
-    const skipDiagrams = profile?.diagramMode === 'Skip Diagrams';
-    const isHinglish = profile?.language === 'Hinglish';
+    const isSprintFast =
+      body.teachingDepth === 'Sprint' ||
+      (body.teachingDepth !== 'Professor' && profile?.responseMode === 'Sprint Fast');
+    const skipDiagrams =
+      typeof body.visualDiagrams === 'boolean'
+        ? !body.visualDiagrams
+        : profile?.diagramMode === 'Skip Diagrams';
+    const isHinglish =
+      body.language === 'Hinglish' ||
+      (body.language !== 'English' && profile?.language === 'Hinglish');
 
     // Cache-friendly prompt ordering: static base prompt FIRST, live student snapshot SECOND
     const groundingRule = !snapshot.hasAnyActivity
       ? 'ONLY if testsCompleted === 0 AND savedTraps === 0 AND memoryFacts is empty, honestly note that no tests or study logs exist yet in their account and offer a quick 5-question diagnostic.'
       : 'Use the student metrics, traps, and remembered doubts above directly to guide and personalize your reply.';
 
-    const dynamicContextPrompt = `Session Settings:
+    const dynamicContextPrompt = `Session Settings (MUST FOLLOW STRICTLY):
+- Think Preset (${thinkPreset} / reasoning_effort=${reasoningEffort}): ${THINK_PRESET_INSTRUCTIONS[thinkPreset]}
 - Study Mode (${chatMode}): ${CHAT_MODE_INSTRUCTIONS[chatMode]}
-- Tone: ${isSprintFast ? 'Sprint Fast (crisp direct derivation & formula)' : 'AIR 10 Professor (intuition, formal steps, worked example, trap & edge cases)'}
-- Language: ${isHinglish ? 'Hinglish (clear Hindi in Latin script + English CS terms)' : 'Crisp simple English'}
-- Diagrams: ${skipDiagrams ? 'OFF (no [MERMAID])' : 'ON ([MERMAID]...[/MERMAID] flowchart only when genuinely helpful)'}
+- Teaching Style: ${isSprintFast ? 'Sprint (concise, exam-focused bullets & direct formula without lengthy textbook background)' : 'Professor (clear conceptual grounding + structured proof aligned with Think Preset)'}
+- Language: ${isHinglish ? 'MANDATORY Hinglish — converse naturally in Indian-English + Hindi mix in Latin script (e.g., "yahan catch dekho", "direct formula yeh hai"), keeping all CS terms, formulas, and code in English.' : 'Pure crisp English only (no Hindi words).'}
+- Visual Diagrams: ${skipDiagrams ? 'OFF (STRICT: NEVER output any [MERMAID]...[/MERMAID] tag or ```mermaid block)' : 'ON (Include 1 clean [MERMAID]...[/MERMAID] diagram whenever states, trees, pipelines, or FSMs clarify the solution)'}
 - Active Skill: ${activeSkill?.name || 'AIR 10 Academy'}${activeSkill?.prompt ? ` — ${activeSkill.prompt.slice(0, 500)}` : ''}
 
 [LIVE APNANIL STUDENT DATA & PAST MEMORY — REAL-TIME]
@@ -320,6 +346,9 @@ STRICT GROUNDING & CROSS-CHAT INSTRUCTIONS:
           }
 
           const finalParsed = parseStructuredAiOutput(fullAccumulated);
+          if (skipDiagrams && finalParsed.mermaidCode) {
+            finalParsed.mermaidCode = undefined;
+          }
           controller.enqueue(
             encoder.encode(`data: ${JSON.stringify({ done: true, parsed: finalParsed })}\n\n`)
           );

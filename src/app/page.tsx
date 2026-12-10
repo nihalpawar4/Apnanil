@@ -49,11 +49,14 @@ import {
 } from '@/components/QuickGuideSheet';
 import { GlobalActivityBar } from '@/components/GlobalActivityBar';
 import { ScheduledTaskReaderSheet } from '@/components/ScheduledTaskReaderSheet';
+import { ScheduledTasksSheet } from '@/components/ScheduledTasksSheet';
 
 export default function ApnaNilPage() {
   const {
     activeReaderTask,
     closeTaskReader,
+    drawerOpen,
+    closeTasksDrawer,
   } = useScheduledTasks();
   const {
     firebaseUser,
@@ -708,6 +711,7 @@ export default function ApnaNilPage() {
             onOpenAddSkill={() => setAddSkillOpen(true)}
             onOpenPersonalization={() => setPersonalizationOpen(true)}
             onOpenAvatarPicker={() => setAvatarPickerOpen(true)}
+            onOpenSettings={() => setSettingsOpen(true)}
           />
         )}
 
@@ -809,6 +813,20 @@ export default function ApnaNilPage() {
           }
         }}
         onOpenVaultNotes={() => setActiveTab('vault')}
+      />
+
+      <ScheduledTasksSheet
+        open={drawerOpen}
+        onClose={closeTasksDrawer}
+        onOpenTest={(tid) => {
+          const found = tests.find((t) => t.id === tid);
+          if (found?.status === 'completed') {
+            setReviewQuestionIndex(0);
+            setReviewTestId(tid);
+          } else {
+            openGeneratedTestNow(tid);
+          }
+        }}
       />
     </div>
   );

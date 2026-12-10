@@ -3,7 +3,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  LayoutGrid,
   ChevronDown,
   ChevronUp,
   Play,
@@ -17,6 +16,7 @@ import {
   X,
   CalendarClock,
   Loader2,
+  Settings,
 } from 'lucide-react';
 import {
   CompletedPyqRecord,
@@ -114,8 +114,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [guideDismissed, setGuideDismissed] = useState<boolean>(true);
   const {
     tasks: scheduledTasks,
+    hasPendingOrUnreadTasks,
     runningTaskIds,
     openTaskReader,
+    openTasksDrawer,
     runTaskNow,
     removeScheduledTask,
   } = useScheduledTasks();
@@ -306,7 +308,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
             title="How ApnaNil Works"
             className="w-9 h-9 rounded-full glass-pill flex items-center justify-center text-[#4E5468] dark:text-[#A1A1A6] hover:text-[#0E0E12] dark:hover:text-[#F5F5F7] ui-press"
           >
-            <HelpCircle className="w-4 h-4" />
+            <HelpCircle className="w-4 h-4" strokeWidth={1.75} />
+          </button>
+
+          <button
+            type="button"
+            onClick={openTasksDrawer}
+            aria-label="Scheduled Tasks"
+            title="Scheduled Tasks"
+            className="relative w-9 h-9 rounded-full glass-pill flex items-center justify-center text-[#4E5468] dark:text-[#A1A1A6] hover:text-[#0E0E12] dark:hover:text-[#F5F5F7] ui-press"
+          >
+            <CalendarClock className="w-4 h-4" strokeWidth={1.75} />
+            {hasPendingOrUnreadTasks && (
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#2563EB] dark:bg-[#2997FF] ring-2 ring-white/90 dark:ring-[#121218]" />
+            )}
           </button>
 
           <ThemeToggleButton className="w-9 h-9" />
@@ -315,12 +330,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
             type="button"
             onClick={onOpenSettings}
             aria-label="Open Settings"
-            className="h-9 pl-2.5 pr-2 rounded-full glass-pill flex items-center gap-1.5 ui-press shrink-0"
+            title="App Settings"
+            className="w-9 h-9 rounded-full glass-pill flex items-center justify-center text-[#4E5468] dark:text-[#A1A1A6] hover:text-[#0E0E12] dark:hover:text-[#F5F5F7] ui-press shrink-0"
           >
-            <LayoutGrid className="w-3.5 h-3.5 text-[#4E5468] dark:text-[#A1A1A6]" strokeWidth={1.75} />
-            <span className="min-w-[24px] h-6 px-1.5 rounded-full bg-blue-500/12 dark:bg-[#2997FF]/20 text-[#2563EB] dark:text-[#2997FF] text-[11.5px] font-bold flex items-center justify-center tabular-nums">
-              {completedTests.length}
-            </span>
+            <Settings className="w-4 h-4" strokeWidth={1.75} />
           </button>
         </div>
       </header>

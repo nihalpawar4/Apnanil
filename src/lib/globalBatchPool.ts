@@ -38,13 +38,13 @@ interface PoolJobEntry {
 const BACKOFF_429_MS = [2500, 5000, 9000, 14000] as const;
 
 /**
- * Shared Global Concurrency Pool (Max 6 Concurrent SubQ Batch Requests Globally):
- * - Leaves 4 of SubQ's 10 concurrent slots open for live Chat / PYQ requests.
- * - Fast-Lane Priority: when both a small test (<=10Q) and a large test (>10Q) run,
- *   reserves >= 2 slots for the large job and gives up to 4 fast-lane slots to small jobs.
- *   Solo jobs automatically scale to all 6 slots.
- * - AIMD Self-Healing on 429: drops global ceiling 6 -> 3 -> 2, backs off 2.5s/5s/9s/14s
- *   (up to 4 retries), surfaces a calm statusNotice, and ramps back +1 per 2 successes.
+ * Shared Global Concurrency Pool (Smooth Cap = 3 Concurrent Batch Requests + 200ms Stagger):
+ * - Prevents SubQ flooding when heavy Programming/DS chunks launch together.
+ * - Launches Q1 worker immediately, then staggers subsequent launches by >= 200ms.
+ * - Keeps Fast-Lane priority when small (<=10Q) and large (>10Q) jobs overlap.
+ * - AIMD self-healing on HTTP 429 (3 -> 2 -> 1 backoff 2.5s/5s/9s/14s -> ramp back to 3).
+ * - Transient non-429 failures bubble straight back so testRunner can perform
+ *   Smart Auto-Split Fallback (2Q -> two solo 1Q retries) instead of blind heavy retries.
  */
 export class GlobalSubqBatchPool {
   readonly baseMaxSlots: number;
@@ -52,14 +52,17 @@ export class GlobalSubqBatchPool {
   private globalInFlight = 0;
   private peakInFlight = 0;
   private successStreak = 0;
+  private lastDispatchAt = 0;
+  private readonly staggerMs: number;
   private jobs = new Map<string, PoolJobEntry>();
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private waitTimer: ReturnType<typeof setTimeout> | null = null;
   private activeNotice: string | null = null;
 
-  constructor(baseMaxSlots = 6) {
+  constructor(baseMaxSlots = 3, staggerMs = 200) {
     this.baseMaxSlots = baseMaxSlots;
     this.allowedSlots = baseMaxSlots;
+    this.staggerMs = staggerMs;
   }
 
   getStats() {
@@ -163,7 +166,7 @@ export class GlobalSubqBatchPool {
       return null;
     }
 
-    // 1. Guarantee active large jobs (>10Q) keep at least 2 concurrent slots when cap permits
+    // 1. Guarantee active large jobs (>10Q) keep at least 1 concurrent slot when <=3 cap
     const largeReserveTarget = this.allowedSlots >= 4 ? 2 : 1;
     if (readyLarge.length > 0 && largeInFlightTotal < largeReserveTarget) {
       // Pick the large job with lowest current inFlight
@@ -190,12 +193,12 @@ export class GlobalSubqBatchPool {
     return { job: picked.job, task };
   }
 
-  private scheduleDelayedWakeup(now: number): void {
+  private scheduleDelayedWakeup(now: number, forceAtMs?: number): void {
     if (this.waitTimer) {
       clearTimeout(this.waitTimer);
       this.waitTimer = null;
     }
-    let nextReadyAt = Infinity;
+    let nextReadyAt = forceAtMs && forceAtMs > now ? forceAtMs : Infinity;
     this.jobs.forEach((job) => {
       if (job.cancelled) return;
       for (const t of job.queue) {
@@ -215,10 +218,20 @@ export class GlobalSubqBatchPool {
 
   private pump(): void {
     const now = Date.now();
+    let staggerWakeAt: number | undefined;
+
     while (this.globalInFlight < this.allowedSlots) {
-      const picked = this.pickNextReadyTask(now);
+      const checkNow = Date.now();
+      const sinceLast = this.lastDispatchAt > 0 ? checkNow - this.lastDispatchAt : this.staggerMs;
+      if (sinceLast < this.staggerMs) {
+        staggerWakeAt = this.lastDispatchAt + this.staggerMs;
+        break;
+      }
+
+      const picked = this.pickNextReadyTask(checkNow);
       if (!picked) break;
 
+      this.lastDispatchAt = checkNow;
       const { job, task } = picked;
       this.globalInFlight++;
       job.inFlight++;
@@ -233,7 +246,7 @@ export class GlobalSubqBatchPool {
             task.reject(new Error('Cancelled by user'));
             return;
           }
-          // AIMD additive increase: +1 slot every 2 clean successes up to 6
+          // AIMD additive increase: +1 slot every 2 clean successes up to baseMaxSlots
           this.successStreak++;
           if (this.successStreak >= 2) {
             if (this.allowedSlots < this.baseMaxSlots) {
@@ -255,23 +268,14 @@ export class GlobalSubqBatchPool {
           }
 
           if (err instanceof PoolTaskError && err.retryable429 && task.attempt < 4) {
-            // AIMD multiplicative decrease: 6 -> 3 -> 2 on 429 without failing job
+            // AIMD multiplicative decrease: 3 -> 2 -> 1 on 429 without failing job
             this.successStreak = 0;
-            this.allowedSlots =
-              this.allowedSlots >= 4 ? 3 : 2;
+            this.allowedSlots = this.allowedSlots >= 3 ? 2 : 1;
             const baseWait = BACKOFF_429_MS[task.attempt] ?? 14000;
             const jitter = Math.floor(Math.random() * 450);
             task.attempt++;
             task.readyAt = Date.now() + baseWait + jitter;
             this.broadcastNotice('SubQ busy — auto-retrying...');
-            job.queue.push(task);
-          } else if (
-            err instanceof PoolTaskError &&
-            err.retryableTransient &&
-            task.attempt < 1
-          ) {
-            task.attempt++;
-            task.readyAt = Date.now() + 1800 + Math.floor(Math.random() * 350);
             job.queue.push(task);
           } else {
             task.reject(err);
@@ -284,7 +288,7 @@ export class GlobalSubqBatchPool {
       })();
     }
 
-    this.scheduleDelayedWakeup(Date.now());
+    this.scheduleDelayedWakeup(now, staggerWakeAt);
   }
 
   clearAll(): void {
@@ -301,4 +305,4 @@ export class GlobalSubqBatchPool {
   }
 }
 
-export const sharedBatchPool = new GlobalSubqBatchPool(6);
+export const sharedBatchPool = new GlobalSubqBatchPool(3, 200);
