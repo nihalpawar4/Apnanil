@@ -538,3 +538,47 @@ ${optionsBlock}`;
 
   return { systemPrompt, userPrompt };
 }
+
+/**
+ * 25-Second "Skip or Solve" Exam Temperament Trainer evaluation prompt.
+ */
+export function buildInstinctEvalPrompts(params: {
+  questionText: string;
+  questionType: QuestionType;
+  options?: string[];
+  marks?: number;
+  subject?: string;
+  year?: number;
+}): { systemPrompt: string; userPrompt: string } {
+  const systemPrompt = `You are an IIT Madras GATE CSE 2027 AIR-10 Exam Temperament Coach analyzing a Round-1 "25-Second Skip or Solve" decision.
+${IITM_2027_CALC_PREFIX}
+Classify strictly:
+- "solve_now": High marks-per-minute Round-1 pick (realistic solve time <= 120s, low ambiguity, clean direct method).
+- "round_2": Solvable but requires ~150–300s of heavy algebraic trace, nested loops, or tedious case enumeration — best deferred to Round 2 so easy marks are secured first.
+- "hard_skip": Brutal time-sink (>= 320s) OR multi-trap high-negative-risk MCQ where skipping preserves rank.
+
+Escape JSON backslashes cleanly ("\\\\frac", "\\\\Sigma", "\\\\theta"). Return ONLY valid raw JSON (no markdown fences wrapping JSON):
+{
+  "recommendedCall": "solve_now" | "round_2" | "hard_skip",
+  "estimatedSolveTimeSec": 90,
+  "timeToMarksVerdict": "1-2 crisp sentences explaining why this is Round 1 gift, Round 2 grinder, or Hard Skip trap.",
+  "thirtySecondShortcut": "Specific 30-second elimination / dimensional check / extreme boundary shortcut in KaTeX ($...$), OR explicitly state 'No shortcut exists — full trace required, which confirms Round 2 / Skip.'",
+  "redFlagsToSpot": "1 concise visual cue to recognize in the first 10 seconds next time (e.g. 'Nested pointer arithmetic + 4-case MSQ = automatic Round 2').",
+  "verifiedAnswer": "B" | ["A","C"] | "42.5",
+  "solutionPreview": "Concise 2-3 line KaTeX solution so the student can verify if they choose Solve Now."
+}`;
+
+  const optionsBlock =
+    params.options && params.options.length > 0
+      ? `\n\nOptions:\n${params.options
+          .map((o, idx) => `${String.fromCharCode(65 + idx)}. ${stripHtmlForSeed(o) || o}`)
+          .join('\n')}`
+      : '';
+
+  const userPrompt = `Subject: ${params.subject || 'GATE CSE'} | Format: ${params.questionType} | Marks: ${params.marks || 2}${params.year ? ` | GATE ${params.year}` : ''}
+
+Question:
+${stripHtmlForSeed(params.questionText) || params.questionText}${optionsBlock}`;
+
+  return { systemPrompt, userPrompt };
+}

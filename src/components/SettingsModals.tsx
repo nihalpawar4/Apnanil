@@ -10,6 +10,7 @@ import {
   subscribeCloudSyncStatus,
 } from '@/lib/dbClient';
 import { getFirebaseClient } from '@/lib/firebase';
+import { fetchWithFirebaseAuth, getAuthHeaders } from '@/lib/authHeaders';
 import { loadAiMemory } from '@/lib/storageService';
 import {
   ANDROID_PACKAGE_ID,
@@ -96,9 +97,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const runAiSpeedDiagnostic = async () => {
     setAiHealth({ checking: true });
     try {
-      const { auth } = getFirebaseClient();
-      const token = await auth?.currentUser?.getIdToken();
-      if (!token) {
+      const authHeaders = await getAuthHeaders(false);
+      if (!authHeaders.Authorization) {
         setAiHealth({
           checking: false,
           ok: false,
@@ -107,10 +107,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         });
         return;
       }
-      const res = await fetch(`/api/ai/health?t=${Date.now()}`, {
+      const res = await fetchWithFirebaseAuth(`/api/ai/health?t=${Date.now()}`, {
         method: 'POST',
         cache: 'no-store',
-        headers: { Authorization: `Bearer ${token}` },
       });
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;

@@ -6,6 +6,8 @@ import {
   ChatThread,
   CompletedPyqRecord,
   DistractorAnatomyResult,
+  InstinctEvaluation,
+  InstinctSessionRecord,
   MasteryStage,
   MutatedPyqResult,
   PyqSolution,
@@ -47,6 +49,8 @@ const KEYS = {
   COMPLETED_PYQS: 'apnanil_v2_completed_pyqs',
   DISTRACTOR_CACHE: 'apnanil_v2_distractor_cache',
   TRAPS: 'apnanil_v2_traps',
+  INSTINCT_CACHE: 'apnanil_v2_instinct_cache',
+  INSTINCT_SESSIONS: 'apnanil_v2_instinct_sessions',
   JOBS: 'apnanil_v2_jobs',
   AI_MEMORY: 'apnanil_v2_ai_memory',
 };
@@ -1542,7 +1546,132 @@ export async function loadAndSyncTraps(params: {
   }
   return existing;
 }
+
 /* -------------------------------------------------------------------------- */
+/* 8F. 25s Skip-or-Solve Instinct Cache & Sessions (via /api/db)              */
+/* -------------------------------------------------------------------------- */
+export const INSTINCT_SESSIONS_UPDATED_EVENT = 'apnanil:instinct-sessions-updated';
+
+function emitInstinctSessionsUpdated(records: InstinctSessionRecord[]): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(
+    new CustomEvent<InstinctSessionRecord[]>(INSTINCT_SESSIONS_UPDATED_EVENT, {
+      detail: records,
+    })
+  );
+}
+
+export async function loadInstinctCache(
+  uid?: string
+): Promise<Record<string, InstinctEvaluation>> {
+  const local = safeReadLocal<Record<string, InstinctEvaluation>>(
+    KEYS.INSTINCT_CACHE,
+    {}
+  );
+  if (!uid || !uid.trim()) return local;
+
+  try {
+    const docs = await dbListCollection<InstinctEvaluation>(
+      `users/${uid}/instinctCache`
+    );
+    if (docs === null) return local;
+    const merged: Record<string, InstinctEvaluation> = {};
+    docs.forEach((d) => {
+      const qId = String(d.questionId || (d as unknown as { id?: string }).id || '');
+      if (!qId) return;
+      merged[qId] = {
+        ...d,
+        questionId: qId,
+        cachedAt: toIsoString(d.cachedAt),
+      };
+    });
+    safeWriteLocal(KEYS.INSTINCT_CACHE, merged);
+    return merged;
+  } catch (err) {
+    reportFirestoreError(err, 'loadInstinctCache');
+  }
+  return local;
+}
+
+export async function saveInstinctEvaluation(
+  ev: InstinctEvaluation,
+  uid?: string
+): Promise<Record<string, InstinctEvaluation>> {
+  const current = safeReadLocal<Record<string, InstinctEvaluation>>(
+    KEYS.INSTINCT_CACHE,
+    {}
+  );
+  const next = { ...current, [ev.questionId]: ev };
+  safeWriteLocal(KEYS.INSTINCT_CACHE, next);
+
+  const safeId = toSafePyqDocId(ev.questionId);
+  if (uid && uid.trim() && safeId) {
+    try {
+      await dbSetDoc(`users/${uid}/instinctCache/${safeId}`, { ...ev }, true);
+    } catch (err) {
+      reportFirestoreError(err, 'saveInstinctEvaluation');
+    }
+  }
+  return next;
+}
+
+export async function loadInstinctSessions(
+  uid?: string
+): Promise<InstinctSessionRecord[]> {
+  const local = sortByDateDesc(
+    safeReadLocal<InstinctSessionRecord[]>(KEYS.INSTINCT_SESSIONS, [])
+  );
+  if (!uid || !uid.trim()) return local;
+
+  try {
+    const docs = await dbListCollection<InstinctSessionRecord>(
+      `users/${uid}/instinctSessions`
+    );
+    if (docs === null) return local;
+    const items = sortByDateDesc(
+      docs.map((d) => ({
+        ...d,
+        createdAt: toIsoString(d.createdAt),
+      }))
+    );
+    safeWriteLocal(KEYS.INSTINCT_SESSIONS, items);
+    return items;
+  } catch (err) {
+    reportFirestoreError(err, 'loadInstinctSessions');
+  }
+  return local;
+}
+
+export async function saveInstinctSession(
+  session: InstinctSessionRecord,
+  uid?: string
+): Promise<InstinctSessionRecord[]> {
+  const current = safeReadLocal<InstinctSessionRecord[]>(KEYS.INSTINCT_SESSIONS, []);
+  const next = sortByDateDesc([
+    session,
+    ...current.filter((s) => s.id !== session.id),
+  ]).slice(0, 40);
+  safeWriteLocal(KEYS.INSTINCT_SESSIONS, next);
+  emitInstinctSessionsUpdated(next);
+
+  const safeId = toSafePyqDocId(session.id);
+  if (uid && uid.trim() && safeId) {
+    try {
+      await dbSetDoc(
+        `users/${uid}/instinctSessions/${safeId}`,
+        { ...session },
+        true
+      );
+      void invalidateServerMemoryCacheClient();
+    } catch (err) {
+      reportFirestoreError(err, 'saveInstinctSession');
+    }
+  }
+  return next;
+}
+
+/* -------------------------------------------------------------------------- */
+/* 8B. Cached PYQ Mutations (users/{uid}/pyqMutations/{cacheKey})             */
 export async function loadPyqMutations(
   uid?: string
 ): Promise<Record<string, MutatedPyqResult>> {
@@ -1777,6 +1906,9 @@ export async function resetAllUserProgress(
   safeWriteLocal(KEYS.DISTRACTOR_CACHE, {});
   safeWriteLocal(KEYS.TRAPS, []);
   emitTrapsUpdated([]);
+  safeWriteLocal(KEYS.INSTINCT_CACHE, {});
+  safeWriteLocal(KEYS.INSTINCT_SESSIONS, []);
+  emitInstinctSessionsUpdated([]);
   safeWriteLocal(KEYS.JOBS, []);
   safeWriteLocal(KEYS.CHATS, []);
   safeWriteLocal(KEYS.AI_MEMORY, emptyAiMemory());
@@ -1792,6 +1924,8 @@ export async function resetAllUserProgress(
       'completedPyqs',
       'distractorCache',
       'traps',
+      'instinctCache',
+      'instinctSessions',
       'jobs',
       'chats',
       'aiMemory',

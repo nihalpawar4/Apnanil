@@ -1,3 +1,4 @@
+import { fetchWithFirebaseAuth } from './authHeaders';
 import {
   GlobalSubqBatchPool,
   PoolTaskError,
@@ -142,10 +143,9 @@ export async function runWaveTestGeneration(params: {
 
     let res: Response;
     try {
-      res = await fetch('/api/ai/generate-batch', {
+      res = await fetchWithFirebaseAuth('/api/ai/generate-batch', {
         method: 'POST',
         signal: reqController.signal,
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           slots,
           testId,

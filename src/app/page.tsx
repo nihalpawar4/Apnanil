@@ -5,6 +5,7 @@ import { CheckCircle2, Loader2, ArrowRight, X, Sparkles } from 'lucide-react';
 import {
   AiReturnTarget,
   AppTab,
+  InstinctDrillCard,
   PendingAiQuestion,
   Question,
   TestAttempt,
@@ -33,6 +34,7 @@ import {
 } from '@/components/ExamArenaView';
 import { ReviewReportView } from '@/components/ReviewReportView';
 import { PyqSubmittedView } from '@/components/PyqSubmittedView';
+import { InstinctDrillView } from '@/components/InstinctDrillView';
 import { AvatarPickerModal } from '@/components/AvatarPickerModal';
 import {
   AddSkillModal,
@@ -106,6 +108,12 @@ export default function ApnaNilPage() {
   >(null);
   const [reviewTestId, setReviewTestId] = useState<string | null>(null);
   const [reviewQuestionIndex, setReviewQuestionIndex] = useState<number>(0);
+  const [instinctSession, setInstinctSession] = useState<{
+    runId: number;
+    subjectLabel: string;
+    sourceKind: 'gater_pyqs' | 'ai_iitm';
+    cards: InstinctDrillCard[];
+  } | null>(null);
 
   // Modals
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -399,6 +407,28 @@ export default function ApnaNilPage() {
     );
   }
 
+  if (instinctSession) {
+    return (
+      <InstinctDrillView
+        key={instinctSession.runId}
+        uid={firebaseUser.uid}
+        subjectLabel={instinctSession.subjectLabel}
+        sourceKind={instinctSession.sourceKind}
+        cards={instinctSession.cards}
+        onClose={() => {
+          setInstinctSession(null);
+          setTestsSubTab('create');
+          setActiveTab('tests');
+        }}
+        onRestartDrill={() => {
+          setInstinctSession(null);
+          setTestsSubTab('create');
+          setActiveTab('tests');
+        }}
+      />
+    );
+  }
+
   const activeReviewAttempt = reviewTestId
     ? tests.find((t) => t.id === reviewTestId) || null
     : null;
@@ -665,6 +695,14 @@ export default function ApnaNilPage() {
               setReviewTestId(tid);
             }}
             onRetakeWrong={handleRetakeWrong}
+            onLaunchInstinctDrill={(cfg) =>
+              setInstinctSession({
+                runId: Date.now(),
+                subjectLabel: cfg.subjectLabel,
+                sourceKind: cfg.sourceKind,
+                cards: cfg.cards,
+              })
+            }
           />
         )}
 
@@ -781,6 +819,7 @@ export default function ApnaNilPage() {
           await resetAllProgress();
           setReviewTestId(null);
           setSubmittedConfirmTestId(null);
+          setInstinctSession(null);
           setActiveTab('home');
         }}
         onSignOut={handleSignOut}

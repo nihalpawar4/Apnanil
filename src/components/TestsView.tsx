@@ -20,9 +20,13 @@ import {
   X,
   AlertTriangle,
   Flame,
+  Zap,
 } from 'lucide-react';
 import {
   EliteModeKind,
+  InstinctDrillCard,
+  InstinctSessionRecord,
+  Question,
   QuestionType,
   TestAttempt,
   TestConfig,
@@ -30,6 +34,10 @@ import {
   TrapRecord,
 } from '@/types';
 import { GATE_CSE_2027_SUBJECTS } from '@/data/gateSyllabus';
+import { fetchWithFirebaseAuth } from '@/lib/authHeaders';
+import { loadGateRPyqs } from '@/lib/pyqLoader';
+import { sampleInstinctPyqCards } from '@/lib/instinctHelper';
+import { buildTestBlueprint } from '@/lib/testBlueprint';
 import {
   formatTimerMMSS,
   isKeyPendingQuestion,
@@ -37,8 +45,10 @@ import {
 } from '@/lib/scoring';
 import {
   COMPLETED_PYQS_UPDATED_EVENT,
+  INSTINCT_SESSIONS_UPDATED_EVENT,
   TRAPS_UPDATED_EVENT,
   loadAndSyncTraps,
+  loadInstinctSessions,
 } from '@/lib/storageService';
 import { buildCureTrapsTestConfig } from '@/lib/trapTracker';
 import { useBackgroundJobs } from '@/context/BackgroundJobsContext';
@@ -47,6 +57,11 @@ interface TestsViewProps {
   initialSubTab?: 'create' | 'in_progress' | 'past' | 'bank' | 'review';
   onOpenReview: (testId: string) => void;
   onRetakeWrong: (attempt: TestAttempt) => void;
+  onLaunchInstinctDrill?: (params: {
+    subjectLabel: string;
+    sourceKind: 'gater_pyqs' | 'ai_iitm';
+    cards: InstinctDrillCard[];
+  }) => void;
 }
 
 const PRESET_COUNTS = [5, 15, 30, 65] as const;
@@ -103,6 +118,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
   initialSubTab = 'create',
   onOpenReview,
   onRetakeWrong,
+  onLaunchInstinctDrill,
 }) => {
   const {
     uid,
@@ -125,12 +141,21 @@ export const TestsView: React.FC<TestsViewProps> = ({
   } = useBackgroundJobs();
 
   const [traps, setTraps] = useState<TrapRecord[]>([]);
+  const [instinctSessions, setInstinctSessions] = useState<
+    InstinctSessionRecord[]
+  >([]);
 
   useEffect(() => {
     let active = true;
     const syncNow = async () => {
-      const synced = await loadAndSyncTraps({ uid, tests, notes });
-      if (active) setTraps(synced);
+      const [syncedTraps, loadedInstinct] = await Promise.all([
+        loadAndSyncTraps({ uid, tests, notes }),
+        loadInstinctSessions(uid),
+      ]);
+      if (active) {
+        setTraps(syncedTraps);
+        setInstinctSessions(loadedInstinct);
+      }
     };
     void syncNow();
 
@@ -142,12 +167,22 @@ export const TestsView: React.FC<TestsViewProps> = ({
     const onPyqUpdated = () => {
       void syncNow();
     };
+    const onInstinctUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<InstinctSessionRecord[]>)?.detail;
+      if (Array.isArray(detail)) setInstinctSessions(detail);
+      else void syncNow();
+    };
     window.addEventListener(TRAPS_UPDATED_EVENT, onTrapsUpdated);
     window.addEventListener(COMPLETED_PYQS_UPDATED_EVENT, onPyqUpdated);
+    window.addEventListener(INSTINCT_SESSIONS_UPDATED_EVENT, onInstinctUpdated);
     return () => {
       active = false;
       window.removeEventListener(TRAPS_UPDATED_EVENT, onTrapsUpdated);
       window.removeEventListener(COMPLETED_PYQS_UPDATED_EVENT, onPyqUpdated);
+      window.removeEventListener(
+        INSTINCT_SESSIONS_UPDATED_EVENT,
+        onInstinctUpdated
+      );
     };
   }, [uid, tests, notes]);
 
@@ -164,8 +199,17 @@ export const TestsView: React.FC<TestsViewProps> = ({
     mapSubTab(initialSubTab)
   );
 
-  // Selected Mode across 5 modes (Standard + 4 Elite Drills)
-  const [drillKind, setDrillKind] = useState<EliteModeKind>('standard');
+  // Selected Mode across Standard, 4 Elite Drills, Cure My Traps, and 25s Instinct Trainer
+  const [drillKind, setDrillKind] = useState<EliteModeKind | 'instinct_25s'>(
+    'standard'
+  );
+  const [instinctSubject, setInstinctSubject] = useState('Mixed GATE CSE');
+  const [instinctCount, setInstinctCount] = useState<5 | 10>(5);
+  const [instinctSource, setInstinctSource] = useState<'gater_pyqs' | 'ai_iitm'>(
+    'gater_pyqs'
+  );
+  const [launchingInstinct, setLaunchingInstinct] = useState(false);
+  const [instinctError, setInstinctError] = useState<string | null>(null);
 
   // Standard / Topic / Subject builder state
   const [builderMode, setBuilderMode] = useState<
@@ -229,8 +273,9 @@ export const TestsView: React.FC<TestsViewProps> = ({
     setCountInput(String(clamped));
   };
 
-  const handleSelectDrillKind = (kind: EliteModeKind) => {
+  const handleSelectDrillKind = (kind: EliteModeKind | 'instinct_25s') => {
     setDrillKind(kind);
+    setInstinctError(null);
     if (kind === 'standard') {
       setValidCount(10);
       if (subject.includes('Mixed')) setSubject('Operating Systems');
@@ -257,6 +302,98 @@ export const TestsView: React.FC<TestsViewProps> = ({
       setMix(['MCQ', 'MSQ', 'NAT']);
       setQuestionCount(5);
       setCountInput('5');
+    }
+  };
+
+  const handleLaunchInstinctDrill = async () => {
+    if (launchingInstinct) return;
+    setLaunchingInstinct(true);
+    setInstinctError(null);
+    try {
+      if (instinctSource === 'gater_pyqs') {
+        const allPyqs = await loadGateRPyqs(false);
+        const cards = sampleInstinctPyqCards({
+          pyqs: allPyqs,
+          subject: instinctSubject,
+          count: instinctCount,
+        });
+        if (cards.length === 0) {
+          setInstinctError('PYQ archive is still syncing — tap Sync in PYQs or try IITM AI Mix.');
+          return;
+        }
+        onLaunchInstinctDrill?.({
+          subjectLabel: instinctSubject,
+          sourceKind: 'gater_pyqs',
+          cards,
+        });
+        return;
+      }
+
+      const slots = buildTestBlueprint({
+        mode: 'Subject-Wise',
+        eliteMode: 'standard',
+        title: `25s Instinct (${instinctCount}Q)`,
+        subject:
+          instinctSubject === 'Mixed GATE CSE'
+            ? 'All Subjects (Full Mock)'
+            : instinctSubject,
+        topic: '2-Mark IIT Madras Analytical Mix',
+        difficulty: 'IIT Tough (AIR 1–10)',
+        questionCount: instinctCount,
+        questionMix: ['MCQ', 'MSQ', 'NAT'],
+        durationMinutes: 15,
+      }).map((s) => ({ ...s, marks: 2 as const }));
+
+      const chunks = [];
+      for (let i = 0; i < slots.length; i += 3) {
+        chunks.push(slots.slice(i, i + 3));
+      }
+
+      const gathered: Question[] = [];
+      for (const batchSlots of chunks) {
+        const res = await fetchWithFirebaseAuth('/api/ai/generate-batch', {
+          method: 'POST',
+          body: JSON.stringify({
+            slots: batchSlots,
+            testId: `instinct_ai_${Date.now()}`,
+            difficulty: 'IIT Tough (AIR 1–10)',
+            avoidStems: gathered.map((q) => q.question).slice(-8),
+          }),
+        });
+        const data = (await res.json()) as {
+          questions?: Question[];
+          error?: string;
+        };
+        if (!res.ok || !Array.isArray(data.questions)) {
+          throw new Error(data.error || `HTTP ${res.status} generating AI cards.`);
+        }
+        gathered.push(...data.questions);
+      }
+
+      const cards: InstinctDrillCard[] = gathered.slice(0, instinctCount).map((q, i) => ({
+        id: q.id || `instinct_ai_${i}`,
+        title: `IITM Mix Q${i + 1}`,
+        subject: q.subject,
+        marks: q.marks,
+        questionType: q.type,
+        questionContent: q.question,
+        isHtml: false,
+        options: q.options,
+      }));
+      if (cards.length === 0) {
+        throw new Error('No AI drill cards generated — retry or use Instant PYQs.');
+      }
+      onLaunchInstinctDrill?.({
+        subjectLabel: instinctSubject,
+        sourceKind: 'ai_iitm',
+        cards,
+      });
+    } catch (err) {
+      setInstinctError(
+        err instanceof Error ? err.message : 'Unable to start 25s drill right now.'
+      );
+    } finally {
+      setLaunchingInstinct(false);
     }
   };
 
@@ -784,6 +921,45 @@ export const TestsView: React.FC<TestsViewProps> = ({
               </div>
               {drillKind === 'cure_traps' && <Check className="w-4 h-4 shrink-0" />}
             </button>
+
+            {/* 25-Second Skip or Solve Exam Temperament Trainer */}
+            <button
+              type="button"
+              onClick={() => handleSelectDrillKind('instinct_25s')}
+              className={`w-full p-3 rounded-2xl border text-left flex items-center justify-between gap-2 transition-all ${
+                drillKind === 'instinct_25s'
+                  ? 'bg-[#0E0E12] text-white border-[#0E0E12]'
+                  : 'bg-[#F6F7FB] text-[#0E0E12] border-transparent hover:bg-[#EBF4FF]'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Zap
+                  className={`w-4 h-4 shrink-0 ${
+                    drillKind === 'instinct_25s' ? 'text-[#86EFAC]' : 'text-[#3A42F8]'
+                  }`}
+                />
+                <div className="min-w-0">
+                  <p className="text-[13px] font-bold truncate">
+                    Skip or Solve (25s)
+                  </p>
+                  <p
+                    className={`text-[11px] truncate tabular-nums ${
+                      drillKind === 'instinct_25s'
+                        ? 'text-white/75'
+                        : 'text-[#84889C]'
+                    }`}
+                  >
+                    Round-1 Temperament ·{' '}
+                    {instinctSessions.length > 0
+                      ? `${instinctSessions.length} drills · Latest ${instinctSessions[0].instinctAccuracyPct}%`
+                      : 'Instant PYQs or IITM Mix'}
+                  </p>
+                </div>
+              </div>
+              {drillKind === 'instinct_25s' && (
+                <Check className="w-4 h-4 shrink-0" />
+              )}
+            </button>
           </div>
 
           {/* Builder Form Card */}
@@ -1151,8 +1327,89 @@ export const TestsView: React.FC<TestsViewProps> = ({
               </div>
             )}
 
+            {/* 25-SECOND SKIP OR SOLVE SETUP CONTROLS */}
+            {drillKind === 'instinct_25s' && (
+              <div className="space-y-3">
+                <div>
+                  <label className="text-[12px] font-semibold text-[#84889C] block mb-1">
+                    Subject Pool
+                  </label>
+                  <select
+                    value={instinctSubject}
+                    onChange={(e) => setInstinctSubject(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl bg-[#F4F5FA] text-[13px] font-semibold text-[#0E0E12] outline-none"
+                  >
+                    <option value="Mixed GATE CSE">Mixed GATE CSE (All 12)</option>
+                    {GATE_CSE_2027_SUBJECTS.map((s) => (
+                      <option key={s.id} value={s.name}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[12px] font-semibold text-[#84889C] block mb-1">
+                    Question Source
+                  </label>
+                  <div className="bg-[#F4F5FA] p-1 rounded-2xl grid grid-cols-2 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setInstinctSource('gater_pyqs')}
+                      className={`h-9 rounded-xl text-[11.5px] font-semibold transition-all ${
+                        instinctSource === 'gater_pyqs'
+                          ? 'bg-white text-[#0E0E12] shadow-sm'
+                          : 'text-[#62667A]'
+                      }`}
+                    >
+                      Real GateR PYQs (&lt;1s)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setInstinctSource('ai_iitm')}
+                      className={`h-9 rounded-xl text-[11.5px] font-semibold transition-all ${
+                        instinctSource === 'ai_iitm'
+                          ? 'bg-white text-[#0E0E12] shadow-sm'
+                          : 'text-[#62667A]'
+                      }`}
+                    >
+                      Fresh 2M IITM AI Mix
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-semibold text-[#84889C]">
+                    Round Cards
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5 w-36">
+                    {([5, 10] as const).map((cnt) => (
+                      <button
+                        key={cnt}
+                        type="button"
+                        onClick={() => setInstinctCount(cnt)}
+                        className={`h-9 rounded-xl text-[12px] font-bold transition-colors ${
+                          instinctCount === cnt
+                            ? 'bg-[#0E0E12] text-white'
+                            : 'bg-[#F4F5FA] text-[#2B2D38]'
+                        }`}
+                      >
+                        {cnt} Cards
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {instinctError && (
+                  <p className="text-[12px] font-semibold text-[#9F1764] bg-[#FCECF4] rounded-xl px-3 py-2">
+                    {instinctError}
+                  </p>
+                )}
+              </div>
+            )}
+
             {/* Shared Count & Timer Controls */}
-            {drillKind !== 'cure_traps' && (
+            {drillKind !== 'cure_traps' && drillKind !== 'instinct_25s' && (
               <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <label
@@ -1234,8 +1491,10 @@ export const TestsView: React.FC<TestsViewProps> = ({
               </div>
             )}
 
-            {/* Format Controls (hidden in NAT-only Precision mode) */}
-            {drillKind !== 'nat_precision' && drillKind !== 'step_lock' && (
+            {/* Format Controls (hidden in NAT-only, Step-Lock, or 25s Instinct mode) */}
+            {drillKind !== 'nat_precision' &&
+              drillKind !== 'step_lock' &&
+              drillKind !== 'instinct_25s' && (
               <div className="space-y-1.5">
                 <label className="text-[12px] font-semibold text-[#84889C] block">
                   Question Format
@@ -1270,19 +1529,40 @@ export const TestsView: React.FC<TestsViewProps> = ({
               </div>
             )}
 
-            <button
-              type="button"
-              disabled={drillKind === 'cure_traps' && activeTraps.length === 0}
-              onClick={handleLaunchTest}
-              className="w-full h-12 rounded-2xl bg-[#0B0B0F] text-white font-semibold text-[14px] flex items-center justify-center gap-2 active:scale-[0.99] transition-transform disabled:opacity-40"
-            >
-              <Play className="w-4 h-4 fill-white" />
-              {drillKind === 'cure_traps'
-                ? activeTraps.length === 0
-                  ? 'No Traps Logged Yet'
-                  : `Start Cure My Traps (${questionCount >= 8 ? 10 : 5}Q)`
-                : `Launch ${questionCount}-Q Exam (${untimed ? 'Untimed' : `${computedMinutes}m`})`}
-            </button>
+            {drillKind === 'instinct_25s' ? (
+              <button
+                type="button"
+                disabled={launchingInstinct}
+                onClick={handleLaunchInstinctDrill}
+                className="w-full h-12 rounded-2xl bg-[#0B0B0F] text-white font-semibold text-[14px] flex items-center justify-center gap-2 active:scale-[0.99] transition-transform disabled:opacity-60"
+              >
+                {launchingInstinct ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Preparing {instinctCount} Cards...
+                  </>
+                ) : (
+                  <>
+                    <Zap className="w-4 h-4 text-[#86EFAC]" />
+                    Start 25s Skip-or-Solve ({instinctCount} Cards)
+                  </>
+                )}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={drillKind === 'cure_traps' && activeTraps.length === 0}
+                onClick={handleLaunchTest}
+                className="w-full h-12 rounded-2xl bg-[#0B0B0F] text-white font-semibold text-[14px] flex items-center justify-center gap-2 active:scale-[0.99] transition-transform disabled:opacity-40"
+              >
+                <Play className="w-4 h-4 fill-white" />
+                {drillKind === 'cure_traps'
+                  ? activeTraps.length === 0
+                    ? 'No Traps Logged Yet'
+                    : `Start Cure My Traps (${questionCount >= 8 ? 10 : 5}Q)`
+                  : `Launch ${questionCount}-Q Exam (${untimed ? 'Untimed' : `${computedMinutes}m`})`}
+              </button>
+            )}
           </div>
 
           {drillKind === 'standard' && questionBank.length > 0 && (

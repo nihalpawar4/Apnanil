@@ -10,6 +10,7 @@ import {
   AiMemoryDocument,
   AiMemorySessionSummary,
   CompletedPyqRecord,
+  InstinctSessionRecord,
   MasteryStage,
   Question,
   SavedNote,
@@ -79,6 +80,7 @@ export function buildStudentMemorySnapshotFromRecords(params: {
   chats: Array<{ id: string; title?: string; subject?: string; lastMessagePreview?: string; updatedAt?: string }>;
   aiMemory: AiMemoryDocument;
   completedPyqs?: CompletedPyqRecord[];
+  instinctSessions?: InstinctSessionRecord[];
 }): StudentLiveMemorySnapshot {
   const profile = params.profileData || {};
   const completedTests = [...params.tests]
@@ -287,6 +289,42 @@ export function buildStudentMemorySnapshotFromRecords(params: {
     lines.push(`Bookmarked PYQ Focus: ${pyqBreakdown}`);
   }
 
+  const instinctSessionsList = Array.isArray(params.instinctSessions)
+    ? params.instinctSessions
+    : [];
+  if (instinctSessionsList.length > 0) {
+    const avgInstinctAcc = Math.round(
+      instinctSessionsList.reduce(
+        (sum, s) => sum + (Number(s.instinctAccuracyPct) || 0),
+        0
+      ) / instinctSessionsList.length
+    );
+    const totalMinSaved =
+      Math.round(
+        instinctSessionsList.reduce(
+          (sum, s) => sum + (Number(s.estimatedMinutesSaved) || 0),
+          0
+        ) * 10
+      ) / 10;
+    const totalOver = instinctSessionsList.reduce(
+      (sum, s) => sum + (Number(s.overCommitCount) || 0),
+      0
+    );
+    const totalCautious = instinctSessionsList.reduce(
+      (sum, s) => sum + (Number(s.tooCautiousCount) || 0),
+      0
+    );
+    const tendency =
+      totalOver > totalCautious
+        ? `tends to over-commit on slow traps (${totalOver}x)`
+        : totalCautious > totalOver
+          ? `tends to be too cautious / skip solvable Qs (${totalCautious}x)`
+          : 'balanced Round-1 judgment';
+    lines.push(
+      `Instinct Drills (${instinctSessionsList.length}): ${avgInstinctAcc}% avg accuracy, ${totalMinSaved >= 0 ? `+${totalMinSaved}` : totalMinSaved}m saved (${tendency})`
+    );
+  }
+
   if (completedPyqsList.length > 0) {
     const pyqCorrect = completedPyqsList.filter((p) => p.isCorrect === true).length;
     const pyqWrong = completedPyqsList.filter((p) => p.isCorrect === false).length;
@@ -346,6 +384,7 @@ export function buildStudentMemorySnapshotFromRecords(params: {
     facts.length > 0 ||
     solvedPyqCount > 0 ||
     completedPyqsList.length > 0 ||
+    instinctSessionsList.length > 0 ||
     touchedSubtopics > 0 ||
     sessionLines.length > 0;
 
@@ -491,6 +530,7 @@ export async function buildLiveStudentContext(
       memSnap,
       chatsSnap,
       completedPyqsSnap,
+      instinctSnap,
     ] = await Promise.all([
       db.doc(`users/${uid}/profile/main`).get(),
       db.collection(`users/${uid}/tests`).get(),
@@ -500,6 +540,7 @@ export async function buildLiveStudentContext(
       db.doc(`users/${uid}/aiMemory/main`).get(),
       db.collection(`users/${uid}/chats`).limit(12).get(),
       db.collection(`users/${uid}/completedPyqs`).get(),
+      db.collection(`users/${uid}/instinctSessions`).get(),
     ]);
 
     const profileData = profileSnap.exists
@@ -559,6 +600,25 @@ export async function buildLiveStudentContext(
       };
     });
 
+    const instinctSessions: InstinctSessionRecord[] = instinctSnap.docs.map((d) => {
+      const data = d.data() as Partial<InstinctSessionRecord>;
+      return {
+        id: String(data.id || d.id),
+        subject: String(data.subject || 'Mixed GATE CSE'),
+        source: data.source === 'ai_iitm' ? 'ai_iitm' : 'gater_pyqs',
+        totalCards: Number(data.totalCards) || 0,
+        correctCalls: Number(data.correctCalls) || 0,
+        instinctAccuracyPct: Number(data.instinctAccuracyPct) || 0,
+        trapAvoidancePct: Number(data.trapAvoidancePct) || 0,
+        estimatedMinutesSaved: Number(data.estimatedMinutesSaved) || 0,
+        overCommitCount: Number(data.overCommitCount) || 0,
+        tooCautiousCount: Number(data.tooCautiousCount) || 0,
+        timedOutCount: Number(data.timedOutCount) || 0,
+        cards: Array.isArray(data.cards) ? data.cards : [],
+        createdAt: String(data.createdAt || ''),
+      };
+    });
+
     const snapshot = buildStudentMemorySnapshotFromRecords({
       profileData,
       tests,
@@ -568,6 +628,7 @@ export async function buildLiveStudentContext(
       chats,
       aiMemory,
       completedPyqs,
+      instinctSessions,
     });
 
     memoryCache.set(uid, {

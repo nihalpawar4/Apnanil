@@ -405,6 +405,70 @@ export interface CompletedPyqRecord {
   attempts: number;
 }
 
+export type InstinctDecision =
+  | 'solve_now'
+  | 'round_2'
+  | 'hard_skip'
+  | 'timed_out';
+
+export interface InstinctEvaluation {
+  questionId: string;
+  recommendedCall: 'solve_now' | 'round_2' | 'hard_skip';
+  estimatedSolveTimeSec: number;
+  timeToMarksVerdict: string;
+  thirtySecondShortcut: string;
+  redFlagsToSpot: string;
+  verifiedAnswer?: string | string[];
+  solutionPreview?: string;
+  cachedAt: string;
+}
+
+export interface InstinctDrillCard {
+  id: string;
+  title: string;
+  subject: string;
+  year?: number;
+  marks: 1 | 2;
+  questionType: QuestionType;
+  questionContent: string;
+  isHtml?: boolean;
+  options?: string[];
+  link?: string;
+}
+
+export interface InstinctDrillCardResult {
+  questionId: string;
+  subject: string;
+  marks: 1 | 2;
+  questionType: QuestionType;
+  userCall: InstinctDecision;
+  recommendedCall: 'solve_now' | 'round_2' | 'hard_skip';
+  decisionTimeSec: number;
+  estimatedSolveTimeSec: number;
+  verdictLabel:
+    | 'Spot-On Call'
+    | 'Over-Committed Trap'
+    | 'Too Cautious'
+    | 'Timed Out';
+  minutesSaved: number;
+}
+
+export interface InstinctSessionRecord {
+  id: string;
+  subject: string;
+  source: 'gater_pyqs' | 'ai_iitm';
+  totalCards: number;
+  correctCalls: number;
+  instinctAccuracyPct: number;
+  trapAvoidancePct: number;
+  estimatedMinutesSaved: number;
+  overCommitCount: number;
+  tooCautiousCount: number;
+  timedOutCount: number;
+  cards: InstinctDrillCardResult[];
+  createdAt: string;
+}
+
 export type AppTab = 'home' | 'tests' | 'pyqs' | 'ai' | 'vault';
 
 export type BackgroundJobType =

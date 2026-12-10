@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getAdminAuth, isAdminConfigured } from '@/lib/firebaseAdmin';
 import {
   IITM_2027_CALC_PREFIX,
   sampleRealPyqSeeds,
@@ -313,6 +314,29 @@ function buildCompactModeDirective(
 
 export async function POST(req: NextRequest) {
   try {
+    const authHeader =
+      req.headers.get('authorization') ||
+      req.headers.get('Authorization') ||
+      '';
+    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+
+    if (isAdminConfigured()) {
+      if (!token) {
+        return NextResponse.json(
+          { error: 'Missing Firebase auth token' },
+          { status: 401 }
+        );
+      }
+      try {
+        await getAdminAuth().verifyIdToken(token);
+      } catch {
+        return NextResponse.json(
+          { error: 'Session expired — refreshing...' },
+          { status: 401 }
+        );
+      }
+    }
+
     const body = (await req.json()) as GenerateMicroBatchRequest;
     const rawSlots = Array.isArray(body.slots) ? body.slots.slice(0, 5) : [];
     if (rawSlots.length === 0) {

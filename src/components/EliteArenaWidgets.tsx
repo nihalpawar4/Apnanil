@@ -16,6 +16,7 @@ import {
   diagnoseNatAnswer,
   evaluateCounterexampleInput,
 } from '@/lib/scoring';
+import { fetchWithFirebaseAuth } from '@/lib/authHeaders';
 import { MathContent } from './MathContent';
 
 interface StepLockCheckpointPanelProps {
@@ -237,9 +238,8 @@ export const CounterexampleQuickInput: React.FC<
 
     setChecking(true);
     try {
-      const res = await fetch('/api/ai/elite-drill', {
+      const res = await fetchWithFirebaseAuth('/api/ai/elite-drill', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'verify_counterexample',
           claim: question.claimStatement || question.question,

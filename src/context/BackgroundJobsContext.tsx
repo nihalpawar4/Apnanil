@@ -422,9 +422,8 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
       );
 
       try {
-        const res = await fetch('/api/ai/solve-pyq', {
+        const res = await fetchWithFirebaseAuth('/api/ai/solve-pyq', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             pyqId: params.id,
             title: params.title,
