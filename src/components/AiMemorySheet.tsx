@@ -17,6 +17,7 @@ import {
   loadAiMemory,
   saveAiMemory,
 } from '@/lib/storageService';
+import { useToast } from '@/context/ToastContext';
 
 interface AiMemorySheetProps {
   open: boolean;
@@ -36,6 +37,8 @@ export const AiMemorySheet: React.FC<AiMemorySheetProps> = ({
   const [saving, setSaving] = useState(false);
   const [newFactInput, setNewFactInput] = useState('');
   const [confirmClear, setConfirmClear] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+  const { showToast } = useToast();
 
   useEffect(() => {
     if (!open) {
@@ -60,7 +63,11 @@ export const AiMemorySheet: React.FC<AiMemorySheetProps> = ({
 
   const handleAddFact = async () => {
     const text = newFactInput.trim();
-    if (!text || saving) return;
+    if (saving) return;
+    if (!text) {
+      showToast('Enter a memory note first', 'info');
+      return;
+    }
     setSaving(true);
     try {
       const deduped = [
@@ -79,6 +86,9 @@ export const AiMemorySheet: React.FC<AiMemorySheetProps> = ({
       setMemory(updated);
       onCountChange?.(updated.facts.length);
       setNewFactInput('');
+      setJustSaved(true);
+      showToast('Memory saved', 'success');
+      window.setTimeout(() => setJustSaved(false), 1200);
     } finally {
       setSaving(false);
     }
@@ -98,6 +108,7 @@ export const AiMemorySheet: React.FC<AiMemorySheetProps> = ({
       );
       setMemory(updated);
       onCountChange?.(updated.facts.length);
+      showToast('Memory removed', 'info');
     } finally {
       setSaving(false);
     }
@@ -111,6 +122,7 @@ export const AiMemorySheet: React.FC<AiMemorySheetProps> = ({
       setMemory(updated);
       onCountChange?.(0);
       setConfirmClear(false);
+      showToast('Memory cleared', 'info');
     } finally {
       setSaving(false);
     }
@@ -183,12 +195,25 @@ export const AiMemorySheet: React.FC<AiMemorySheetProps> = ({
                 />
                 <button
                   type="button"
-                  disabled={!newFactInput.trim() || saving}
+                  disabled={saving}
                   onClick={() => void handleAddFact()}
-                  className="h-10 px-3.5 rounded-xl bg-[#0B0B0F] text-white text-[12px] font-bold inline-flex items-center gap-1 shrink-0 disabled:opacity-50"
+                  className={`h-10 px-3.5 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[12px] font-bold inline-flex items-center gap-1 shrink-0 disabled:opacity-50 ui-press ${
+                    !newFactInput.trim() ? 'opacity-50' : ''
+                  }`}
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  Save
+                  {saving ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      Saving...
+                    </>
+                  ) : justSaved ? (
+                    'Saved ✓'
+                  ) : (
+                    <>
+                      <Plus className="w-3.5 h-3.5" />
+                      Save
+                    </>
+                  )}
                 </button>
               </div>
             </div>

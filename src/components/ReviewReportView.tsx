@@ -49,6 +49,8 @@ import {
   cacheVerificationOnAttempt,
 } from '@/lib/keyVerifyHelper';
 import { fetchWithFirebaseAuth } from '@/lib/authHeaders';
+import { useActivityTracker } from '@/context/ActivityTrackerContext';
+import { useToast } from '@/context/ToastContext';
 import { ApnaNilAvatar } from './ApnaNilAvatar';
 import { MathMarkdown } from './MathMarkdown';
 import { MathContent } from './MathContent';
@@ -102,6 +104,8 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
   const [distractorTarget, setDistractorTarget] =
     useState<DistractorTargetQuestion | null>(null);
   const [traceTarget, setTraceTarget] = useState<TraceCodeTarget | null>(null);
+  const { startActivity, completeActivity, failActivity } = useActivityTracker();
+  const { showToast } = useToast();
 
   useEffect(() => {
     setQIdx(initialQuestionIndex ?? 0);
@@ -121,8 +125,13 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
 
   const handleRunBlindKeyVerify = async () => {
     if (!currentQ || verifyingQId) return;
+    const targetIdx = qIdx;
     setVerifyingQId(currentQ.id);
     setVerifyError(null);
+    const actId = startActivity({
+      kind: 'verify_key',
+      title: `Double-checking Q${targetIdx + 1} key...`,
+    });
     try {
       const res = await fetchWithFirebaseAuth('/api/ai/verify-key', {
         method: 'POST',
@@ -143,9 +152,11 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
         error?: string;
       };
       if (!res.ok || !data.verification) {
-        setVerifyError(
-          data.error || `Verification failed (HTTP ${res.status})`
-        );
+        const msg = data.error || `Verification failed (HTTP ${res.status})`;
+        setVerifyError(msg);
+        failActivity(actId, msg, {
+          onRetry: () => void handleRunBlindKeyVerify(),
+        });
         return;
       }
 
@@ -158,12 +169,25 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
       if (data.verification.status === 'corrected') {
         setExpandedDerivationQId(currentQ.id);
       }
+      completeActivity(actId, {
+        title:
+          data.verification.status === 'corrected'
+            ? `Q${targetIdx + 1} Key Discrepancy Found`
+            : `Q${targetIdx + 1} Key Verified ✓`,
+        onOpen: () => {
+          setQIdx(targetIdx);
+          setExpandedDerivationQId(currentQ.id);
+        },
+      });
     } catch (err) {
-      setVerifyError(
+      const msg =
         err instanceof Error
           ? err.message
-          : 'Unable to run blind key verification right now.'
-      );
+          : 'Unable to run blind key verification right now.';
+      setVerifyError(msg);
+      failActivity(actId, msg, {
+        onRetry: () => void handleRunBlindKeyVerify(),
+      });
     } finally {
       setVerifyingQId(null);
     }
@@ -177,6 +201,7 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
       currentQ.keyVerification
     );
     await onUpdateAttempt?.(recalculated);
+    showToast('Verified key applied & score updated', 'success');
   };
 
   const isStillEvaluating = attempt.evaluationStatus === 'evaluating';
@@ -625,7 +650,7 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
                   {verifyingQId === currentQ.id ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      Double-Checking...
+                      Verifying...
                     </>
                   ) : (
                     <>
@@ -1040,8 +1065,11 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
             <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
               <button
                 type="button"
-                onClick={() => onBookmarkQuestion({ ...currentQ, bookmarked: true })}
-                className="h-9 px-3.5 rounded-full bg-[#F4F5FA] text-[#0E0E12] text-[12px] font-semibold flex items-center gap-1.5"
+                onClick={() => {
+                  onBookmarkQuestion({ ...currentQ, bookmarked: true });
+                  showToast('Saved to Vault Bank', 'success');
+                }}
+                className="h-9 px-3.5 rounded-full bg-[#F4F5FA] text-[#0E0E12] text-[12px] font-semibold flex items-center gap-1.5 ui-press"
               >
                 <Bookmark className="w-3.5 h-3.5 text-[#3A42F8]" />
                 Save to Question Bank

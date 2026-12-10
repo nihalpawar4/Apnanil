@@ -3,6 +3,8 @@ import { Plus_Jakarta_Sans } from 'next/font/google';
 import 'katex/dist/katex.min.css';
 import './globals.css';
 import { ThemeProvider } from '@/context/ThemeContext';
+import { ToastProvider } from '@/context/ToastContext';
+import { ActivityTrackerProvider } from '@/context/ActivityTrackerContext';
 import { BackgroundJobsProvider } from '@/context/BackgroundJobsContext';
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -70,7 +72,11 @@ export default function RootLayout({
       </head>
       <body className="font-sans antialiased selection:bg-[#ECECFD] selection:text-[#0E0E12] dark:selection:bg-indigo-500/30 dark:selection:text-[#F4F5FA] min-h-dvh overflow-x-clip">
         <ThemeProvider>
-          <BackgroundJobsProvider>{children}</BackgroundJobsProvider>
+          <ToastProvider>
+            <ActivityTrackerProvider>
+              <BackgroundJobsProvider>{children}</BackgroundJobsProvider>
+            </ActivityTrackerProvider>
+          </ToastProvider>
         </ThemeProvider>
         <script
           dangerouslySetInnerHTML={{

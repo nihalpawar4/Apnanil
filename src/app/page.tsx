@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { CheckCircle2, Loader2, ArrowRight, X, Sparkles } from 'lucide-react';
+import { Loader2, Sparkles } from 'lucide-react';
 import {
   AiReturnTarget,
   AppTab,
@@ -46,6 +46,7 @@ import {
   QuickGuideSheet,
   QuickGuideTarget,
 } from '@/components/QuickGuideSheet';
+import { GlobalActivityBar } from '@/components/GlobalActivityBar';
 
 export default function ApnaNilPage() {
   const {
@@ -62,8 +63,6 @@ export default function ApnaNilPage() {
     firestoreIssue,
     jobs,
     evaluatingTestIds,
-    readyToast,
-    dismissReadyToast,
     examConfig,
     examTestId,
     examQuestions,
@@ -78,11 +77,8 @@ export default function ApnaNilPage() {
     addSkill,
     removeSkill,
     bookmarkQuestion,
-    selectThread,
     startTestGenerationJob,
     startPreloadedTest,
-    openGeneratedTestNow,
-    cancelJob,
     resumeInProgressAttempt,
     saveInProgressExam,
     submitExamAttempt,
@@ -445,6 +441,20 @@ export default function ApnaNilPage() {
     return (
       <div className="min-h-dvh app-bg">
         <div className="max-w-[760px] mx-auto px-4 pt-[max(0.75rem,env(safe-area-inset-top))]">
+          <GlobalActivityBar
+            activeTab={activeTab}
+            reviewTestId={reviewTestId}
+            examTestId={examTestId}
+            onNavigateTab={(tab, opts) => {
+              setReviewTestId(null);
+              if (opts?.testsSubTab) setTestsSubTab(opts.testsSubTab);
+              setActiveTab(tab);
+            }}
+            onOpenReview={(tid) => {
+              setReviewQuestionIndex(0);
+              setReviewTestId(tid);
+            }}
+          />
           <ReviewReportView
             uid={firebaseUser.uid}
             attempt={activeReviewAttempt}
@@ -469,32 +479,12 @@ export default function ApnaNilPage() {
   }
 
   /* ---------------------------------------------------------------------- */
-  /* 3. Authenticated 5-Tab Shell + Floating Background Progress Pill       */
+  /* 3. Authenticated 5-Tab Shell + Global Top Live Activity Bar            */
   /* ---------------------------------------------------------------------- */
   const weeklyAccuracy = computeWeeklyAccuracy(tests);
-  const runningJobs = jobs.filter((j) => j.status === 'running');
-  const visibleFloatingJobs = runningJobs.filter(
-    (j) => !(activeTab === 'tests' && j.type === 'test_generation')
-  );
   const userLabel =
     firebaseUser.displayName || firebaseUser.email || 'GATE Aspirant';
   const isAiTab = activeTab === 'ai';
-
-  const handleOpenReadyToast = () => {
-    if (!readyToast) return;
-    if (readyToast.type === 'pyq_evaluation' && readyToast.resultId) {
-      setReviewQuestionIndex(0);
-      setReviewTestId(readyToast.resultId);
-    } else if (readyToast.type === 'test_generation' && readyToast.resultId) {
-      openGeneratedTestNow(readyToast.resultId);
-    } else if (readyToast.type === 'ai_chat' && readyToast.resultId) {
-      void selectThread(readyToast.resultId);
-      setActiveTab('ai');
-    } else {
-      setActiveTab(readyToast.targetTab);
-    }
-    dismissReadyToast();
-  };
 
   return (
     <div
@@ -522,103 +512,19 @@ export default function ApnaNilPage() {
         }
       >
         <div className={isAiTab ? 'shrink-0 px-4' : ''}>
-          {/* Global Persistent Background Jobs Live % Banner (hidden on Tests tab to prevent duplicate bar) */}
-          {visibleFloatingJobs.length > 0 && (
-            <div className="mb-3 space-y-1.5">
-              {visibleFloatingJobs.map((job) => {
-                const canStartNow =
-                  job.type === 'test_generation' &&
-                  Boolean(job.resultId) &&
-                  job.completedCount >= Math.min(3, Math.max(1, job.totalCount));
-                return (
-                  <div
-                    key={job.id}
-                    className="w-full rounded-[18px] bg-white/95 border border-[#3A42F8]/20 shadow-sm px-3.5 py-2 flex items-center justify-between gap-2"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (job.type === 'ai_chat' && job.resultId) {
-                          void selectThread(job.resultId);
-                          setActiveTab('ai');
-                        } else if (job.type === 'pyq_evaluation' && job.resultId) {
-                          setReviewQuestionIndex(0);
-                          setReviewTestId(job.resultId);
-                        } else if (job.type === 'test_generation' && job.resultId) {
-                          if (canStartNow) {
-                            openGeneratedTestNow(String(job.resultId));
-                          } else {
-                            setTestsSubTab('create');
-                            setActiveTab('tests');
-                          }
-                        }
-                      }}
-                      className="flex items-center gap-2 min-w-0 flex-1 text-left py-0.5"
-                    >
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#3A42F8] shrink-0" />
-                      <span className="text-[12px] font-bold text-[#0E0E12] truncate">
-                        {job.type === 'ai_chat'
-                          ? 'ApnaNil AI Writing...'
-                          : job.statusNotice
-                            ? `${job.title} • ${job.statusNotice}`
-                            : `${job.title} • ${job.progressPercent}% (${job.completedCount}/${job.totalCount})`}
-                      </span>
-                    </button>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {canStartNow ? (
-                        <button
-                          type="button"
-                          onClick={() => openGeneratedTestNow(String(job.resultId))}
-                          className="px-2.5 py-1 rounded-xl bg-[#0B0B0F] text-white text-[10.5px] font-bold whitespace-nowrap"
-                        >
-                          Start Test Now
-                        </button>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[10.5px] font-extrabold tabular-nums">
-                          {job.type === 'ai_chat' ? 'Live' : `${job.progressPercent}%`}
-                        </span>
-                      )}
-                      {job.type === 'test_generation' && (
-                        <button
-                          type="button"
-                          onClick={() => void cancelJob(job.id)}
-                          aria-label="Cancel job"
-                          title="Cancel job"
-                          className="w-6 h-6 rounded-full bg-[#F4F5FA] hover:bg-[#FCECF4] text-[#62667A] hover:text-[#9F1764] flex items-center justify-center"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Completion Toast Pill */}
-          {readyToast && (
-            <div className="mb-3 rounded-[20px] bg-[#0B0B0F] text-white px-4 py-2.5 flex items-center justify-between gap-2 shadow-floating">
-              <button
-                type="button"
-                onClick={handleOpenReadyToast}
-                className="flex items-center gap-2 text-[12.5px] font-bold text-left min-w-0 flex-1"
-              >
-                <CheckCircle2 className="w-4 h-4 text-[#86EFAC] shrink-0" />
-                <span className="truncate">{readyToast.title} — Open Now</span>
-                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-              </button>
-              <button
-                type="button"
-                onClick={dismissReadyToast}
-                aria-label="Dismiss notification"
-                className="w-6 h-6 rounded-full bg-white/15 flex items-center justify-center shrink-0"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
+          <GlobalActivityBar
+            activeTab={activeTab}
+            reviewTestId={reviewTestId}
+            examTestId={examTestId}
+            onNavigateTab={(tab, opts) => {
+              if (opts?.testsSubTab) setTestsSubTab(opts.testsSubTab);
+              setActiveTab(tab);
+            }}
+            onOpenReview={(tid) => {
+              setReviewQuestionIndex(0);
+              setReviewTestId(tid);
+            }}
+          />
 
           {/* Cloud / Server Sync Issue Banner (never hangs) */}
           {firestoreIssue && (

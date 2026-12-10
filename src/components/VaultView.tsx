@@ -29,6 +29,7 @@ import {
 } from '@/lib/storageService';
 import { buildCureTrapsTestConfig } from '@/lib/trapTracker';
 import { useBackgroundJobs } from '@/context/BackgroundJobsContext';
+import { useToast } from '@/context/ToastContext';
 import { MathMarkdown } from './MathMarkdown';
 
 interface VaultViewProps {
@@ -79,6 +80,7 @@ export const VaultView: React.FC<VaultViewProps> = ({
   const [traps, setTraps] = useState<TrapRecord[]>([]);
   const [cureCount, setCureCount] = useState<5 | 10>(5);
   const [launchingCure, setLaunchingCure] = useState(false);
+  const { showToast: pushGlobalToast } = useToast();
 
   useEffect(() => {
     let active = true;
@@ -109,30 +111,45 @@ export const VaultView: React.FC<VaultViewProps> = ({
   const curedTraps = traps.filter((t) => t.status === 'cured');
 
   const handleStartCureRetest = () => {
-    if (activeTraps.length === 0 || launchingCure) return;
+    if (launchingCure) return;
+    if (activeTraps.length === 0) {
+      pushGlobalToast(
+        'No active mistakes yet — solve PYQs or a test first.',
+        'info'
+      );
+      return;
+    }
+    try {
+      if (typeof navigator !== 'undefined' && navigator.vibrate) {
+        navigator.vibrate(12);
+      }
+    } catch {
+      // ignore unsupported
+    }
     setLaunchingCure(true);
     const cfg = buildCureTrapsTestConfig({
       activeTraps,
       requestedCount: cureCount,
     });
     void startTestGenerationJob(cfg, { openArena: false });
-    showToast(`Launching ${cureCount}-Q Cure My Traps retest...`);
-    setLaunchingCure(false);
+    pushGlobalToast(`Starting ${cureCount}-Q Fix My Mistakes retest...`, 'info');
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    setTimeout(() => setLaunchingCure(false), 600);
     onStartedCureRetest?.();
   };
   const [bankFilter, setBankFilter] = useState<BankFilter>('ALL');
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [skillsSheetOpen, setSkillsSheetOpen] = useState(false);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [cleaningAction, setCleaningAction] = useState<'dedupe' | 'clear' | null>(
     null
   );
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
 
   const showToast = (msg: string) => {
-    setToastMsg(msg);
-    window.setTimeout(() => setToastMsg(null), 2400);
+    pushGlobalToast(msg, 'success');
   };
 
   const submittedTests = tests.filter((t) => t.status !== 'in_progress');
@@ -209,13 +226,6 @@ export const VaultView: React.FC<VaultViewProps> = ({
           </span>
         </button>
       </header>
-
-      {toastMsg && (
-        <div className="rounded-2xl bg-[#E7F8EE] border border-[#177A48]/15 px-3.5 py-2 text-[#177A48] text-[12px] font-bold flex items-center gap-2">
-          <Check className="w-4 h-4 shrink-0" />
-          <span>{toastMsg}</span>
-        </div>
-      )}
 
       {/* Row 1 — Full-Width 3-Tab Segmented Control */}
       <div className="bg-white/80 dark:bg-[#171722] p-1 rounded-2xl border border-[#EAEBF4] dark:border-white/[0.08] grid grid-cols-3 gap-1">
@@ -395,10 +405,19 @@ export const VaultView: React.FC<VaultViewProps> = ({
                   type="button"
                   disabled={launchingCure}
                   onClick={handleStartCureRetest}
-                  className="h-8 px-3 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[11.5px] font-bold inline-flex items-center gap-1.5 ui-press"
+                  className="h-8 px-3 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[11.5px] font-bold inline-flex items-center gap-1.5 disabled:opacity-65 ui-press"
                 >
-                  <Play className="w-3 h-3 fill-current" />
-                  Start Retest
+                  {launchingCure ? (
+                    <>
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      Starting...
+                    </>
+                  ) : (
+                    <>
+                      <Play className="w-3 h-3 fill-current" />
+                      Start Retest
+                    </>
+                  )}
                 </button>
               </div>
             )}

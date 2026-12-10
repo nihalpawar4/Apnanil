@@ -13,6 +13,7 @@ import {
 import { DistractorAnatomyResult, QuestionType } from '@/types';
 import { fetchWithFirebaseAuth } from '@/lib/authHeaders';
 import { loadDistractorCache, saveDistractorAnatomy } from '@/lib/storageService';
+import { useActivityTracker } from '@/context/ActivityTrackerContext';
 import { MathContent } from './MathContent';
 
 export interface DistractorTargetQuestion {
@@ -40,6 +41,12 @@ export const DistractorAnatomySheet: React.FC<DistractorAnatomySheetProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const reqSeqRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
+  const {
+    startActivity,
+    completeActivity,
+    failActivity,
+    dismissActivity,
+  } = useActivityTracker();
 
   const runAnalysis = async (
     q: DistractorTargetQuestion,
@@ -54,6 +61,7 @@ export const DistractorAnatomySheet: React.FC<DistractorAnatomySheetProps> = ({
 
     setErrorMsg(null);
     setLoading(true);
+    let actId: string | null = null;
 
     try {
       if (!forceRegenerate) {
@@ -66,6 +74,11 @@ export const DistractorAnatomySheet: React.FC<DistractorAnatomySheetProps> = ({
           return;
         }
       }
+
+      actId = startActivity({
+        kind: 'why_fail',
+        title: `Analyzing ${q.subject} options...`,
+      });
 
       const res = await fetchWithFirebaseAuth('/api/ai/distractor-anatomy', {
         method: 'POST',
@@ -83,22 +96,44 @@ export const DistractorAnatomySheet: React.FC<DistractorAnatomySheetProps> = ({
         anatomy?: DistractorAnatomyResult;
         error?: string;
       };
-      if (seq !== reqSeqRef.current) return;
+      if (seq !== reqSeqRef.current) {
+        if (actId) dismissActivity(actId);
+        return;
+      }
 
       if (!res.ok || !data.anatomy) {
-        setErrorMsg(data.error || `HTTP ${res.status}: Failed to analyze wrong options.`);
+        const msg = data.error || `HTTP ${res.status}: Failed to analyze wrong options.`;
+        setErrorMsg(msg);
+        if (actId) {
+          failActivity(actId, msg, {
+            onRetry: () => void runAnalysis(q, true),
+          });
+        }
         return;
       }
 
       setAnatomy(data.anatomy);
       await saveDistractorAnatomy(data.anatomy, uid);
+      if (actId) {
+        completeActivity(actId, {
+          title: 'Why Options Fail Ready ✓',
+        });
+      }
     } catch (err) {
-      if (seq !== reqSeqRef.current || controller.signal.aborted) return;
-      setErrorMsg(
+      if (seq !== reqSeqRef.current || controller.signal.aborted) {
+        if (actId) dismissActivity(actId);
+        return;
+      }
+      const msg =
         err instanceof Error
           ? err.message
-          : 'Unable to reach Distractor Anatomy analyzer.'
-      );
+          : 'Unable to reach Distractor Anatomy analyzer.';
+      setErrorMsg(msg);
+      if (actId) {
+        failActivity(actId, msg, {
+          onRetry: () => void runAnalysis(q, true),
+        });
+      }
     } finally {
       if (seq === reqSeqRef.current) {
         setLoading(false);

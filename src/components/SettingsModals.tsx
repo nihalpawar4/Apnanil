@@ -234,14 +234,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   type="button"
                   disabled={aiHealth?.checking}
                   onClick={() => void runAiSpeedDiagnostic()}
-                  className="h-8 px-3 rounded-xl bg-[#0B0B0F] text-white text-[11.5px] font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60"
+                  className="h-8 px-3 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[11.5px] font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60 ui-press"
                 >
                   {aiHealth?.checking ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
-                    <Zap className="w-3.5 h-3.5 text-[#FCECF4]" />
+                    <Zap className="w-3.5 h-3.5 text-[#FCECF4] dark:text-[#3A42F8]" />
                   )}
-                  {aiHealth?.checking ? 'Testing...' : 'Test AI Speed'}
+                  {aiHealth?.checking ? 'Pinging...' : 'Test AI Speed'}
                 </button>
               </div>
 

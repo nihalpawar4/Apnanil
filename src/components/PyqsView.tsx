@@ -52,6 +52,8 @@ import {
 } from '@/lib/pyqCompletion';
 import { hasAttemptedQuestion, normalizeAnswerText } from '@/lib/scoring';
 import { useBackgroundJobs } from '@/context/BackgroundJobsContext';
+import { useActivityTracker } from '@/context/ActivityTrackerContext';
+import { useToast } from '@/context/ToastContext';
 import { MathContent } from './MathContent';
 import { MutatePyqSheet } from './MutatePyqSheet';
 import {
@@ -118,8 +120,9 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
   const [openSolutionIds, setOpenSolutionIds] = useState<Set<string>>(new Set());
   const [solveErrors, setSolveErrors] = useState<Record<string, string>>({});
   const [savedNoteIds, setSavedNoteIds] = useState<Set<string>>(new Set());
-  const [pyqToast, setPyqToast] = useState<string | null>(null);
   const [mutatingPyq, setMutatingPyq] = useState<GateRPyqItem | null>(null);
+  const { startActivity, completeActivity, failActivity } = useActivityTracker();
+  const { showToast: pushGlobalToast } = useToast();
   const [distractorTarget, setDistractorTarget] =
     useState<DistractorTargetQuestion | null>(null);
   const [traceTarget, setTraceTarget] = useState<TraceCodeTarget | null>(null);
@@ -196,8 +199,7 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
   );
 
   const showPyqToast = (msg: string) => {
-    setPyqToast(msg);
-    window.setTimeout(() => setPyqToast(null), 2200);
+    pushGlobalToast(msg, 'success');
   };
 
   const fetchPyqBank = async (force = false) => {
@@ -461,20 +463,39 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
     });
     setSolvingIds((prev) => new Set(prev).add(pyq.id));
     setOpenSolutionIds((prev) => new Set(prev).add(pyq.id));
+    const actId = startActivity({
+      kind: 'solve_pyq',
+      title: `Solving GATE ${pyq.year} PYQ...`,
+    });
 
     try {
       const sol = await solvePyqFromTab(pyq, forceRegenerate);
       if (!sol) {
+        const msg = 'Failed to solve PYQ via SubQ API.';
         setSolveErrors((prev) => ({
           ...prev,
-          [pyq.id]: 'Failed to solve PYQ via SubQ API.',
+          [pyq.id]: msg,
         }));
+        failActivity(actId, msg, {
+          onRetry: () => void handleSolvePyqClick(pyq, forceRegenerate),
+        });
+      } else {
+        completeActivity(actId, {
+          title: `GATE ${pyq.year} Solution Ready ✓`,
+          onOpen: () =>
+            setOpenSolutionIds((prev) => new Set(prev).add(pyq.id)),
+        });
       }
     } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Unable to reach SubQ solver.';
       setSolveErrors((prev) => ({
         ...prev,
-        [pyq.id]: err instanceof Error ? err.message : 'Unable to reach SubQ solver.',
+        [pyq.id]: msg,
       }));
+      failActivity(actId, msg, {
+        onRetry: () => void handleSolvePyqClick(pyq, forceRegenerate),
+      });
     } finally {
       setSolvingIds((prev) => {
         const next = new Set(prev);
@@ -501,13 +522,13 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
         <button
           type="button"
           disabled={loadingPyqs}
-          onClick={() => fetchPyqBank(true)}
-          className="h-9 px-3 rounded-xl bg-white/90 border border-[#E6E8F2] text-[#2B2D38] text-[12px] font-semibold inline-flex items-center gap-1.5 shrink-0"
+          onClick={() => void fetchPyqBank(true)}
+          className="h-9 px-3 rounded-xl bg-white/90 dark:bg-[#1A1A26] border border-[#E6E8F2] dark:border-white/[0.1] text-[#2B2D38] dark:text-[#CBD0E3] text-[12px] font-semibold inline-flex items-center gap-1.5 shrink-0 ui-press"
         >
           <RefreshCw
-            className={`w-3.5 h-3.5 text-[#3A42F8] ${loadingPyqs ? 'animate-spin' : ''}`}
+            className={`w-3.5 h-3.5 text-[#3A42F8] dark:text-indigo-300 ${loadingPyqs ? 'animate-spin' : ''}`}
           />
-          Sync
+          {loadingPyqs ? 'Syncing...' : 'Sync'}
         </button>
       </header>
 
@@ -647,12 +668,6 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
           Start Timed PYQ Test ({Math.min(25, filteredPyqs.length)} Qs)
         </button>
       </div>
-
-      {pyqToast && (
-        <div className="rounded-2xl bg-[#E7F8EE] border border-[#177A48]/15 px-3.5 py-2 text-[#177A48] text-[12px] font-bold">
-          {pyqToast}
-        </div>
-      )}
 
       {/* PYQ List */}
       {loadingPyqs ? (
@@ -1018,11 +1033,13 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
                       ) : (
                         <Sparkles className="w-3.5 h-3.5 text-[#FCECF4] dark:text-[#3A42F8]" />
                       )}
-                      {cachedSolution
-                        ? isDrawerOpen
-                          ? 'Hide Solution'
-                          : 'AI Solution'
-                        : 'Solve with AI'}
+                      {isSolving
+                        ? 'Loading...'
+                        : cachedSolution
+                          ? isDrawerOpen
+                            ? 'Hide Solution'
+                            : 'AI Solution'
+                          : 'Solve with AI'}
                     </button>
 
                     <button

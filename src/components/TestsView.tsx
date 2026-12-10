@@ -52,6 +52,7 @@ import {
 } from '@/lib/storageService';
 import { buildCureTrapsTestConfig } from '@/lib/trapTracker';
 import { useBackgroundJobs } from '@/context/BackgroundJobsContext';
+import { useToast } from '@/context/ToastContext';
 import { QuickGuideDrillKind } from './QuickGuideSheet';
 
 interface TestsViewProps {
@@ -144,6 +145,39 @@ export const TestsView: React.FC<TestsViewProps> = ({
     startPyqEvaluationJob,
     pyqSolutions,
   } = useBackgroundJobs();
+  const { showToast } = useToast();
+
+  const [btnFeedback, setBtnFeedback] = useState<{
+    kind: 'full65' | 'main';
+    phase: 'starting' | 'started';
+  } | null>(null);
+  const [retryingJobIds, setRetryingJobIds] = useState<Set<string>>(
+    () => new Set()
+  );
+
+  const triggerLaunchFeedback = (kind: 'full65' | 'main') => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.vibrate) {
+        navigator.vibrate(12);
+      }
+    } catch {
+      // ignore unsupported environments
+    }
+    setBtnFeedback({ kind, phase: 'starting' });
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.setTimeout(() => {
+        setBtnFeedback((prev) =>
+          prev?.kind === kind ? { kind, phase: 'started' } : prev
+        );
+      }, 220);
+      window.setTimeout(() => {
+        setBtnFeedback((prev) =>
+          prev?.kind === kind && prev.phase === 'started' ? null : prev
+        );
+      }, 1450);
+    }
+  };
 
   const [traps, setTraps] = useState<TrapRecord[]>([]);
   const [instinctSessions, setInstinctSessions] = useState<
@@ -320,6 +354,13 @@ export const TestsView: React.FC<TestsViewProps> = ({
 
   const handleLaunchInstinctDrill = async () => {
     if (launchingInstinct) return;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.vibrate) {
+        navigator.vibrate(12);
+      }
+    } catch {
+      // ignore unsupported environments
+    }
     setLaunchingInstinct(true);
     setInstinctError(null);
     try {
@@ -434,11 +475,13 @@ export const TestsView: React.FC<TestsViewProps> = ({
       : Math.max(3, questionCount * 3);
 
   const launchOfficialFull65Mock = () => {
+    if (btnFeedback !== null) return;
     setDrillKind('standard');
     setBuilderMode('Full Mock');
     setSubject('All Subjects (Full Mock)');
     setValidCount(65);
     setUntimed(false);
+    triggerLaunchFeedback('full65');
     void startTestGenerationJob(
       {
         mode: 'Full Mock',
@@ -457,10 +500,26 @@ export const TestsView: React.FC<TestsViewProps> = ({
   };
 
   const handleLaunchTest = () => {
+    if (btnFeedback !== null) return;
+
+    if (drillKind === 'cure_traps' && activeTraps.length === 0) {
+      showToast(
+        'No active mistakes yet — wrong PYQs and tests appear here automatically.',
+        'info'
+      );
+      return;
+    }
+
     const finalCount = Math.min(
       maxQForMode,
       Math.max(1, Number(countInput) || questionCount)
     );
+
+    if (drillKind === 'hybrid_crossover' && subject === secondarySubject) {
+      showToast('Generating 2-mark challenge focused on two angles of this subject.', 'info');
+    }
+
+    triggerLaunchFeedback('main');
 
     if (drillKind === 'hybrid_crossover') {
       startTestGenerationJob(
@@ -546,7 +605,6 @@ export const TestsView: React.FC<TestsViewProps> = ({
     }
 
     if (drillKind === 'cure_traps') {
-      if (activeTraps.length === 0) return;
       const requested: 5 | 10 = finalCount >= 8 ? 10 : 5;
       const cfg = buildCureTrapsTestConfig({
         activeTraps,
@@ -650,11 +708,32 @@ export const TestsView: React.FC<TestsViewProps> = ({
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => void retryTestJob(job)}
-                      className="h-9 px-4 rounded-xl bg-[#0B0B0F] text-white text-[12px] font-bold inline-flex items-center gap-1.5"
+                      disabled={retryingJobIds.has(job.id)}
+                      onClick={async () => {
+                        setRetryingJobIds((prev) => new Set(prev).add(job.id));
+                        try {
+                          await retryTestJob(job);
+                        } finally {
+                          setRetryingJobIds((prev) => {
+                            const next = new Set(prev);
+                            next.delete(job.id);
+                            return next;
+                          });
+                        }
+                      }}
+                      className="h-9 px-4 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[12px] font-bold inline-flex items-center gap-1.5 disabled:opacity-60 ui-press"
                     >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      Retry
+                      {retryingJobIds.has(job.id) ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          Retrying...
+                        </>
+                      ) : (
+                        <>
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          Retry
+                        </>
+                      )}
                     </button>
                     <button
                       type="button"
@@ -699,10 +778,13 @@ export const TestsView: React.FC<TestsViewProps> = ({
                     </span>
                     <button
                       type="button"
-                      onClick={() => void cancelJob(job.id)}
+                      onClick={() => {
+                        void cancelJob(job.id);
+                        showToast('Generation cancelled', 'info');
+                      }}
                       aria-label="Cancel test generation"
                       title="Cancel job"
-                      className="w-7 h-7 rounded-xl bg-[#F4F5FA] hover:bg-[#FCECF4] text-[#62667A] hover:text-[#9F1764] flex items-center justify-center transition-colors"
+                      className="w-7 h-7 rounded-xl bg-[#F4F5FA] hover:bg-[#FCECF4] text-[#62667A] hover:text-[#9F1764] flex items-center justify-center transition-colors ui-press"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -794,11 +876,28 @@ export const TestsView: React.FC<TestsViewProps> = ({
             </div>
             <button
               type="button"
+              disabled={btnFeedback !== null}
               onClick={launchOfficialFull65Mock}
-              className="h-10 px-3.5 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[12px] font-bold inline-flex items-center gap-1.5 shrink-0 ui-press"
+              className="h-10 px-3.5 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[12px] font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-75 ui-press"
             >
-              <Play className="w-3.5 h-3.5 fill-current" />
-              Start 65Q
+              {btnFeedback?.kind === 'full65' ? (
+                btnFeedback.phase === 'starting' ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Starting...
+                  </>
+                ) : (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-[#86EFAC] dark:text-[#177A48]" />
+                    Started ✓
+                  </>
+                )
+              ) : (
+                <>
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  Start 65Q
+                </>
+              )}
             </button>
           </div>
 
@@ -1518,16 +1617,36 @@ export const TestsView: React.FC<TestsViewProps> = ({
             ) : (
               <button
                 type="button"
-                disabled={drillKind === 'cure_traps' && activeTraps.length === 0}
+                disabled={btnFeedback !== null}
                 onClick={handleLaunchTest}
-                className="w-full h-12 rounded-2xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] font-semibold text-[14px] flex items-center justify-center gap-2 ui-press disabled:opacity-40"
+                className={`w-full h-12 rounded-2xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] font-semibold text-[14px] flex items-center justify-center gap-2 ui-press disabled:opacity-65 ${
+                  drillKind === 'cure_traps' && activeTraps.length === 0
+                    ? 'opacity-50'
+                    : ''
+                }`}
               >
-                <Play className="w-4 h-4 fill-current" />
-                {drillKind === 'cure_traps'
-                  ? activeTraps.length === 0
-                    ? 'No Active Mistakes Yet'
-                    : `Start Fix My Mistakes (${questionCount >= 8 ? 10 : 5}Q)`
-                  : `Launch ${questionCount}-Q Exam (${untimed ? 'Untimed' : `${computedMinutes}m`})`}
+                {btnFeedback?.kind === 'main' ? (
+                  btnFeedback.phase === 'starting' ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Starting...
+                    </>
+                  ) : (
+                    <>
+                      <Check className="w-4 h-4 text-[#86EFAC] dark:text-[#177A48]" />
+                      Started ✓
+                    </>
+                  )
+                ) : (
+                  <>
+                    <Play className="w-4 h-4 fill-current" />
+                    {drillKind === 'cure_traps'
+                      ? activeTraps.length === 0
+                        ? 'No Active Mistakes Yet'
+                        : `Start Fix My Mistakes (${questionCount >= 8 ? 10 : 5}Q)`
+                      : `Launch ${questionCount}-Q Exam (${untimed ? 'Untimed' : `${computedMinutes}m`})`}
+                  </>
+                )}
               </button>
             )}
           </div>

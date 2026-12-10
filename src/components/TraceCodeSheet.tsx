@@ -29,6 +29,7 @@ import {
   loadCodeTraceCache,
   saveCodeTraceCache,
 } from '@/lib/codeDetect';
+import { useActivityTracker } from '@/context/ActivityTrackerContext';
 import { MathContent } from './MathContent';
 
 export interface TraceCodeTarget {
@@ -95,6 +96,12 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
   const whatIfSeqRef = useRef(0);
   const whatIfAbortRef = useRef<AbortController | null>(null);
   const activeLineRef = useRef<HTMLDivElement | null>(null);
+  const {
+    startActivity,
+    completeActivity,
+    failActivity,
+    dismissActivity,
+  } = useActivityTracker();
 
   const abortAllRequests = () => {
     traceSeqRef.current++;
@@ -122,6 +129,7 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
     setIsPlaying(false);
 
     const cacheKey = hashCodeTraceKey(t.codeText || t.questionText || '');
+    let actId: string | null = null;
 
     try {
       if (!forceRegenerate) {
@@ -137,6 +145,10 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
       }
 
       const cleanCode = extractCleanCode(t.codeText || t.questionText || '');
+      actId = startActivity({
+        kind: 'trace_code',
+        title: 'Tracing code step-by-step...',
+      });
       const res = await fetchWithFirebaseAuth('/api/ai/code-trace', {
         method: 'POST',
         signal: controller.signal,
@@ -153,12 +165,20 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
         trace?: CodeTraceResult;
         error?: string;
       };
-      if (seq !== traceSeqRef.current || controller.signal.aborted) return;
+      if (seq !== traceSeqRef.current || controller.signal.aborted) {
+        if (actId) dismissActivity(actId);
+        return;
+      }
 
       if (!res.ok || !data.trace) {
-        setErrorMsg(
-          data.error || `HTTP ${res.status}: Unable to trace this code snippet.`
-        );
+        const msg =
+          data.error || `HTTP ${res.status}: Unable to trace this code snippet.`;
+        setErrorMsg(msg);
+        if (actId) {
+          failActivity(actId, msg, {
+            onRetry: () => void runTrace(t, true),
+          });
+        }
         return;
       }
 
@@ -166,17 +186,28 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
       setStepIdx(0);
       setRevealedSteps({});
       await saveCodeTraceCache(uid, cacheKey, data.trace);
+      if (actId) {
+        completeActivity(actId, {
+          title: 'Code Trace Ready ✓',
+        });
+      }
     } catch (err) {
       if (
         seq !== traceSeqRef.current ||
         controller.signal.aborted ||
         (err instanceof Error && err.name === 'AbortError')
       ) {
+        if (actId) dismissActivity(actId);
         return;
       }
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Unable to trace code right now.'
-      );
+      const msg =
+        err instanceof Error ? err.message : 'Unable to trace code right now.';
+      setErrorMsg(msg);
+      if (actId) {
+        failActivity(actId, msg, {
+          onRetry: () => void runTrace(t, true),
+        });
+      }
     } finally {
       if (seq === traceSeqRef.current) {
         setLoading(false);
@@ -909,9 +940,16 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                 <button
                   type="submit"
                   disabled={whatIfLoading || !customTwist.trim()}
-                  className="h-10 px-4 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[12px] font-bold shrink-0 disabled:opacity-40 ui-press"
+                  className="h-10 px-4 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[12px] font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-40 ui-press"
                 >
-                  Run
+                  {whatIfLoading ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      Comparing...
+                    </>
+                  ) : (
+                    'Run'
+                  )}
                 </button>
               </form>
 

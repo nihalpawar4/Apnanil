@@ -25,6 +25,8 @@ import {
 import { GateRPyqItem } from '@/lib/pyqLoader';
 import { isQuestionCorrect, optionIndexToLetter } from '@/lib/scoring';
 import { cleanQuestionHtmlForAi } from '@/lib/questionFormat';
+import { useActivityTracker } from '@/context/ActivityTrackerContext';
+import { useToast } from '@/context/ToastContext';
 import { MathContent } from './MathContent';
 
 interface MutatePyqSheetProps {
@@ -57,7 +59,15 @@ export const MutatePyqSheet: React.FC<MutatePyqSheetProps> = ({
   );
   const [checked, setChecked] = useState(false);
   const [savedToBank, setSavedToBank] = useState(false);
+  const [savingToBank, setSavingToBank] = useState(false);
   const [hintRevealed, setHintRevealed] = useState(false);
+  const {
+    startActivity,
+    completeActivity,
+    failActivity,
+    dismissActivity,
+  } = useActivityTracker();
+  const { showToast } = useToast();
 
   const requestSeqRef = useRef(0);
   const activeAbortRef = useRef<AbortController | null>(null);
@@ -89,18 +99,35 @@ export const MutatePyqSheet: React.FC<MutatePyqSheetProps> = ({
       setSavedToBank(false);
       setHintRevealed(false);
 
+      const actId = startActivity({
+        kind: 'twist_pyq',
+        title: `Twisting GATE ${targetPyq.year} PYQ...`,
+      });
+
       try {
         await onGenerateMutation(targetPyq, targetTwist, forceRegenerate, {
           signal: controller.signal,
         });
+        if (seq === requestSeqRef.current) {
+          completeActivity(actId, {
+            title: `GATE ${targetPyq.year} Twist Ready ✓`,
+          });
+        } else {
+          dismissActivity(actId);
+        }
       } catch (err) {
-        if (seq !== requestSeqRef.current) return;
-        if (isSilentAbortError(err)) return;
-        setErrorMsg(
+        if (seq !== requestSeqRef.current || isSilentAbortError(err)) {
+          dismissActivity(actId);
+          return;
+        }
+        const msg =
           err instanceof Error && err.message
             ? err.message
-            : 'Unable to mutate PYQ. Tap Mutate Again.'
-        );
+            : 'Unable to twist PYQ. Tap New Twist.';
+        setErrorMsg(msg);
+        failActivity(actId, msg, {
+          onRetry: () => void runMutationRequest(targetPyq, targetTwist, true),
+        });
       } finally {
         if (seq === requestSeqRef.current) {
           setLoading(false);
@@ -242,7 +269,7 @@ export const MutatePyqSheet: React.FC<MutatePyqSheetProps> = ({
                 <RefreshCw
                   className={`w-3.5 h-3.5 text-[#3A42F8] dark:text-indigo-300 ${loading ? 'animate-spin' : ''}`}
                 />
-                New Twist
+                {loading ? 'Twisting...' : 'New Twist'}
               </button>
               <button
                 type="button"
@@ -519,20 +546,35 @@ export const MutatePyqSheet: React.FC<MutatePyqSheetProps> = ({
                   <div className="grid grid-cols-2 gap-2 pt-1">
                     <button
                       type="button"
-                      disabled={savedToBank}
+                      disabled={savedToBank || savingToBank}
                       onClick={async () => {
-                        if (!mutAsQuestion) return;
-                        await onSaveToBank(mutAsQuestion);
-                        setSavedToBank(true);
+                        if (!mutAsQuestion || savingToBank) return;
+                        setSavingToBank(true);
+                        try {
+                          await onSaveToBank(mutAsQuestion);
+                          setSavedToBank(true);
+                          showToast('Saved to Vault Bank', 'success');
+                        } finally {
+                          setSavingToBank(false);
+                        }
                       }}
-                      className={`h-10 rounded-xl text-[12px] font-semibold flex items-center justify-center gap-1.5 ${
+                      className={`h-10 rounded-xl text-[12px] font-semibold flex items-center justify-center gap-1.5 ui-press ${
                         savedToBank
-                          ? 'bg-[#E7F8EE] text-[#177A48]'
-                          : 'bg-[#F4F5FA] text-[#0E0E12]'
+                          ? 'bg-[#E7F8EE] dark:bg-emerald-500/15 text-[#177A48] dark:text-emerald-300'
+                          : 'bg-[#F4F5FA] dark:bg-white/[0.08] text-[#0E0E12] dark:text-[#F4F5FA]'
                       }`}
                     >
-                      <Bookmark className="w-3.5 h-3.5" />
-                      {savedToBank ? 'Saved to Bank' : 'Save to Vault Bank'}
+                      {savingToBank ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          Saving...
+                        </>
+                      ) : (
+                        <>
+                          <Bookmark className="w-3.5 h-3.5" />
+                          {savedToBank ? 'Saved ✓' : 'Save to Vault Bank'}
+                        </>
+                      )}
                     </button>
 
                     <button

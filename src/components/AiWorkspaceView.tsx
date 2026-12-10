@@ -47,6 +47,7 @@ import {
 import { useKeyboardOpen } from '@/hooks/useKeyboardOpen';
 import { setActiveAiChatMeta } from '@/lib/aiMemoryClient';
 import { useBackgroundJobs } from '@/context/BackgroundJobsContext';
+import { useToast } from '@/context/ToastContext';
 import { ApnaNilAvatar } from './ApnaNilAvatar';
 import { MathMarkdown } from './MathMarkdown';
 import { MermaidDiagram } from './MermaidDiagram';
@@ -308,10 +309,18 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
 
             <button
               type="button"
-              onClick={() =>
-                onGenerateTopicTest(msg.syllabusTag || focusSubject)
-              }
-              className="h-9 px-3 rounded-full bg-[#ECECFD] text-[11.5px] font-semibold text-[#3A42F8] inline-flex items-center gap-1.5 whitespace-nowrap"
+              onClick={() => {
+                try {
+                  if (typeof navigator !== 'undefined' && navigator.vibrate) {
+                    navigator.vibrate(12);
+                  }
+                } catch {
+                  // ignore
+                }
+                onGenerateTopicTest(msg.syllabusTag || focusSubject);
+                onToast('Starting 5-Q topic test...');
+              }}
+              className="h-9 px-3 rounded-full bg-[#ECECFD] dark:bg-indigo-500/15 text-[11.5px] font-semibold text-[#3A42F8] dark:text-indigo-300 inline-flex items-center gap-1.5 whitespace-nowrap ui-press"
             >
               <Zap className="w-3.5 h-3.5" />
               Make 5-Q Test
@@ -429,7 +438,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [modeSheetOpen, setModeSheetOpen] = useState(false);
   const [localErrorMsg, setLocalErrorMsg] = useState<string | null>(null);
-  const [savedToast, setSavedToast] = useState<string | null>(null);
+  const { showToast: pushGlobalToast } = useToast();
   const [activeReturnTarget, setActiveReturnTarget] =
     useState<AiReturnTarget | null>(null);
   const [expandedThinkingIds, setExpandedThinkingIds] = useState<
@@ -534,10 +543,12 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
   const activeSkill =
     skills.find((s) => s.id === activeSkillId) || skills[0] || null;
 
-  const showToast = useCallback((msg: string) => {
-    setSavedToast(msg);
-    setTimeout(() => setSavedToast(null), 2200);
-  }, []);
+  const showToast = useCallback(
+    (msg: string) => {
+      pushGlobalToast(msg, 'success');
+    },
+    [pushGlobalToast]
+  );
 
   const handleToggleThinking = useCallback((msgId: string) => {
     setExpandedThinkingIds((prev) => ({
@@ -727,28 +738,20 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
           </div>
         </div>
 
-        {(activeReturnTarget || savedToast) && (
+        {activeReturnTarget && onReturnFromAi && (
           <div className="flex items-center gap-2">
-            {activeReturnTarget && onReturnFromAi && (
-              <button
-                type="button"
-                onClick={() => onReturnFromAi(activeReturnTarget)}
-                className="h-8 px-3 rounded-xl bg-[#0B0B0F] text-white text-[11.5px] font-semibold inline-flex items-center gap-1"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-                {activeReturnTarget.reviewTestId
-                  ? 'Back to Review'
-                  : activeReturnTarget.resumeExam
-                    ? 'Back to Test'
-                    : 'Back to PYQ Bank'}
-              </button>
-            )}
-            {savedToast && (
-              <span className="h-8 px-3 rounded-xl bg-[#E7F8EE] text-[#177A48] text-[11.5px] font-bold inline-flex items-center gap-1">
-                <Check className="w-3.5 h-3.5" />
-                {savedToast}
-              </span>
-            )}
+            <button
+              type="button"
+              onClick={() => onReturnFromAi(activeReturnTarget)}
+              className="h-8 px-3 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[11.5px] font-semibold inline-flex items-center gap-1 ui-press"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+              {activeReturnTarget.reviewTestId
+                ? 'Back to Review'
+                : activeReturnTarget.resumeExam
+                  ? 'Back to Test'
+                  : 'Back to PYQ Bank'}
+            </button>
           </div>
         )}
       </header>
