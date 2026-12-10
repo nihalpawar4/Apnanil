@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useId } from 'react';
+import React from 'react';
 
 interface ApnaNilLogoProps {
   size?: number;
@@ -10,10 +10,8 @@ interface ApnaNilLogoProps {
 }
 
 /**
- * Custom ApnaNil SVG Brand Emblem:
- * Curved squircle with luminous royal-blue -> violet -> magenta gradient,
- * sharp white geometric gateway peak (abstract "A") crowned with a 4-point
- * IIT precision star. Zero plain letter badges or generic emojis.
+ * Official ApnaNil Brand Mark rendering the high-res 3D mascot + orb icon
+ * generated from `public/apnanil-logo-master.png` inside a crisp squircle frame.
  */
 export const ApnaNilLogo: React.FC<ApnaNilLogoProps> = ({
   size = 40,
@@ -21,95 +19,39 @@ export const ApnaNilLogo: React.FC<ApnaNilLogoProps> = ({
   subtitle,
   className = '',
 }) => {
-  const gradId = useId().replace(/:/g, '');
-
-  const svg = (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 64 64"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      className="shrink-0 drop-shadow-sm"
-      aria-label="ApnaNil Logo"
+  const icon = (
+    <span
+      style={{ width: size, height: size }}
+      className="inline-flex items-center justify-center rounded-[28%] overflow-hidden shadow-sm border border-black/[0.06] dark:border-white/[0.12] bg-[#050914] shrink-0 select-none"
     >
-      <defs>
-        <linearGradient
-          id={`${gradId}-bg`}
-          x1="4"
-          y1="4"
-          x2="60"
-          y2="60"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#3B66FF" />
-          <stop offset="52%" stopColor="#7C3AED" />
-          <stop offset="100%" stopColor="#E6399B" />
-        </linearGradient>
-        <linearGradient
-          id={`${gradId}-sheen`}
-          x1="14"
-          y1="6"
-          x2="50"
-          y2="54"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.28" />
-          <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-
-      {/* Curved Squircle Container */}
-      <rect
-        x="2"
-        y="2"
-        width="60"
-        height="60"
-        rx="16"
-        fill={`url(#${gradId}-bg)`}
+      <img
+        src="/icons/icon-192.png?v=3"
+        alt="ApnaNil"
+        width={size}
+        height={size}
+        className="w-full h-full object-cover"
+        draggable={false}
       />
-      <rect
-        x="2"
-        y="2"
-        width="60"
-        height="60"
-        rx="16"
-        fill={`url(#${gradId}-sheen)`}
-      />
-
-      {/* Four-Point Precision Star Crowning the Peak */}
-      <path
-        d="M32 9.5L34.1 14.3L38.9 16.4L34.1 18.5L32 23.3L29.9 18.5L25.1 16.4L29.9 14.3L32 9.5Z"
-        fill="#FFFFFF"
-      />
-
-      {/* Geometric Gateway Peak forming Abstract "A" */}
-      <path
-        d="M17.5 49.5L29.1 24.5C30.2 22.1 33.8 22.1 34.9 24.5L46.5 49.5H40.1L32 31.3L23.9 49.5H17.5Z"
-        fill="#FFFFFF"
-      />
-      {/* Stylized Precision Crossbar / Portal Accent */}
-      <path
-        d="M25.6 40.6H38.4L36.2 44.8H27.8L25.6 40.6Z"
-        fill="#FFFFFF"
-        fillOpacity="0.92"
-      />
-    </svg>
+    </span>
   );
 
   if (!showWordmark) {
-    return <span className={`inline-flex items-center ${className}`}>{svg}</span>;
+    return (
+      <span className={`inline-flex items-center shrink-0 ${className}`}>
+        {icon}
+      </span>
+    );
   }
 
   return (
     <span className={`inline-flex items-center gap-2.5 min-w-0 ${className}`}>
-      {svg}
+      {icon}
       <span className="min-w-0 text-left leading-tight">
-        <span className="block font-extrabold tracking-tight text-[#0E0E12] text-[18px]">
+        <span className="block font-extrabold tracking-tight text-[#0E0E12] dark:text-[#F5F5F7] text-[18px]">
           ApnaNil
         </span>
         {subtitle && (
-          <span className="block text-[11px] font-semibold text-[#84889C] truncate">
+          <span className="block text-[11px] font-semibold text-[#84889C] dark:text-[#A1A1A6] truncate">
             {subtitle}
           </span>
         )}

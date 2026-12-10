@@ -1,9 +1,11 @@
-const CACHE_NAME = 'apnanil-air10-v5';
+const CACHE_NAME = 'apnanil-air10-v6';
 const SHELL_ASSETS = [
   '/',
   '/manifest.json',
-  '/icons/icon-192.png',
-  '/icons/icon-512.png',
+  '/icons/icon-192.png?v=3',
+  '/icons/icon-512.png?v=3',
+  '/icons/icon-maskable-192.png?v=3',
+  '/icons/icon-maskable-512.png?v=3',
   '/offline.html',
 ];
 
