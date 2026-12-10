@@ -7,8 +7,8 @@ const nextConfig = {
   async redirects() {
     return [
       {
-        source: '/download/ApnaNil.apk',
-        destination: '/download/apnanil.apk',
+        source: '/download/apnanil.apk',
+        destination: '/download/ApnaNil.apk',
         permanent: false,
       },
     ];
@@ -20,11 +20,11 @@ const nextConfig = {
         headers: [
           { key: 'Content-Type', value: 'application/json; charset=utf-8' },
           { key: 'Access-Control-Allow-Origin', value: '*' },
-          { key: 'Cache-Control', value: 'no-cache' },
+          { key: 'Cache-Control', value: 'public, max-age=0, must-revalidate' },
         ],
       },
       {
-        source: '/download/apnanil.apk',
+        source: '/download/ApnaNil.apk',
         headers: [
           {
             key: 'Content-Type',
@@ -32,7 +32,7 @@ const nextConfig = {
           },
           {
             key: 'Content-Disposition',
-            value: 'attachment; filename="ApnaNil-GATE2027.apk"',
+            value: 'attachment; filename="ApnaNil.apk"',
           },
         ],
       },

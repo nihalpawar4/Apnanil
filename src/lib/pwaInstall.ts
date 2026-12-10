@@ -1,6 +1,6 @@
 export const ANDROID_PACKAGE_ID = 'app.vercel.apnanil.twa';
-export const APK_DOWNLOAD_URL = '/download/apnanil.apk';
-export const APK_DOWNLOAD_FILENAME = 'ApnaNil-GATE2027.apk';
+export const APK_DOWNLOAD_URL = '/download/ApnaNil.apk?v=2';
+export const APK_DOWNLOAD_FILENAME = 'ApnaNil.apk';
 
 export interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -30,7 +30,7 @@ function formatApkBytes(bytes: number): string {
 }
 
 /**
- * Lightweight HEAD /download/apnanil.apk check to prevent dead 404 links
+ * Lightweight HEAD /download/ApnaNil.apk?v=2 check to prevent dead 404 links
  * and surface live file size + package readiness.
  */
 export async function checkAndroidApkAvailability(): Promise<ApkAvailability> {

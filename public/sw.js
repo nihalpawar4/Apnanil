@@ -1,4 +1,4 @@
-const CACHE_NAME = 'apnanil-air10-v6';
+const CACHE_NAME = 'apnanil-air10-v7';
 const SHELL_ASSETS = [
   '/',
   '/manifest.json',
@@ -6,6 +6,8 @@ const SHELL_ASSETS = [
   '/icons/icon-512.png?v=3',
   '/icons/icon-maskable-192.png?v=3',
   '/icons/icon-maskable-512.png?v=3',
+  '/favicon.ico?v=4',
+  '/favicon-32x32.png?v=4',
   '/offline.html',
 ];
 
@@ -43,6 +45,8 @@ self.addEventListener('fetch', (event) => {
     url.origin !== self.location.origin ||
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/download/') ||
+    url.pathname.startsWith('/.well-known/') ||
+    url.pathname.toLowerCase().endsWith('.apk') ||
     url.pathname.startsWith('/__/auth') ||
     url.hostname.includes('firebase') ||
     url.hostname.includes('googleapis')

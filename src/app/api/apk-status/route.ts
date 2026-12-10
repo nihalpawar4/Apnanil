@@ -10,7 +10,7 @@ import {
 export const runtime = 'nodejs';
 
 export async function GET() {
-  const apkPath = path.join(process.cwd(), 'public', 'download', 'apnanil.apk');
+  const apkPath = path.join(process.cwd(), 'public', 'download', 'ApnaNil.apk');
   try {
     if (fs.existsSync(apkPath)) {
       const stat = fs.statSync(apkPath);
