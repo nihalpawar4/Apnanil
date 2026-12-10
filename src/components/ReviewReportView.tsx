@@ -21,8 +21,11 @@ import {
   ChevronUp,
   GitCompareArrows,
   Flame,
+  Terminal,
 } from 'lucide-react';
 import { InfoPopoverButton } from './InfoPopoverButton';
+import { hasCodeSnippet } from '@/lib/codeDetect';
+import { TraceCodeSheet, TraceCodeTarget } from './TraceCodeSheet';
 import {
   KeyVerificationResult,
   MistakeCategory,
@@ -98,6 +101,7 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
   );
   const [distractorTarget, setDistractorTarget] =
     useState<DistractorTargetQuestion | null>(null);
+  const [traceTarget, setTraceTarget] = useState<TraceCodeTarget | null>(null);
 
   useEffect(() => {
     setQIdx(initialQuestionIndex ?? 0);
@@ -664,6 +668,25 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
                   <MessageSquare className="w-3.5 h-3.5" />
                   Ask AI
                 </button>
+
+                {hasCodeSnippet(currentQ.question) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTraceTarget({
+                        id: currentQ.id,
+                        codeText: currentQ.question,
+                        questionText: currentQ.question,
+                        subject: currentQ.subject,
+                        label: `Q${qIdx + 1} · ${currentQ.subject}`,
+                      })
+                    }
+                    className="h-8 px-3 rounded-xl bg-[#EBF4FF] dark:bg-sky-500/15 hover:bg-[#3A42F8] hover:text-white text-[#2648B8] dark:text-sky-300 text-[11.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ui-press"
+                  >
+                    <Terminal className="w-3.5 h-3.5" />
+                    Trace Code
+                  </button>
+                )}
               </div>
 
               {currentQ.keyVerification && (
@@ -1055,6 +1078,12 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
         target={distractorTarget}
         uid={uid}
         onClose={() => setDistractorTarget(null)}
+      />
+
+      <TraceCodeSheet
+        target={traceTarget}
+        uid={uid}
+        onClose={() => setTraceTarget(null)}
       />
     </div>
   );

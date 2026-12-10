@@ -21,7 +21,10 @@ import {
   ChevronDown,
   Trash2,
   Brain,
+  Terminal,
 } from 'lucide-react';
+import { hasCodeSnippet } from '@/lib/codeDetect';
+import { TraceCodeSheet, TraceCodeTarget } from './TraceCodeSheet';
 import {
   AISkill,
   AiReturnTarget,
@@ -87,6 +90,7 @@ interface ChatMessageBubbleProps {
   onSaveNote: (note: SavedNote) => void;
   onGenerateTopicTest: (topicHint: string) => void;
   onSendPrompt: (text: string) => void;
+  onTraceCode?: (codeText: string, label?: string) => void;
   onToast: (msg: string) => void;
 }
 
@@ -103,6 +107,7 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
     onSaveNote,
     onGenerateTopicTest,
     onSendPrompt,
+    onTraceCode,
     onToast,
   }) => {
     if (msg.role === 'user') {
@@ -324,6 +329,24 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
               <RefreshCw className="w-3.5 h-3.5" />
               Different Analogy
             </button>
+
+            {!isStreaming &&
+              onTraceCode &&
+              hasCodeSnippet(msg.content) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onTraceCode(
+                      msg.content,
+                      msg.syllabusTag || focusSubject
+                    )
+                  }
+                  className="h-9 px-3 rounded-full bg-[#EBF4FF] dark:bg-sky-500/15 hover:bg-[#3A42F8] hover:text-white text-[#2648B8] dark:text-sky-300 text-[11.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ui-press"
+                >
+                  <Terminal className="w-3.5 h-3.5" />
+                  Trace Code
+                </button>
+              )}
           </div>
 
           {isLatestBotWithAuto && (
@@ -381,6 +404,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
   onOpenAvatarPicker,
 }) => {
   const {
+    uid,
     profile,
     skills,
     threads,
@@ -411,6 +435,19 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
   const [expandedThinkingIds, setExpandedThinkingIds] = useState<
     Record<string, boolean>
   >({});
+  const [traceTarget, setTraceTarget] = useState<TraceCodeTarget | null>(null);
+
+  const handleOpenTraceCode = useCallback(
+    (codeText: string, label?: string) => {
+      setTraceTarget({
+        codeText,
+        questionText: codeText,
+        subject: label || profile.focusSubject,
+        label: label || 'ApnaNil AI Chat',
+      });
+    },
+    [profile.focusSubject]
+  );
 
   const threadStream = streamingByThread[activeThreadId];
   const sending = Boolean(threadStream?.sending);
@@ -787,6 +824,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                 onSaveNote={onSaveNote}
                 onGenerateTopicTest={onGenerateTopicTest}
                 onSendPrompt={sendMessage}
+                onTraceCode={handleOpenTraceCode}
                 onToast={showToast}
               />
             );
@@ -1281,6 +1319,12 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
+
+      <TraceCodeSheet
+        target={traceTarget}
+        uid={uid}
+        onClose={() => setTraceTarget(null)}
+      />
     </div>
   );
 };

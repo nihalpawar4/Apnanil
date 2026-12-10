@@ -24,6 +24,7 @@ import {
   GitCompareArrows,
   ChevronDown,
   ChevronUp,
+  Terminal,
 } from 'lucide-react';
 import { CompletedPyqRecord, PyqSolution, Question, QuestionType } from '@/types';
 import { GATE_CSE_2027_SUBJECTS } from '@/data/gateSyllabus';
@@ -57,6 +58,8 @@ import {
   DistractorAnatomySheet,
   DistractorTargetQuestion,
 } from './DistractorAnatomySheet';
+import { hasCodeSnippet } from '@/lib/codeDetect';
+import { TraceCodeSheet, TraceCodeTarget } from './TraceCodeSheet';
 
 interface PyqsViewProps {
   onAskPyqInAi: (pyq: GateRPyqItem, cachedAnswer?: string) => void;
@@ -119,6 +122,7 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
   const [mutatingPyq, setMutatingPyq] = useState<GateRPyqItem | null>(null);
   const [distractorTarget, setDistractorTarget] =
     useState<DistractorTargetQuestion | null>(null);
+  const [traceTarget, setTraceTarget] = useState<TraceCodeTarget | null>(null);
   const [expandedStudyToolsIds, setExpandedStudyToolsIds] = useState<Set<string>>(
     new Set()
   );
@@ -720,6 +724,7 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
             const isDrawerOpen = openSolutionIds.has(pyq.id);
             const solveErr = solveErrors[pyq.id];
             const noteSaved = savedNoteIds.has(pyq.id);
+            const cardHasCode = hasCodeSnippet(pyq.stemHtml);
             const toolsAutoExpanded =
               isCompleted ||
               showCompletedBanner ||
@@ -968,7 +973,9 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
                     <span>
                       Study Tools{' '}
                       <span className="font-normal text-[#84889C] dark:text-[#6E738D]">
-                        (AI Solution · Twist · Ask AI)
+                        {cardHasCode
+                          ? '(Trace Code · AI Solution · Twist)'
+                          : '(AI Solution · Twist · Ask AI)'}
                       </span>
                     </span>
                     {isStudyToolsOpen ? (
@@ -981,6 +988,25 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
 
                 {isStudyToolsOpen && (
                   <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-black/[0.05] dark:border-white/[0.08]">
+                    {cardHasCode && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTraceTarget({
+                            id: pyq.id,
+                            codeText: pyq.stemHtml,
+                            questionText: pyq.stemHtml,
+                            subject: pyq.subject,
+                            label: `GATE ${pyq.year} · ${pyq.subject}`,
+                          })
+                        }
+                        className="h-9 px-3.5 rounded-xl bg-[#EBF4FF] dark:bg-sky-500/15 hover:bg-[#3A42F8] hover:text-white text-[#2648B8] dark:text-sky-300 text-[12px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ui-press"
+                      >
+                        <Terminal className="w-3.5 h-3.5" />
+                        Trace Code
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       disabled={isSolving}
@@ -1444,6 +1470,12 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
         target={distractorTarget}
         uid={uid}
         onClose={() => setDistractorTarget(null)}
+      />
+
+      <TraceCodeSheet
+        target={traceTarget}
+        uid={uid}
+        onClose={() => setTraceTarget(null)}
       />
     </div>
   );

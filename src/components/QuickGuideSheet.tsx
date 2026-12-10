@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   TrendingDown,
   Layers,
+  Terminal,
 } from 'lucide-react';
 import { AppTab } from '@/types';
 
@@ -152,6 +153,17 @@ const TOOL_GUIDE: Array<{
     whenToUse: 'Best when tracing loops, fork(), or pipelined hazards mentally feels shaky.',
     icon: ListChecks,
     target: { tab: 'tests', drillKind: 'step_lock' },
+  },
+  {
+    id: 'trace-code',
+    title: 'Trace Code',
+    whatItDoes:
+      'Interactive line-by-line debugger for C, pointers, recursion, linked lists & fork() with Play/Pause, Test Me checks, What-If twists, and Time/Space X-Ray.',
+    whenToUse:
+      'Appears automatically on code questions inside PYQs, Test Review, and AI Chat.',
+    icon: Terminal,
+    target: { tab: 'pyqs' },
+    ctaLabel: 'Open PYQs',
   },
   {
     id: 'twist-pyq',
