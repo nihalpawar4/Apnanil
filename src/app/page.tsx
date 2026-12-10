@@ -81,6 +81,7 @@ export default function ApnaNilPage() {
     submitExamAttempt,
     startPyqEvaluationJob,
     tagTestMistake,
+    updateTestAttempt,
     resetAllProgress,
   } = useBackgroundJobs();
 
@@ -415,6 +416,7 @@ export default function ApnaNilPage() {
             onTagMistake={(qId, cat) =>
               tagTestMistake(activeReviewAttempt.id, qId, cat)
             }
+            onUpdateAttempt={updateTestAttempt}
             onAskApnaNil={openQuestionInAiFromReview}
             onRetakeWrong={handleRetakeWrong}
             onBookmarkQuestion={bookmarkQuestion}

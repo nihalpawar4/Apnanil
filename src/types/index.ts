@@ -29,6 +29,17 @@ export interface StepLockCheckpoint {
   stateSummaryAfterStep: string;
 }
 
+export interface KeyVerificationResult {
+  status: 'confirmed' | 'corrected';
+  originalAnswer: string | string[];
+  verifiedAnswer: string | string[];
+  verifiedNatRange?: { min: number; max: number };
+  confidence: 'High' | 'Medium' | 'Low';
+  verifiedExplanation: string;
+  keyApplied?: boolean;
+  verifiedAt: string;
+}
+
 export type TestDifficulty =
   | 'Fundamentals'
   | 'GATE Standard'
@@ -70,6 +81,8 @@ export interface Question {
   commonWrongTraps?: NatWrongTrap[];
   codeOrScenario?: string;
   checkpoints?: StepLockCheckpoint[];
+  deepVerified?: boolean;
+  keyVerification?: KeyVerificationResult;
 }
 
 export interface MutatedPyqResult {

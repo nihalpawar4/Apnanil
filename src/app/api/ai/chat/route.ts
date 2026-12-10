@@ -6,11 +6,14 @@ import {
   StudentLiveMemorySnapshot,
 } from '@/lib/aiMemoryContext';
 import { getAdminAuth, isAdminConfigured } from '@/lib/firebaseAdmin';
+import { IITM_2027_CALC_PREFIX } from '@/lib/gateElitePrompts';
 import { resolveSubqModel } from '@/lib/generateTestServer';
 
 export const runtime = 'nodejs';
 
-const STATIC_AIR10_SYSTEM_PROMPT = `You are ApnaNil, IIT Madras GATE CSE 2027 mentor for AIR 1-10. Explain rigorously yet simply using clean KaTeX ($...$, $$...$$). Never invent PYQ years/keys.
+const STATIC_AIR10_SYSTEM_PROMPT = `You are ApnaNil, IIT Madras GATE CSE 2027 mentor for AIR 1-10.
+${IITM_2027_CALC_PREFIX}
+Explain rigorously yet simply using clean KaTeX ($...$, $$...$$). Never invent PYQ years/keys.
 Highlight tags (optional): [GATE_TRAP]...[/GATE_TRAP], [FORMULA]...[/FORMULA], [SHORTCUT]2-4 words[/SHORTCUT], [SYLLABUS]Subject • Topic[/SYLLABUS], [SHORT_REVISION]...[/SHORT_REVISION].`;
 
 interface ChatRequestBody {

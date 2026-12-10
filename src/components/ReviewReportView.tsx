@@ -15,8 +15,17 @@ import {
   ExternalLink,
   Loader2,
   RefreshCw,
+  ShieldCheck,
+  Scale,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
-import { MistakeCategory, Question, TestAttempt } from '@/types';
+import {
+  KeyVerificationResult,
+  MistakeCategory,
+  Question,
+  TestAttempt,
+} from '@/types';
 import {
   diagnoseNatAnswer,
   hasAttemptedQuestion,
@@ -26,6 +35,12 @@ import {
   optionIndexToLetter,
   predictGateAirBand,
 } from '@/lib/scoring';
+import { computeNegativeRiskAudit } from '@/lib/riskAuditor';
+import {
+  applyVerifiedKeyToAttempt,
+  cacheVerificationOnAttempt,
+} from '@/lib/keyVerifyHelper';
+import { fetchWithFirebaseAuth } from '@/lib/authHeaders';
 import { ApnaNilAvatar } from './ApnaNilAvatar';
 import { MathMarkdown } from './MathMarkdown';
 import { MathContent } from './MathContent';
@@ -38,6 +53,7 @@ interface ReviewReportViewProps {
   isEvaluatingActively?: boolean;
   onBack: () => void;
   onTagMistake: (questionId: string, category: MistakeCategory) => void;
+  onUpdateAttempt?: (updatedAttempt: TestAttempt) => Promise<void> | void;
   onAskApnaNil: (
     question: Question,
     userAnswer: string | string[] | undefined,
@@ -57,22 +73,94 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
   isEvaluatingActively = false,
   onBack,
   onTagMistake,
+  onUpdateAttempt,
   onAskApnaNil,
   onRetakeWrong,
   onBookmarkQuestion,
   onResumeEvaluation,
 }) => {
   const [qIdx, setQIdx] = useState(initialQuestionIndex ?? 0);
+  const [verifyingQId, setVerifyingQId] = useState<string | null>(null);
+  const [verifyError, setVerifyError] = useState<string | null>(null);
+  const [expandedDerivationQId, setExpandedDerivationQId] = useState<string | null>(
+    null
+  );
 
   useEffect(() => {
     setQIdx(initialQuestionIndex ?? 0);
   }, [attempt.id, initialQuestionIndex]);
 
   const currentQ = attempt.questions[qIdx] || attempt.questions[0];
+
+  useEffect(() => {
+    setVerifyError(null);
+  }, [currentQ?.id]);
+
   const userAns = currentQ ? attempt.answers[currentQ.id] : undefined;
   const attempted = hasAttemptedQuestion(userAns);
   const keyPending = currentQ ? isKeyPendingQuestion(currentQ) : false;
   const correct = currentQ && !keyPending ? isQuestionCorrect(currentQ, userAns) : false;
+  const riskAudit = computeNegativeRiskAudit(attempt);
+
+  const handleRunBlindKeyVerify = async () => {
+    if (!currentQ || verifyingQId) return;
+    setVerifyingQId(currentQ.id);
+    setVerifyError(null);
+    try {
+      const res = await fetchWithFirebaseAuth('/api/ai/verify-key', {
+        method: 'POST',
+        body: JSON.stringify({
+          testId: attempt.id,
+          questionId: currentQ.id,
+          questionText: currentQ.question,
+          questionType: currentQ.type,
+          options: currentQ.options,
+          originalAnswer: currentQ.correctAnswer,
+          originalNatRange: currentQ.natRange,
+          subject: currentQ.subject,
+          marks: currentQ.marks,
+        }),
+      });
+      const data = (await res.json()) as {
+        verification?: KeyVerificationResult;
+        error?: string;
+      };
+      if (!res.ok || !data.verification) {
+        setVerifyError(
+          data.error || `Verification failed (HTTP ${res.status})`
+        );
+        return;
+      }
+
+      const nextAttempt = cacheVerificationOnAttempt(
+        attempt,
+        currentQ.id,
+        data.verification
+      );
+      await onUpdateAttempt?.(nextAttempt);
+      if (data.verification.status === 'corrected') {
+        setExpandedDerivationQId(currentQ.id);
+      }
+    } catch (err) {
+      setVerifyError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to run blind key verification right now.'
+      );
+    } finally {
+      setVerifyingQId(null);
+    }
+  };
+
+  const handleApplyVerifiedKey = async () => {
+    if (!currentQ?.keyVerification) return;
+    const recalculated = applyVerifiedKeyToAttempt(
+      attempt,
+      currentQ.id,
+      currentQ.keyVerification
+    );
+    await onUpdateAttempt?.(recalculated);
+  };
 
   const isStillEvaluating = attempt.evaluationStatus === 'evaluating';
   const evaluatedCount = attempt.evaluatedCount ?? 0;
@@ -201,6 +289,81 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
           <span>{airBand}</span>
         </div>
       </motion.div>
+
+      {/* Negative-Marking Risk Audit Card (Instant Deterministic Telemetry) */}
+      <div className="bg-white rounded-[24px] border border-black/[0.05] shadow-sm p-4.5 p-5 space-y-3 min-w-0">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-8 h-8 rounded-full bg-[#ECECFD] flex items-center justify-center text-[#3A42F8] shrink-0">
+              <Scale className="w-4 h-4" />
+            </div>
+            <h2 className="text-[14.5px] font-bold text-[#0E0E12] truncate">
+              Negative-Marking Risk Audit
+            </h2>
+          </div>
+
+          <span
+            className={`px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 ${
+              riskAudit.negativeDamage === 0
+                ? 'bg-[#E7F8EE] text-[#177A48]'
+                : 'bg-[#FCECF4] text-[#9F1764]'
+            }`}
+          >
+            {riskAudit.negativeDamage === 0
+              ? 'Zero Damage'
+              : `-${riskAudit.negativeDamage.toFixed(2)} Marks Lost`}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2">
+          <div className="rounded-[16px] bg-[#F4F5FA] p-3 min-w-0">
+            <p className="text-[11px] font-semibold text-[#84889C] truncate">
+              Gross Score
+            </p>
+            <p className="text-[15px] font-extrabold text-[#0E0E12] mt-0.5 tabular-nums">
+              {riskAudit.grossScore.toFixed(2)}
+            </p>
+          </div>
+          <div
+            className={`rounded-[16px] p-3 min-w-0 ${
+              riskAudit.negativeDamage > 0 ? 'bg-[#FCECF4]' : 'bg-[#E7F8EE]'
+            }`}
+          >
+            <p
+              className={`text-[11px] font-semibold truncate ${
+                riskAudit.negativeDamage > 0 ? 'text-[#9F1764]' : 'text-[#177A48]'
+              }`}
+            >
+              MCQ Penalty
+            </p>
+            <p className="text-[15px] font-extrabold text-[#0E0E12] mt-0.5 tabular-nums">
+              -{riskAudit.negativeDamage.toFixed(2)}
+            </p>
+          </div>
+          <div className="rounded-[16px] bg-[#E7F8EE] p-3 min-w-0">
+            <p className="text-[11px] font-semibold text-[#177A48] truncate">
+              No-Guess Score
+            </p>
+            <p className="text-[15px] font-extrabold text-[#0E0E12] mt-0.5 tabular-nums">
+              {riskAudit.counterfactualScore.toFixed(2)}
+            </p>
+          </div>
+        </div>
+
+        <p className="text-[12.5px] text-[#2B2D38] leading-relaxed">
+          {riskAudit.summaryText}
+        </p>
+
+        <div
+          className={`rounded-[16px] px-3.5 py-2.5 text-[12px] font-semibold ${
+            riskAudit.negativeDamage === 0
+              ? 'bg-[#E7F8EE] text-[#177A48]'
+              : 'bg-[#F4F5FA] text-[#0E0E12]'
+          }`}
+        >
+          {riskAudit.actionableRule}
+        </div>
+      </div>
 
       {/* Subject & Mistake Breakdown */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -361,6 +524,145 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
                   {normalizeAnswerText(currentQ.correctAnswer)}
                 </p>
               </div>
+            </div>
+
+            {/* Blind Dual-Pass Key Verifier (reasoning_effort: high, no key leak) */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <button
+                  type="button"
+                  disabled={verifyingQId === currentQ.id}
+                  onClick={handleRunBlindKeyVerify}
+                  className="h-9 px-3.5 rounded-xl bg-[#ECECFD] hover:bg-[#3A42F8] hover:text-white text-[#3A42F8] text-[12px] font-bold inline-flex items-center gap-1.5 transition-colors disabled:opacity-60"
+                >
+                  {verifyingQId === currentQ.id ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      Verifying in Deep Mode...
+                    </>
+                  ) : (
+                    <>
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      {currentQ.keyVerification ? 'Re-Verify Key' : 'Verify Key'}
+                    </>
+                  )}
+                </button>
+
+                {currentQ.keyVerification && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedDerivationQId((prev) =>
+                        prev === currentQ.id ? null : currentQ.id
+                      )
+                    }
+                    className="text-[11.5px] font-bold text-[#3A42F8] inline-flex items-center gap-1"
+                  >
+                    {expandedDerivationQId === currentQ.id
+                      ? 'Hide Deep Derivation'
+                      : 'Show Deep Derivation'}
+                    {expandedDerivationQId === currentQ.id ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                )}
+              </div>
+
+              {verifyError && (
+                <div className="rounded-[16px] bg-[#FCECF4] border border-[#EA36A5]/25 px-3.5 py-2.5 text-[12px] font-semibold text-[#9F1764]">
+                  {verifyError}
+                </div>
+              )}
+
+              {currentQ.keyVerification && (
+                <div
+                  className={`rounded-[18px] border p-3.5 space-y-2.5 min-w-0 ${
+                    currentQ.keyVerification.status === 'confirmed'
+                      ? 'bg-[#E7F8EE]/80 border-[#177A48]/25'
+                      : 'bg-[#FEF3C7]/75 border-[#D97706]/35'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span
+                      className={`text-[12px] font-extrabold inline-flex items-center gap-1.5 ${
+                        currentQ.keyVerification.status === 'confirmed'
+                          ? 'text-[#177A48]'
+                          : 'text-[#92400E]'
+                      }`}
+                    >
+                      {currentQ.keyVerification.status === 'confirmed' ? (
+                        <>
+                          <CheckCircle2 className="w-4 h-4 shrink-0" />
+                          Deep-Verified ✓ · Matches Key
+                        </>
+                      ) : (
+                        <>
+                          <AlertTriangle className="w-4 h-4 shrink-0" />
+                          Key Discrepancy Caught in Deep Mode
+                        </>
+                      )}
+                    </span>
+
+                    <span className="px-2 py-0.5 rounded-full bg-white/80 text-[10.5px] font-bold text-[#0E0E12]">
+                      Confidence: {currentQ.keyVerification.confidence}
+                    </span>
+                  </div>
+
+                  {currentQ.keyVerification.status === 'corrected' && (
+                    <div className="space-y-2.5">
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="rounded-[14px] bg-white/80 p-2.5 min-w-0">
+                          <p className="text-[10.5px] font-semibold text-[#84889C]">
+                            Original Key
+                          </p>
+                          <p className="text-[13px] font-extrabold text-[#9F1764] mt-0.5 tabular-nums truncate">
+                            {normalizeAnswerText(
+                              currentQ.keyVerification.originalAnswer
+                            )}
+                          </p>
+                        </div>
+                        <div className="rounded-[14px] bg-white p-2.5 min-w-0">
+                          <p className="text-[10.5px] font-semibold text-[#177A48]">
+                            Blind Deep-Verified Key
+                          </p>
+                          <p className="text-[13px] font-extrabold text-[#177A48] mt-0.5 tabular-nums truncate">
+                            {normalizeAnswerText(
+                              currentQ.keyVerification.verifiedAnswer
+                            )}
+                          </p>
+                        </div>
+                      </div>
+
+                      {!currentQ.keyVerification.keyApplied ? (
+                        <button
+                          type="button"
+                          onClick={handleApplyVerifiedKey}
+                          className="w-full sm:w-auto h-9 px-4 rounded-xl bg-[#0B0B0F] text-white text-[12px] font-bold inline-flex items-center justify-center gap-1.5"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          Update Test Key &amp; Recalculate Score
+                        </button>
+                      ) : (
+                        <p className="text-[11.5px] font-bold text-[#177A48] inline-flex items-center gap-1">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Test Key Updated &amp; Score Recalculated ✓
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {expandedDerivationQId === currentQ.id && (
+                    <div className="pt-2 border-t border-black/[0.08] overflow-x-auto max-w-full">
+                      <MathMarkdown
+                        content={currentQ.keyVerification.verifiedExplanation}
+                        className="text-[12.5px]"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Mode 4: Instant NAT Unit / Rounding Slip Diagnostic */}

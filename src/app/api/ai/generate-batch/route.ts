@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { sampleRealPyqSeeds } from '@/lib/gateElitePrompts';
+import {
+  IITM_2027_CALC_PREFIX,
+  sampleRealPyqSeeds,
+} from '@/lib/gateElitePrompts';
 import {
   buildStrictUniqueFallback,
   describeDifficulty,
@@ -38,6 +41,7 @@ interface GenerateMicroBatchRequest {
  * all parallel workers so subq-savant-1.4 finishes low-effort reasoning fast.
  */
 const STATIC_BATCH_SYSTEM_PROMPT = `IIT Madras GATE CSE 2027 Examiner. Generate unique, authentic analytical GATE questions matching the slot specs.
+${IITM_2027_CALC_PREFIX}
 Rules:
 1. Never repeat avoided stems or trivial definitions; ensure IIT/Oxford 2-mark rigor inside GATE CSE 2027 syllabus.
 2. Math MUST use KaTeX ($...$ / $$...$$); code MUST use fenced blocks; escape JSON backslashes ("\\\\frac", "\\\\Sigma").

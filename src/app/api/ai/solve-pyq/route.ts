@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { IITM_2027_CALC_PREFIX } from '@/lib/gateElitePrompts';
 import { normalizeEndpoint, resolveSubqModel } from '@/lib/generateTestServer';
 import { sanitizeAndParseJson } from '@/lib/jsonRepair';
 import { PyqSolution } from '@/types';
@@ -61,6 +62,7 @@ export async function POST(req: NextRequest) {
     }
 
     const systemPrompt = `You are ApnaNil, an IIT Madras GATE CSE 2027 professor & AIR 10 mentor.
+${IITM_2027_CALC_PREFIX}
 Solve the given GATE Previous Year Question with complete mathematical rigor and return ONLY valid JSON.
 Escape all JSON backslashes properly (e.g., "\\\\frac{a}{b}", "\\\\Sigma", "\\\\theta").
 Strict JSON schema:

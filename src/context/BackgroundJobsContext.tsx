@@ -218,6 +218,7 @@ interface BackgroundJobsContextValue {
     qId: string,
     category: MistakeCategory
   ) => Promise<void>;
+  updateTestAttempt: (updatedAttempt: TestAttempt) => Promise<void>;
   sendAiChatMessage: (params: {
     userText: string;
     images?: string[];
@@ -1712,6 +1713,11 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
     [updateUserProfile]
   );
 
+  const updateTestAttempt = useCallback(async (updatedAttempt: TestAttempt) => {
+    const nextTests = await saveTestRecord(updatedAttempt, uidRef.current);
+    setTests(nextTests);
+  }, []);
+
   const handleSignOut = useCallback(async () => {
     await signOutUser();
     resetCloudSyncStatus();
@@ -1881,6 +1887,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
         submitExamAttempt,
         startPyqEvaluationJob,
         tagTestMistake,
+        updateTestAttempt,
         sendAiChatMessage,
         resetAllProgress,
       }}

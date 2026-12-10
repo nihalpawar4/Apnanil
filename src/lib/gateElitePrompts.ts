@@ -20,6 +20,9 @@ interface ServerPyqSeedRecord {
 
 let cachedServerSeeds: ServerPyqSeedRecord[] | null = null;
 
+export const IITM_2027_CALC_PREFIX = `IIT Madras GATE CSE 2027 DNA: Prioritize deep analytical mechanisms over rote recall—C pointer/recursion/scoping traces, OS synchronization & VM math, COA cache/pipeline timing, formal TOC/Discrete proofs & counterexamples, multi-concept 2M NATs.
+Virtual Calculator (TCS iON) Rules: Keep intermediate fractions exact until final step (zero early rounding drift); when non-trivial logs/powers appear, show postfix button sequence (e.g. log2(x)=ln(x)/ln(2), x -> ln) and target decimal precision.`;
+
 function stripHtmlForSeed(html: string): string {
   return String(html || '')
     .replace(/<pre\b[^>]*>([\s\S]*?)<\/pre>/gi, (_, inner: string) => ` [code: ${inner.replace(/<[^>]+>/g, ' ')}] `)
@@ -127,6 +130,7 @@ export function buildPyqMutationPrompts(params: {
       : 'MODE = IIT TWIST: Apply 1 surgical theoretical/structural constraint flip (classic IIT Madras 2-mark trap) that breaks students who memorized the original PYQ answer without understanding why it holds.';
 
   const systemPrompt = `You are an IIT Madras / Harvard / Oxford GATE CSE 2027 Senior Examiner.
+${IITM_2027_CALC_PREFIX}
 Mutate the given real GATE PYQ cleanly inside the official GATE CSE 2027 syllabus.
 
 MANDATORY MUTATION RULES:
@@ -256,6 +260,7 @@ export function buildEliteGeneratePrompts(params: {
       : '';
 
   const baseRules = `You are an IIT Madras + Harvard CS + Oxford-caliber GATE CSE 2027 question setter.
+${IITM_2027_CALC_PREFIX}
 Return ONLY a valid JSON array of EXACTLY ${needed} distinct original question(s).
 NEVER copy seeds verbatim, NEVER repeat or rephrase another question, and stay strictly inside official GATE CSE 2027 syllabus.
 Escape all JSON backslashes cleanly ("\\\\frac", "\\\\theta", "\\\\Sigma", "\\\\log", "\\\\times"). Keep explanations crisp (2-3 lines).`;
@@ -433,6 +438,48 @@ Difficulty: ${difficultyLabel}
 Allowed Formats: ${mix.join(', ')}
 Distinct Slot Assignments:\n${slotAngles.join('\n')}
 Syllabus: ${syllabusText}${seedContext}${avoidBlock}`;
+
+  return { systemPrompt, userPrompt };
+}
+
+/**
+ * Strict Blind Dual-Pass Verifier prompt builder.
+ * Intentionally accepts NO original answer/key so SubQ cannot exhibit confirmation bias.
+ */
+export function buildBlindKeyVerifierPrompts(params: {
+  questionText: string;
+  questionType: QuestionType;
+  options?: string[];
+  subject?: string;
+  marks?: number;
+}): { systemPrompt: string; userPrompt: string } {
+  const systemPrompt = `You are an independent IIT Madras GATE CSE 2027 Key Auditor operating in BLIND VERIFICATION mode.
+${IITM_2027_CALC_PREFIX}
+Solve the problem independently from first principles with zero guesswork.
+MANDATORY RULES:
+1. Derive the entire proof/trace/numerical calculation step-by-step inside "verifiedExplanation" FIRST (keeping intermediate fractions exact until the very final step, noting TCS iON calculator postfix steps & rounding).
+2. Check boundary cases (n=0, empty set/string, signed overflow, 0/1-indexing, bit-vs-byte units) before locking "verifiedAnswer".
+3. Escape JSON backslashes properly ("\\\\frac", "\\\\Sigma", "\\\\theta", "\\\\log"). Return ONLY valid raw JSON (no markdown code fences wrapping the JSON object):
+{
+  "verifiedExplanation": "Complete step-by-step KaTeX derivation solving from scratch BEFORE concluding",
+  "confidence": "High" | "Medium" | "Low",
+  "verifiedAnswer": "A" (for MCQ) | ["A","C"] (for MSQ) | "42.5" (for NAT),
+  "natRange": {"min": 42.4, "max": 42.6} (include ONLY for NAT; omit for MCQ/MSQ)
+}`;
+
+  const optionsBlock =
+    params.questionType !== 'NAT' &&
+    Array.isArray(params.options) &&
+    params.options.length > 0
+      ? `\n\nOptions:\n${params.options
+          .map((o, idx) => `${String.fromCharCode(65 + idx)}. ${stripHtmlForSeed(o) || o}`)
+          .join('\n')}`
+      : '';
+
+  const userPrompt = `Type: ${params.questionType} | Marks: ${params.marks || 2} | Subject: ${params.subject || 'GATE CSE'}
+
+Question:
+${stripHtmlForSeed(params.questionText) || params.questionText}${optionsBlock}`;
 
   return { systemPrompt, userPrompt };
 }
