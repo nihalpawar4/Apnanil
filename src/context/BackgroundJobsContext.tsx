@@ -171,7 +171,8 @@ interface BackgroundJobsContextValue {
   mutatePyq: (
     pyq: GateRPyqItem,
     twistLevel: MutationTwistLevel,
-    forceRegenerate?: boolean
+    forceRegenerate?: boolean,
+    options?: { signal?: AbortSignal }
   ) => Promise<MutatedPyqResult | null>;
 
   // Persistent Background Jobs
@@ -479,18 +480,28 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
     async (
       pyq: GateRPyqItem,
       twistLevel: MutationTwistLevel,
-      forceRegenerate = false
+      forceRegenerate = false,
+      options?: { signal?: AbortSignal }
     ): Promise<MutatedPyqResult | null> => {
       const cacheKey = `${pyq.id}_${twistLevel}`;
       const cached = pyqMutationsRef.current[cacheKey];
       if (cached && !forceRegenerate) return cached;
 
       const controller = new AbortController();
-      const timeoutHandle = window.setTimeout(() => controller.abort(), 26000);
+      let timedOut = false;
+      const timeoutHandle = window.setTimeout(() => {
+        timedOut = true;
+        controller.abort(new Error('Mutation timed out — tap Mutate Again'));
+      }, 65000);
+
+      const onExternalAbort = () => {
+        controller.abort(new Error('Superseded by new mutation request'));
+      };
+      options?.signal?.addEventListener('abort', onExternalAbort, { once: true });
+
       try {
-        const res = await fetch('/api/ai/mutate-pyq', {
+        const res = await fetchWithFirebaseAuth('/api/ai/mutate-pyq', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             pyqId: pyq.id,
             questionText: pyq.stemHtml,
@@ -501,7 +512,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
           }),
           signal: controller.signal,
         });
-        const data = (await res.json()) as {
+        const data = (await res.json().catch(() => ({}))) as {
           mutation?: MutatedPyqResult;
           error?: string;
         };
@@ -513,8 +524,23 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
         setPyqMutations(updated);
         await markActivity(pyq.id);
         return data.mutation;
+      } catch (err) {
+        if (options?.signal?.aborted) {
+          throw new DOMException('Superseded by new mutation request', 'AbortError');
+        }
+        if (timedOut) {
+          throw new Error('Mutation timed out — tap Mutate Again');
+        }
+        if (
+          err instanceof Error &&
+          (err.name === 'AbortError' || /signal is aborted/i.test(err.message))
+        ) {
+          throw new DOMException('Mutation request interrupted cleanly', 'AbortError');
+        }
+        throw err;
       } finally {
         window.clearTimeout(timeoutHandle);
+        options?.signal?.removeEventListener('abort', onExternalAbort);
       }
     },
     [markActivity]
@@ -1116,6 +1142,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
         let sseBuf = '';
         let rawStream = '';
         let rawThinking = '';
+        let flushTimer: number | null = null;
         let finalParsed: {
           content?: string;
           trapAlert?: string;
@@ -1126,51 +1153,65 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
           mermaidCode?: string;
         } | null = null;
 
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          sseBuf += decoder.decode(value, { stream: true });
-          const events = sseBuf.split('\n\n');
-          sseBuf = events.pop() || '';
+        const commitStreamFlush = () => {
+          flushTimer = null;
+          setStreamingByThread((prev) => ({
+            ...prev,
+            [targetThreadId]: {
+              sending: true,
+              streamingContent: rawStream,
+              streamingThinking: rawThinking,
+              errorMsg: null,
+            },
+          }));
+        };
 
-          for (const evt of events) {
-            const line = evt.trim();
-            if (!line.startsWith('data:')) continue;
-            try {
-              const payload = JSON.parse(line.slice(5).trim());
-              if (payload.error) throw new Error(payload.error);
-              if (payload.thinkingDelta) {
-                rawThinking += payload.thinkingDelta;
-                setStreamingByThread((prev) => ({
-                  ...prev,
-                  [targetThreadId]: {
-                    sending: true,
-                    streamingContent: rawStream,
-                    streamingThinking: rawThinking,
-                    errorMsg: null,
-                  },
-                }));
+        const scheduleStreamFlush = () => {
+          if (flushTimer !== null) return;
+          if (typeof window !== 'undefined') {
+            flushTimer = window.setTimeout(commitStreamFlush, 50);
+          } else {
+            commitStreamFlush();
+          }
+        };
+
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            sseBuf += decoder.decode(value, { stream: true });
+            const events = sseBuf.split('\n\n');
+            sseBuf = events.pop() || '';
+
+            for (const evt of events) {
+              const line = evt.trim();
+              if (!line.startsWith('data:')) continue;
+              try {
+                const payload = JSON.parse(line.slice(5).trim());
+                if (payload.error) throw new Error(payload.error);
+                if (payload.thinkingDelta) {
+                  rawThinking += payload.thinkingDelta;
+                  scheduleStreamFlush();
+                }
+                if (payload.delta) {
+                  rawStream += payload.delta;
+                  scheduleStreamFlush();
+                }
+                if (payload.done && payload.parsed) {
+                  finalParsed = payload.parsed;
+                }
+              } catch {
+                // ignore malformed partial SSE chunk
               }
-              if (payload.delta) {
-                rawStream += payload.delta;
-                setStreamingByThread((prev) => ({
-                  ...prev,
-                  [targetThreadId]: {
-                    sending: true,
-                    streamingContent: rawStream,
-                    streamingThinking: rawThinking,
-                    errorMsg: null,
-                  },
-                }));
-              }
-              if (payload.done && payload.parsed) {
-                finalParsed = payload.parsed;
-              }
-            } catch {
-              // ignore malformed partial SSE chunk
             }
           }
+        } finally {
+          if (flushTimer !== null && typeof window !== 'undefined') {
+            window.clearTimeout(flushTimer);
+            flushTimer = null;
+          }
         }
+        commitStreamFlush();
 
         const fallbackParsed = parseStructuredAiOutput(rawStream);
         const cleanedContent = stripUnwantedBracketMarkers(

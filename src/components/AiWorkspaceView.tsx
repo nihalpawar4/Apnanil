@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Paperclip,
@@ -74,6 +74,299 @@ interface BrowserSpeechRec {
   stop: () => void;
 }
 
+interface ChatMessageBubbleProps {
+  msg: ChatMessage;
+  focusSubject: string;
+  diagramMode: UserProfile['diagramMode'];
+  isLatestBotWithAuto: boolean;
+  isThinkingExpanded: boolean;
+  isStreaming?: boolean;
+  sending: boolean;
+  onToggleThinking: (msgId: string) => void;
+  onSaveNote: (note: SavedNote) => void;
+  onGenerateTopicTest: (topicHint: string) => void;
+  onSendPrompt: (text: string) => void;
+  onToast: (msg: string) => void;
+}
+
+const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
+  ({
+    msg,
+    focusSubject,
+    diagramMode,
+    isLatestBotWithAuto,
+    isThinkingExpanded,
+    isStreaming = false,
+    sending,
+    onToggleThinking,
+    onSaveNote,
+    onGenerateTopicTest,
+    onSendPrompt,
+    onToast,
+  }) => {
+    if (msg.role === 'user') {
+      const bubbleImgs =
+        msg.imageDataUrls && msg.imageDataUrls.length > 0
+          ? msg.imageDataUrls
+          : msg.imageDataUrl
+            ? [msg.imageDataUrl]
+            : [];
+      return (
+        <div className="flex justify-end min-w-0 max-w-full">
+          <div className="max-w-[90%] rounded-[22px] bg-[#0B0B0F] text-white px-4 py-3 text-[13.5px] leading-relaxed shadow-sm space-y-2 min-w-0 overflow-x-hidden">
+            {msg.sourceLabel && (
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[10.5px] font-bold">
+                {msg.sourceLabel}
+              </span>
+            )}
+            {bubbleImgs.length === 1 && (
+              <img
+                src={bubbleImgs[0]}
+                alt="Attached GATE doubt"
+                className="rounded-[14px] max-h-52 object-contain bg-white/10"
+              />
+            )}
+            {bubbleImgs.length > 1 && (
+              <div className="grid grid-cols-3 gap-1.5">
+                {bubbleImgs.map((srcUrl, idx) => (
+                  <img
+                    key={`${msg.id}-img-${idx}`}
+                    src={srcUrl}
+                    alt={`Attached image ${idx + 1}`}
+                    className="w-20 h-20 rounded-[12px] object-cover bg-white/10"
+                  />
+                ))}
+              </div>
+            )}
+            <MathMarkdown
+              content={msg.content}
+              inverse
+              isStreaming={false}
+              className="text-[13.5px]"
+            />
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="space-y-2.5 min-w-0">
+        {msg.trapAlert && (
+          <div className="hero-gradient rounded-[22px] p-4 text-white shadow-soft">
+            <div className="flex items-center gap-2 mb-1">
+              <AlertTriangle className="w-4 h-4 text-white" />
+              <span className="text-[13px] font-bold">GATE Trap Alert</span>
+            </div>
+            <MathMarkdown
+              content={msg.trapAlert}
+              inverse
+              isStreaming={isStreaming}
+              className="text-[13px]"
+            />
+          </div>
+        )}
+
+        <div className="swiss-card p-4 sm:p-5 space-y-3 min-w-0">
+          {msg.thinkingTrace && (
+            <div className="rounded-[16px] bg-[#F4F5FA] border border-black/[0.04] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => onToggleThinking(msg.id)}
+                className="w-full px-3 py-2 flex items-center justify-between text-[11.5px] font-bold text-[#52566B]"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Brain className="w-3.5 h-3.5 text-[#3A42F8]" />
+                  Thinking process
+                </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform ${
+                    isThinkingExpanded ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+              {isThinkingExpanded && (
+                <div className="px-3 pb-3 max-h-48 overflow-y-auto text-[11.5px] leading-relaxed text-[#52566B] font-mono whitespace-pre-wrap border-t border-black/[0.04] pt-2">
+                  {msg.thinkingTrace}
+                </div>
+              )}
+            </div>
+          )}
+
+          {msg.formulaBlock && (
+            <div className="rounded-[18px] bg-[#FAF9FE] border border-black/[0.04] p-3.5 min-w-0">
+              <MathMarkdown content={msg.formulaBlock} isStreaming={isStreaming} />
+            </div>
+          )}
+
+          {msg.mermaidCode &&
+            diagramMode === 'Visual Diagrams ON' &&
+            (isStreaming ? (
+              <div className="w-full max-w-full rounded-[18px] bg-[#F4F5FA] p-3 text-[12px] text-[#84889C] text-center">
+                Rendering diagram...
+              </div>
+            ) : (
+              <MermaidDiagram code={msg.mermaidCode} />
+            ))}
+
+          {msg.content && (
+            <MathMarkdown
+              content={stripUnwantedBracketMarkers(msg.content)}
+              isStreaming={isStreaming}
+            />
+          )}
+
+          {(msg.shortcutLabel || msg.syllabusTag) && (
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="rounded-[16px] bg-[#F4F5FA] p-3 min-w-0">
+                <p className="text-[11px] text-[#84889C] font-medium">
+                  Shortcut
+                </p>
+                <p className="text-[12.5px] font-bold text-[#0E0E12] mt-0.5 truncate">
+                  {stripUnwantedBracketMarkers(msg.shortcutLabel || 'Verify Bounds')}
+                </p>
+              </div>
+              <div className="rounded-[16px] bg-[#F4F5FA] p-3 min-w-0">
+                <p className="text-[11px] text-[#84889C] font-medium">
+                  Syllabus
+                </p>
+                <p className="text-[12.5px] font-bold text-[#0E0E12] mt-0.5 truncate">
+                  {stripUnwantedBracketMarkers(msg.syllabusTag || focusSubject)}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {msg.revisionNote && (
+            <div className="rounded-[16px] bg-[#EBF4FF] p-3 min-w-0">
+              <p className="text-[11px] font-bold text-[#3A42F8]">
+                Short Revision
+              </p>
+              <MathMarkdown
+                content={stripUnwantedBracketMarkers(msg.revisionNote)}
+                isStreaming={isStreaming}
+                className="text-[12.5px] mt-0.5"
+              />
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-black/[0.05] min-h-[46px]">
+            <button
+              type="button"
+              onClick={() => {
+                onSaveNote({
+                  id: `note-${Date.now()}`,
+                  title: msg.syllabusTag || 'Revision Note',
+                  category: 'Note',
+                  subject:
+                    msg.syllabusTag?.split('•')[0]?.trim() || focusSubject,
+                  topic: msg.shortcutLabel || 'Concept Note',
+                  content: stripUnwantedBracketMarkers(
+                    [msg.formulaBlock, msg.revisionNote || msg.content]
+                      .filter(Boolean)
+                      .join('\n\n')
+                  ),
+                  createdAt: new Date().toISOString(),
+                  updatedAt: new Date().toISOString(),
+                });
+                onToast('Note Saved');
+              }}
+              className="h-9 px-3 rounded-full bg-[#F4F5FA] hover:bg-[#EBF4FF] text-[11.5px] font-semibold text-[#0E0E12] inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <BookMarked className="w-3.5 h-3.5 text-[#3A42F8]" />
+              Save Note
+            </button>
+
+            {msg.trapAlert && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSaveNote({
+                    id: `trap-${Date.now()}`,
+                    title: `Trap: ${msg.shortcutLabel || msg.syllabusTag || 'GATE Trap'}`,
+                    category: 'Trap',
+                    subject:
+                      msg.syllabusTag?.split('•')[0]?.trim() || focusSubject,
+                    topic: msg.shortcutLabel || 'Examiner Trap',
+                    content: stripUnwantedBracketMarkers(msg.trapAlert || ''),
+                    createdAt: new Date().toISOString(),
+                    updatedAt: new Date().toISOString(),
+                  });
+                  onToast('Trap Saved');
+                }}
+                className="h-9 px-3 rounded-full bg-[#FCECF4] text-[11.5px] font-semibold text-[#9F1764] inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
+                Save Trap
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() =>
+                onGenerateTopicTest(msg.syllabusTag || focusSubject)
+              }
+              className="h-9 px-3 rounded-full bg-[#ECECFD] text-[11.5px] font-semibold text-[#3A42F8] inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Zap className="w-3.5 h-3.5" />
+              Make 5-Q Test
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                onSendPrompt(
+                  `I didn't fully grasp that explanation. Please re-explain "${msg.syllabusTag || 'this concept'}" with a completely different everyday analogy and simpler first-principles steps.`
+                )
+              }
+              className="h-9 px-3 rounded-full bg-[#F4F5FA] text-[11.5px] font-semibold text-[#2B2D38] inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Different Analogy
+            </button>
+          </div>
+
+          {isLatestBotWithAuto && (
+            <div className="flex flex-wrap items-center gap-2 pt-1.5 min-h-[44px]">
+              {[
+                {
+                  label: 'Explain Simpler',
+                  tone: 'bg-[#EBF4FF] text-[#2648B8]',
+                  prompt:
+                    'Explain this exact question much more simply from fundamentals using an everyday analogy and zero skipped steps.',
+                },
+                {
+                  label: 'Shortcut / Formula Only',
+                  tone: 'bg-[#ECECFD] text-[#3A42F8]',
+                  prompt:
+                    'Give ONLY the fastest exam-hall shortcut, core KaTeX formula, and edge-case check for this question.',
+                },
+                {
+                  label: 'Give 1 Similar Practice Q',
+                  tone: 'bg-[#FCECF4] text-[#9F1764]',
+                  prompt:
+                    'Create 1 similar GATE-level practice question testing this exact concept and trap (wait for my answer before showing the solution).',
+                },
+              ].map((chip) => (
+                <button
+                  key={chip.label}
+                  type="button"
+                  disabled={sending}
+                  onClick={() => onSendPrompt(chip.prompt)}
+                  className={`h-9 px-3 rounded-full text-[11.5px] font-bold whitespace-nowrap ${chip.tone}`}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+);
+
+ChatMessageBubble.displayName = 'ChatMessageBubble';
+
 export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
   pendingPrompt,
   pendingSkillId,
@@ -128,6 +421,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const isNearBottomRef = useRef<boolean>(true);
   const recRef = useRef<BrowserSpeechRec | null>(null);
   const processedRequestIdRef = useRef<string | null>(null);
   const keyboardOpen = useKeyboardOpen();
@@ -186,20 +480,33 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingQuestion]);
 
+  const handleThreadScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    isNearBottomRef.current =
+      el.scrollHeight - el.scrollTop - el.clientHeight < 100;
+  }, []);
+
   useEffect(() => {
-    scrollRef.current?.scrollTo({
-      top: scrollRef.current.scrollHeight,
-      behavior: 'smooth',
-    });
-  }, [messages.length, sending, streamingContent]);
+    const el = scrollRef.current;
+    if (!el || !isNearBottomRef.current) return;
+    el.scrollTop = el.scrollHeight;
+  }, [messages.length, sending, streamingContent, streamingThinking]);
 
   const activeSkill =
     skills.find((s) => s.id === activeSkillId) || skills[0] || null;
 
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
     setSavedToast(msg);
     setTimeout(() => setSavedToast(null), 2200);
-  };
+  }, []);
+
+  const handleToggleThinking = useCallback((msgId: string) => {
+    setExpandedThinkingIds((prev) => ({
+      ...prev,
+      [msgId]: !prev[msgId],
+    }));
+  }, []);
 
   const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
@@ -269,26 +576,45 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
     rec.start();
   };
 
-  const sendMessage = async (overrideText?: string) => {
-    const text = (overrideText ?? input).trim();
-    if (!text && imageDataUrls.length === 0) return;
-    if (sending || compressingImages) return;
+  const sendMessage = useCallback(
+    async (overrideText?: string) => {
+      const text = (overrideText ?? input).trim();
+      if (!text && imageDataUrls.length === 0) return;
+      if (sending || compressingImages) return;
 
-    setLocalErrorMsg(null);
-    const attached = overrideText ? [] : [...imageDataUrls];
-    if (!overrideText) {
-      setInput('');
-      setImageDataUrls([]);
-    }
+      isNearBottomRef.current = true;
+      setLocalErrorMsg(null);
+      const attached = overrideText ? [] : [...imageDataUrls];
+      if (!overrideText) {
+        setInput('');
+        setImageDataUrls([]);
+      }
 
-    await sendAiChatMessage({
-      userText: text,
-      images: attached,
+      await sendAiChatMessage({
+        userText: text,
+        images: attached,
+        activeSkill,
+        threadId: activeThreadId,
+        baseMessages: messages,
+      });
+    },
+    [
       activeSkill,
-      threadId: activeThreadId,
-      baseMessages: messages,
-    });
-  };
+      activeThreadId,
+      compressingImages,
+      imageDataUrls,
+      input,
+      messages,
+      sendAiChatMessage,
+      sending,
+    ]
+  );
+
+  const activeStreamingId = sending ? `streaming-${activeThreadId}` : null;
+  const formattedStreamingMarkdown = useMemo(
+    () => (streamingContent ? formatStreamingAiMarkdown(streamingContent) : ''),
+    [streamingContent]
+  );
 
   const hasTrap = messages.some((m) => Boolean(m.trapAlert));
   const avatarState = sending ? 'thinking' : hasTrap ? 'trap-alert' : 'idle';
@@ -389,9 +715,11 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
         )}
       </header>
 
-      {/* Scrollable Chat Thread */}
+      {/* Scrollable Chat Thread (zero-jitter direct scroll + overflow-anchor disabled) */}
       <div
         ref={scrollRef}
+        onScroll={handleThreadScroll}
+        style={{ overflowAnchor: 'none' }}
         className="flex-1 min-h-0 overflow-y-auto px-4 pb-4 space-y-3.5 min-w-0"
       >
         {messages.length === 0 ? (
@@ -439,274 +767,36 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
           </div>
         ) : (
           messages.map((msg, msgIdx) => {
-            if (msg.role === 'user') {
-              const bubbleImgs =
-                msg.imageDataUrls && msg.imageDataUrls.length > 0
-                  ? msg.imageDataUrls
-                  : msg.imageDataUrl
-                    ? [msg.imageDataUrl]
-                    : [];
-              return (
-                <div key={msg.id} className="flex justify-end min-w-0 max-w-full">
-                  <div className="max-w-[90%] rounded-[22px] bg-[#0B0B0F] text-white px-4 py-3 text-[13.5px] leading-relaxed shadow-sm space-y-2 min-w-0 overflow-x-hidden">
-                    {msg.sourceLabel && (
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[10.5px] font-bold">
-                        {msg.sourceLabel}
-                      </span>
-                    )}
-                    {bubbleImgs.length === 1 && (
-                      <img
-                        src={bubbleImgs[0]}
-                        alt="Attached GATE doubt"
-                        className="rounded-[14px] max-h-52 object-contain bg-white/10"
-                      />
-                    )}
-                    {bubbleImgs.length > 1 && (
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {bubbleImgs.map((srcUrl, idx) => (
-                          <img
-                            key={`${msg.id}-img-${idx}`}
-                            src={srcUrl}
-                            alt={`Attached image ${idx + 1}`}
-                            className="w-20 h-20 rounded-[12px] object-cover bg-white/10"
-                          />
-                        ))}
-                      </div>
-                    )}
-                    <MathMarkdown
-                      content={msg.content}
-                      inverse
-                      className="text-[13.5px]"
-                    />
-                  </div>
-                </div>
-              );
-            }
-
             const isLatestBotWithAuto =
+              msg.role === 'assistant' &&
               msgIdx === messages.length - 1 &&
               messages.some((m) => m.isAutoQuestion);
 
             return (
-              <motion.div
+              <ChatMessageBubble
                 key={msg.id}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="space-y-2.5 min-w-0"
-              >
-                {msg.trapAlert && (
-                  <div className="hero-gradient rounded-[22px] p-4 text-white shadow-soft">
-                    <div className="flex items-center gap-2 mb-1">
-                      <AlertTriangle className="w-4 h-4 text-white" />
-                      <span className="text-[13px] font-bold">GATE Trap Alert</span>
-                    </div>
-                    <MathMarkdown
-                      content={msg.trapAlert}
-                      inverse
-                      className="text-[13px]"
-                    />
-                  </div>
-                )}
-
-                <div className="swiss-card p-4 sm:p-5 space-y-3 min-w-0">
-                  {msg.thinkingTrace && (
-                    <div className="rounded-[16px] bg-[#F4F5FA] border border-black/[0.04] overflow-hidden">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setExpandedThinkingIds((prev) => ({
-                            ...prev,
-                            [msg.id]: !prev[msg.id],
-                          }))
-                        }
-                        className="w-full px-3 py-2 flex items-center justify-between text-[11.5px] font-bold text-[#52566B]"
-                      >
-                        <span className="inline-flex items-center gap-1.5">
-                          <Brain className="w-3.5 h-3.5 text-[#3A42F8]" />
-                          Thinking process
-                        </span>
-                        <ChevronDown
-                          className={`w-3.5 h-3.5 transition-transform ${
-                            expandedThinkingIds[msg.id] ? 'rotate-180' : ''
-                          }`}
-                        />
-                      </button>
-                      {expandedThinkingIds[msg.id] && (
-                        <div className="px-3 pb-3 max-h-48 overflow-y-auto text-[11.5px] leading-relaxed text-[#52566B] font-mono whitespace-pre-wrap border-t border-black/[0.04] pt-2">
-                          {msg.thinkingTrace}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {msg.formulaBlock && (
-                    <div className="rounded-[18px] bg-[#FAF9FE] border border-black/[0.04] p-3.5 min-w-0">
-                      <MathMarkdown content={msg.formulaBlock} />
-                    </div>
-                  )}
-
-                  {msg.mermaidCode &&
-                    profile.diagramMode === 'Visual Diagrams ON' && (
-                      <MermaidDiagram code={msg.mermaidCode} />
-                    )}
-
-                  {msg.content && (
-                    <MathMarkdown content={stripUnwantedBracketMarkers(msg.content)} />
-                  )}
-
-                  {(msg.shortcutLabel || msg.syllabusTag) && (
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <div className="rounded-[16px] bg-[#F4F5FA] p-3 min-w-0">
-                        <p className="text-[11px] text-[#84889C] font-medium">
-                          Shortcut
-                        </p>
-                        <p className="text-[12.5px] font-bold text-[#0E0E12] mt-0.5 truncate">
-                          {stripUnwantedBracketMarkers(msg.shortcutLabel || 'Verify Bounds')}
-                        </p>
-                      </div>
-                      <div className="rounded-[16px] bg-[#F4F5FA] p-3 min-w-0">
-                        <p className="text-[11px] text-[#84889C] font-medium">
-                          Syllabus
-                        </p>
-                        <p className="text-[12.5px] font-bold text-[#0E0E12] mt-0.5 truncate">
-                          {stripUnwantedBracketMarkers(msg.syllabusTag || profile.focusSubject)}
-                        </p>
-                      </div>
-                    </div>
-                  )}
-
-                  {msg.revisionNote && (
-                    <div className="rounded-[16px] bg-[#EBF4FF] p-3 min-w-0">
-                      <p className="text-[11px] font-bold text-[#3A42F8]">
-                        Short Revision
-                      </p>
-                      <MathMarkdown
-                        content={stripUnwantedBracketMarkers(msg.revisionNote)}
-                        className="text-[12.5px] mt-0.5"
-                      />
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-black/[0.05]">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onSaveNote({
-                          id: `note-${Date.now()}`,
-                          title: msg.syllabusTag || 'Revision Note',
-                          category: 'Note',
-                          subject:
-                            msg.syllabusTag?.split('•')[0]?.trim() ||
-                            profile.focusSubject,
-                          topic: msg.shortcutLabel || 'Concept Note',
-                          content: stripUnwantedBracketMarkers(
-                            [msg.formulaBlock, msg.revisionNote || msg.content]
-                              .filter(Boolean)
-                              .join('\n\n')
-                          ),
-                          createdAt: new Date().toISOString(),
-                          updatedAt: new Date().toISOString(),
-                        });
-                        showToast('Note Saved');
-                      }}
-                      className="h-9 px-3 rounded-full bg-[#F4F5FA] hover:bg-[#EBF4FF] text-[11.5px] font-semibold text-[#0E0E12] inline-flex items-center gap-1.5 whitespace-nowrap"
-                    >
-                      <BookMarked className="w-3.5 h-3.5 text-[#3A42F8]" />
-                      Save Note
-                    </button>
-
-                    {msg.trapAlert && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onSaveNote({
-                            id: `trap-${Date.now()}`,
-                            title: `Trap: ${msg.shortcutLabel || msg.syllabusTag || 'GATE Trap'}`,
-                            category: 'Trap',
-                            subject:
-                              msg.syllabusTag?.split('•')[0]?.trim() ||
-                              profile.focusSubject,
-                            topic: msg.shortcutLabel || 'Examiner Trap',
-                            content: stripUnwantedBracketMarkers(msg.trapAlert || ''),
-                            createdAt: new Date().toISOString(),
-                            updatedAt: new Date().toISOString(),
-                          });
-                          showToast('Trap Saved');
-                        }}
-                        className="h-9 px-3 rounded-full bg-[#FCECF4] text-[11.5px] font-semibold text-[#9F1764] inline-flex items-center gap-1.5 whitespace-nowrap"
-                      >
-                        <AlertTriangle className="w-3.5 h-3.5" />
-                        Save Trap
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onGenerateTopicTest(msg.syllabusTag || profile.focusSubject)
-                      }
-                      className="h-9 px-3 rounded-full bg-[#ECECFD] text-[11.5px] font-semibold text-[#3A42F8] inline-flex items-center gap-1.5 whitespace-nowrap"
-                    >
-                      <Zap className="w-3.5 h-3.5" />
-                      Make 5-Q Test
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        sendMessage(
-                          `I didn't fully grasp that explanation. Please re-explain "${msg.syllabusTag || 'this concept'}" with a completely different everyday analogy and simpler first-principles steps.`
-                        )
-                      }
-                      className="h-9 px-3 rounded-full bg-[#F4F5FA] text-[11.5px] font-semibold text-[#2B2D38] inline-flex items-center gap-1.5 whitespace-nowrap"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      Different Analogy
-                    </button>
-                  </div>
-
-                  {isLatestBotWithAuto && (
-                    <div className="flex flex-wrap items-center gap-2 pt-1.5">
-                      {[
-                        {
-                          label: 'Explain Simpler',
-                          tone: 'bg-[#EBF4FF] text-[#2648B8]',
-                          prompt:
-                            'Explain this exact question much more simply from fundamentals using an everyday analogy and zero skipped steps.',
-                        },
-                        {
-                          label: 'Shortcut / Formula Only',
-                          tone: 'bg-[#ECECFD] text-[#3A42F8]',
-                          prompt:
-                            'Give ONLY the fastest exam-hall shortcut, core KaTeX formula, and edge-case check for this question.',
-                        },
-                        {
-                          label: 'Give 1 Similar Practice Q',
-                          tone: 'bg-[#FCECF4] text-[#9F1764]',
-                          prompt:
-                            'Create 1 similar GATE-level practice question testing this exact concept and trap (wait for my answer before showing the solution).',
-                        },
-                      ].map((chip) => (
-                        <button
-                          key={chip.label}
-                          type="button"
-                          disabled={sending}
-                          onClick={() => sendMessage(chip.prompt)}
-                          className={`h-9 px-3 rounded-full text-[11.5px] font-bold whitespace-nowrap ${chip.tone}`}
-                        >
-                          {chip.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </motion.div>
+                msg={msg}
+                focusSubject={profile.focusSubject}
+                diagramMode={profile.diagramMode}
+                isLatestBotWithAuto={isLatestBotWithAuto}
+                isThinkingExpanded={Boolean(expandedThinkingIds[msg.id])}
+                isStreaming={msg.id === activeStreamingId}
+                sending={sending}
+                onToggleThinking={handleToggleThinking}
+                onSaveNote={onSaveNote}
+                onGenerateTopicTest={onGenerateTopicTest}
+                onSendPrompt={sendMessage}
+                onToast={showToast}
+              />
             );
           })
         )}
 
-        {sending && (
-          <div className="swiss-card p-4 space-y-2.5 min-w-0">
+        {sending && activeStreamingId && (
+          <div
+            key={activeStreamingId}
+            className="swiss-card p-4 space-y-2.5 min-w-0 min-h-[78px]"
+          >
             <div className="flex items-center justify-between gap-2">
               <p className="text-[11.5px] font-bold text-[#3A42F8] inline-flex items-center gap-1.5">
                 <Brain className="w-3.5 h-3.5" />
@@ -732,8 +822,11 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                 </div>
               </details>
             )}
-            {streamingContent ? (
-              <MathMarkdown content={formatStreamingAiMarkdown(streamingContent)} />
+            {formattedStreamingMarkdown ? (
+              <MathMarkdown
+                content={formattedStreamingMarkdown}
+                isStreaming
+              />
             ) : (
               <p className="text-[13px] text-[#84889C]">
                 {streamingThinking

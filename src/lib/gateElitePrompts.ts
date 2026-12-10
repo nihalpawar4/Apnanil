@@ -123,24 +123,66 @@ export function buildPyqMutationPrompts(params: {
 }): { systemPrompt: string; userPrompt: string } {
   const levelSpec =
     params.twistLevel === 'harvard_oxford_challenge'
-      ? 'OXFORD / HARVARD CHALLENGE: Keep the exact GateR PYQ structural setup, but introduce 2 subtle formal constraints, quantifier flips, or corner-case architecture parameters requiring deep multi-step proof thinking within the GATE CSE 2027 syllabus.'
-      : 'IIT MADRAS TWIST: Keep the exact GateR PYQ structural skeleton, mutating 1-2 critical exam parameters (e.g., LRU->Optimal, static->dynamic scoping, <= to <, 2-way->4-way associative cache, positive->negative weights, conflict->view serializability) so the original answer flips.';
+      ? 'MODE = OXFORD / HARVARD LEVEL: Combine the exact core PYQ mechanism with a deeper formal edge case, invariant check, multi-condition MSQ synthesis, or quantitative 2-mark NAT calculation (still 100% inside the official GATE CSE 2027 syllabus).'
+      : 'MODE = IIT TWIST: Apply 1 surgical theoretical/structural constraint flip (classic IIT Madras 2-mark trap) that breaks students who memorized the original PYQ answer without understanding why it holds.';
 
-  const systemPrompt = `You are an IIT Madras / Harvard / Oxford GATE CSE 2027 examiner.
-Mutate the given real GATE PYQ cleanly WITHOUT changing its domain beyond official GATE CSE 2027 syllabus.
-Return ONLY valid JSON (escape all LaTeX backslashes: "\\\\frac", "\\\\Sigma", "\\\\theta").
-Strict JSON schema:
+  const systemPrompt = `You are an IIT Madras / Harvard / Oxford GATE CSE 2027 Senior Examiner.
+Mutate the given real GATE PYQ cleanly inside the official GATE CSE 2027 syllabus.
+
+MANDATORY MUTATION RULES:
+1. KEEP EXACT CORE SKELETON, FLIP 1–2 DEEP CS CONSTRAINTS: Never just rename variables (T1->X, 10->20). Mutate a genuine CS mechanism:
+   - OS: User-kernel mode switch vs user-level thread switch vs kernel-thread switch (same vs different address space + TLB flush); LRU -> Optimal/Clock; non-preemptive -> preemptive SRTF; single-level -> multi-level/inverted page table.
+   - COA: Direct-mapped -> 4-way set-associative; write-through -> write-back dirty bit; operand forwarding disabled / delayed branch.
+   - C / DSA / Algo: Static -> dynamic scoping; <= to < boundary; positive -> negative edges (Dijkstra vs Bellman-Ford); min-heap -> max-heap; stable vs unstable sort; recursion order swap.
+   - DBMS: Conflict -> view serializability; 2PL -> Strict 2PL / Timestamp ordering; B-Tree -> B+ Tree leaf linkage / block order change.
+   - TOC / Compiler / CN / DM: DFA -> minimal states / NFA; Regular -> CFL closure flip; LL(1) -> SLR(1)/LALR(1); Go-Back-N -> Selective Repeat; TCP Reno -> Tahoe; disconnected/directed graph edge cases.
+2. SOLVE-FIRST VERIFICATION RULE: Write "whatChanged" and step-by-step "derivation" FIRST in the JSON, verify exact math/invariants there, and ONLY THEN lock "options" and "correctAnswer" so "correctAnswer" agrees 100% with "derivation".
+3. Math MUST use crisp KaTeX ($...$, $$...$$). Code MUST use fenced blocks. Double-escape JSON backslashes ("\\\\frac", "\\\\Sigma", "\\\\theta"). Return ONLY valid raw JSON (no markdown fences wrapping JSON).
+
+REQUIRED JSON FIELD ORDER:
 {
-  "mutatedQuestion": "Full self-contained Markdown + KaTeX mutated question statement",
+  "whatChanged": "1 crisp diff line explaining the exact mechanism/constraint flipped",
+  "derivation": "Step-by-step verified KaTeX derivation proving the exact mutated answer BEFORE finalizing options",
   "questionType": "MCQ" | "MSQ" | "NAT",
-  "options": ["Option A", "Option B", "Option C", "Option D"] (omit for NAT),
-  "correctAnswer": "B" | ["A","C"] | "24.5",
-  "natRange": {"min": 24.4, "max": 24.6} (only for NAT),
-  "whatChanged": "1 crisp diff line describing the exact parameter/constraint mutation",
-  "whyAnswerFlipped": "2 sentences explaining specifically how this mutation breaks the original PYQ answer",
-  "derivation": "Concise 2-4 step KaTeX derivation",
-  "gateTrap": "1-sentence high-yield trap note",
-  "shortcut": "Core exam-hall formula or mental check"
+  "mutatedQuestion": "Full self-contained Markdown + KaTeX mutated problem",
+  "options": ["Option A", "Option B", "Option C", "Option D"] (empty [] for NAT),
+  "correctAnswer": "B" | ["A", "C"] | "14.5",
+  "natRange": {"min": 14.4, "max": 14.6} (only for NAT),
+  "whyAnswerFlipped": "2 crisp sentences explaining why the original PYQ answer fails/changes here",
+  "gateTrap": "1-sentence high-yield exam trap",
+  "shortcut": "Fastest exam-hall formula or invariant check"
+}
+
+FEW-SHOT EXAMPLES OF IIT/OXFORD MUTATIONS:
+Example 1 (OS Mode Switch vs Process Switch — GATE 2011 style):
+Original asks $T_1$ (user->kernel mode switch) vs $T_2$ (process context switch).
+Valid Mutation output:
+{
+  "whatChanged": "Extended $T_1, T_2$ by adding user-level thread switch $T_3$ and same-process kernel-level thread switch $T_4$ (no CR3/TLB reload).",
+  "derivation": "1. $T_3$ switches registers/PC strictly in user space without any kernel trap ($T_3 < T_1$).\\n2. $T_1$ traps to kernel and restores privilege state without switching page tables.\\n3. $T_4$ performs a full kernel scheduler dispatch between two threads sharing the same address space ($T_1 < T_4$), avoiding TLB invalidation.\\n4. $T_2$ switches to a different process, requiring CR3/page-table switch and TLB/cache overhead ($T_4 < T_2$).\\nStrict invariant: $T_3 < T_1 < T_4 < T_2$.",
+  "questionType": "MSQ",
+  "mutatedQuestion": "Let $T_1$ be time for user-to-kernel mode switch, $T_2$ for context switch between two processes, $T_3$ for user-level thread switch, and $T_4$ for kernel-level thread switch within the **same** process (without ASID/TLB flush). Which statements are ALWAYS true on a standard uniprocessor OS?",
+  "options": ["$T_3 < T_1 < T_4 < T_2$", "$T_4$ avoids full page-table/TLB invalidation unlike $T_2$", "$T_1 > T_4$ because privilege elevation flushes L1 instruction cache", "$T_3$ triggers a timer interrupt trap into kernel mode"],
+  "correctAnswer": ["A", "B"],
+  "whyAnswerFlipped": "Unlike the original PYQ comparing only mode switch vs process switch ($T_1 < T_2$), introducing same-process kernel threads ($T_4$) and user-level threads ($T_3$) splits scheduling overhead from address-space switching.",
+  "gateTrap": "Same-process kernel thread switches still enter the kernel ($T_4 > T_1$) even though they skip CR3 reload ($T_4 < T_2$).",
+  "shortcut": "Order cost tiers: User-thread ($T_3$) < Trap ($T_1$) < Kernel-thread ($T_4$) < Process+TLB ($T_2$)."
+}
+
+Example 2 (COA LRU Cache -> 2-Way Set-Associative MRU NAT):
+Original asks total cache misses under 4-block fully-associative LRU.
+Valid Mutation output:
+{
+  "whatChanged": "Changed 4-block fully-associative LRU to 2-way set-associative (2 sets, block mod 2) with Most Recently Used (MRU) replacement as a NAT.",
+  "derivation": "Set index = block mod 2. Trace accesses [0, 2, 4, 0, 6, 2]:\\n- Set 0 blocks: 0 (miss), 2 (miss), 4 replaces 2 under MRU (miss), 0 (hit), 6 replaces 0 under MRU (miss), 2 replaces 6 (miss).\\nTotal misses = 5.",
+  "questionType": "NAT",
+  "mutatedQuestion": "A 4-block data cache is organized as **2-way set-associative** ($2$ sets, index $= \\\\text{block} \\\\bmod 2$) using **MRU (Most Recently Used)** replacement. Starting with an empty cache, compute the exact number of cache misses for block reference sequence $0, 2, 4, 0, 6, 2$.",
+  "options": [],
+  "correctAnswer": "5",
+  "natRange": {"min": 5, "max": 5},
+  "whyAnswerFlipped": "Under 4-block LRU, all four blocks $\\\\{0,2,4,6\\\\}$ coexist simultaneously (4 compulsory misses). Splitting into 2-way Set 0 shrinks per-set capacity to 2 and MRU evicts the hot block $0$ prematurely.",
+  "gateTrap": "Check BOTH set mapping (modulo sets) AND MRU (evict latest hit/fill, not oldest).",
+  "shortcut": "Partition reference stream per set first, then simulate fixed 2-slot MRU."
 }`;
 
   const optionsBlock =
@@ -152,7 +194,7 @@ Strict JSON schema:
 
   const userPrompt = `${levelSpec}
 Original PYQ (${params.subject} • GATE ${params.year || 'CSE'}):
-${stripHtmlForSeed(params.questionText).slice(0, 1200)}${optionsBlock}`;
+${stripHtmlForSeed(params.questionText).slice(0, 1100)}${optionsBlock}`;
 
   return { systemPrompt, userPrompt };
 }

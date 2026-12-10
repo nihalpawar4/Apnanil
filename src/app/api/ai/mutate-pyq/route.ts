@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getAdminAuth, isAdminConfigured } from '@/lib/firebaseAdmin';
 import { buildPyqMutationPrompts } from '@/lib/gateElitePrompts';
-import { normalizeEndpoint, resolveSubqModel } from '@/lib/generateTestServer';
 import { sanitizeAndParseJson } from '@/lib/jsonRepair';
+import { callSubqChatCompletion, hasSubqApiKey } from '@/lib/subqClient';
 import {
   MutatedPyqResult,
   MutationTwistLevel,
@@ -9,6 +10,8 @@ import {
 } from '@/types';
 
 export const runtime = 'nodejs';
+export const maxDuration = 300;
+export const dynamic = 'force-dynamic';
 
 interface MutatePyqBody {
   pyqId: string;
@@ -50,8 +53,8 @@ function buildOfflineMutation(params: {
       : `**(IIT Twist on GATE ${params.year || 'PYQ'} · ${params.subject})**\n\nKeeping the core ${params.subject} setup, replace the default greedy/FIFO assumption with worst-case adversarial tie-breaking and invert the key inequality boundary.\n\nHow does the invariant change under this strict boundary mutation?`,
     questionType: 'MCQ',
     options: [
-      'The optimal invariant flips strictly only at the boundary equality case',
-      'All original asymptotic and exact bounds remain completely unchanged',
+      'Only the tight equality bound flips while asymptotic growth / feasibility invariant remains unchanged',
+      'All edge-case inputs become equivalent to the average case',
       'The worst-case complexity degrades quadratically on every input',
       'The property becomes undecidable even on finite bounded inputs',
     ],
@@ -72,8 +75,107 @@ function buildOfflineMutation(params: {
   };
 }
 
+function normalizeMutatedResult(
+  parsed: RawMutatedPyq,
+  params: {
+    cacheKey: string;
+    pyqId: string;
+    twistLevel: MutationTwistLevel;
+    questionText: string;
+    subject: string;
+    year?: number;
+  }
+): MutatedPyqResult {
+  const rawType = String(parsed.questionType || 'MCQ').toUpperCase();
+  const questionType: QuestionType =
+    rawType === 'MSQ' || rawType === 'NAT' ? rawType : 'MCQ';
+
+  const cleanOptions =
+    questionType === 'NAT'
+      ? undefined
+      : Array.isArray(parsed.options) && parsed.options.length >= 2
+        ? parsed.options.slice(0, 4).map(String)
+        : ['Option A', 'Option B', 'Option C', 'Option D'];
+
+  const correctAnswer =
+    questionType === 'MSQ'
+      ? Array.isArray(parsed.correctAnswer)
+        ? parsed.correctAnswer
+            .flatMap((s) => String(s).split(/[\s,;]+/))
+            .map((s) => s.trim().toUpperCase())
+            .filter((s) => /^[A-D]$/.test(s))
+        : String(parsed.correctAnswer || 'A')
+            .split(/[\s,;]+/)
+            .map((s) => s.trim().toUpperCase())
+            .filter((s) => /^[A-D]$/.test(s))
+      : String(parsed.correctAnswer ?? (questionType === 'NAT' ? '0' : 'A')).trim();
+
+  if (Array.isArray(correctAnswer) && correctAnswer.length === 0) {
+    correctAnswer.push('A');
+  }
+
+  const natRange =
+    questionType === 'NAT' &&
+    parsed.natRange &&
+    typeof parsed.natRange.min === 'number' &&
+    typeof parsed.natRange.max === 'number'
+      ? { min: parsed.natRange.min, max: parsed.natRange.max }
+      : undefined;
+
+  return {
+    cacheKey: params.cacheKey,
+    pyqId: params.pyqId,
+    twistLevel: params.twistLevel,
+    mutatedQuestion:
+      String(parsed.mutatedQuestion || '').trim() || params.questionText,
+    questionType,
+    options: cleanOptions,
+    correctAnswer,
+    natRange,
+    whatChanged:
+      parsed.whatChanged ||
+      'Modified boundary condition / algorithmic constraint from original PYQ.',
+    whyAnswerFlipped:
+      parsed.whyAnswerFlipped ||
+      'This constraint twist alters the critical invariant governing optimality or correctness.',
+    derivation:
+      parsed.derivation || 'Apply first-principles GATE CSE derivation step-by-step.',
+    gateTrap:
+      parsed.gateTrap ||
+      'Re-evaluate invariants whenever a core PYQ constraint flips.',
+    shortcut:
+      parsed.shortcut || 'Check equality bounds and resource boundaries first.',
+    subject: params.subject,
+    originalYear: params.year,
+    createdAt: new Date().toISOString(),
+  };
+}
+
 export async function POST(req: NextRequest) {
   try {
+    const authHeader =
+      req.headers.get('authorization') ||
+      req.headers.get('Authorization') ||
+      '';
+    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+
+    if (isAdminConfigured()) {
+      if (!token) {
+        return NextResponse.json(
+          { error: 'Missing Firebase auth token' },
+          { status: 401 }
+        );
+      }
+      try {
+        await getAdminAuth().verifyIdToken(token);
+      } catch {
+        return NextResponse.json(
+          { error: 'Session expired — refreshing...' },
+          { status: 401 }
+        );
+      }
+    }
+
     const body = (await req.json()) as MutatePyqBody;
     const {
       pyqId,
@@ -92,11 +194,8 @@ export async function POST(req: NextRequest) {
     }
 
     const cacheKey = `${pyqId}_${twistLevel}`;
-    const apiKey = (process.env.SUBQ_API_KEY || '').trim();
-    const baseUrl = (process.env.SUBQ_BASE_URL || 'https://api.subq.ai/v1').trim();
-    const model = resolveSubqModel();
 
-    if (!apiKey) {
+    if (!hasSubqApiKey()) {
       return NextResponse.json({
         mutation: buildOfflineMutation({
           pyqId,
@@ -117,118 +216,83 @@ export async function POST(req: NextRequest) {
       twistLevel,
     });
 
-    const endpoint = normalizeEndpoint(baseUrl);
+    let lastError = 'Unable to parse mutated question right now.';
+    let lastStatus = 502;
 
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 24000);
-      try {
-        // SubQ reasoning model requirement: omit temperature, top_p, frequency_penalty, presence_penalty
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          signal: controller.signal,
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${apiKey}`,
-          },
-          body: JSON.stringify({
-            model,
-            reasoning_effort: 'low',
-            messages: [
-              { role: 'system', content: systemPrompt },
-              { role: 'user', content: userPrompt },
-            ],
-          }),
-        });
-        clearTimeout(timeout);
+    // Fast reliable SubQ call: model=subq-savant-1.4, reasoning_effort=low, stream=true, NO response_format
+    // Automatic 1-time retry if JSON extraction fails
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (req.signal?.aborted) {
+        return NextResponse.json(
+          { error: 'Mutation request cancelled' },
+          { status: 499 }
+        );
+      }
 
-        if (res.status === 429 || res.status >= 500) {
-          await new Promise((r) => setTimeout(r, 450 * Math.pow(2, attempt)));
-          continue;
-        }
-        if (!res.ok) {
-          const errText = await res.text().catch(() => '');
+      const attemptUserPrompt =
+        attempt === 0
+          ? userPrompt
+          : `${userPrompt}\n\nCRITICAL: Your prior response was not clean JSON. Output ONLY a single valid JSON object starting with { and ending with }. Derive step-by-step in "derivation" FIRST, then match "correctAnswer" strictly.`;
+
+      const subqRes = await callSubqChatCompletion({
+        systemPrompt,
+        userPrompt: attemptUserPrompt,
+        reasoningEffort: 'low',
+        stream: true,
+        timeoutMs: 55000,
+        signal: req.signal,
+      });
+
+      if (req.signal?.aborted || subqRes.status === 499) {
+        return NextResponse.json(
+          { error: 'Mutation request cancelled' },
+          { status: 499 }
+        );
+      }
+
+      if (!subqRes.ok) {
+        lastStatus = subqRes.status;
+        lastError = subqRes.error || `SubQ HTTP ${subqRes.status}`;
+        if (subqRes.status === 401 || subqRes.status === 403) {
           return NextResponse.json(
-            { error: `SubQ HTTP ${res.status}: ${errText.slice(0, 140)}` },
-            { status: res.status }
+            { error: lastError },
+            { status: subqRes.status }
           );
         }
+        continue;
+      }
 
-        const data = await res.json();
-        const content = data?.choices?.[0]?.message?.content || '';
-        const parsed = sanitizeAndParseJson<RawMutatedPyq>(content);
-
-        const rawType = String(parsed.questionType || 'MCQ').toUpperCase();
-        const questionType: QuestionType =
-          rawType === 'MSQ' || rawType === 'NAT' ? rawType : 'MCQ';
-
-        const cleanOptions =
-          questionType === 'NAT'
-            ? undefined
-            : Array.isArray(parsed.options) && parsed.options.length >= 2
-              ? parsed.options.slice(0, 4).map(String)
-              : ['Option A', 'Option B', 'Option C', 'Option D'];
-
-        const correctAnswer =
-          questionType === 'MSQ'
-            ? Array.isArray(parsed.correctAnswer)
-              ? parsed.correctAnswer.map((s) => String(s).trim().toUpperCase())
-              : [String(parsed.correctAnswer || 'A').trim().toUpperCase()]
-            : String(
-                parsed.correctAnswer ?? (questionType === 'NAT' ? '0' : 'A')
-              ).trim();
-
-        const natRange =
-          questionType === 'NAT' &&
-          parsed.natRange &&
-          typeof parsed.natRange.min === 'number' &&
-          typeof parsed.natRange.max === 'number'
-            ? { min: parsed.natRange.min, max: parsed.natRange.max }
-            : undefined;
-
-        const mutation: MutatedPyqResult = {
-          cacheKey,
-          pyqId,
-          twistLevel,
-          mutatedQuestion: String(parsed.mutatedQuestion || '').trim() || questionText,
-          questionType,
-          options: cleanOptions,
-          correctAnswer,
-          natRange,
-          whatChanged:
-            parsed.whatChanged ||
-            'Modified boundary condition / algorithmic assumption from original PYQ.',
-          whyAnswerFlipped:
-            parsed.whyAnswerFlipped ||
-            'This parameter flip alters the critical constraint governing optimality/correctness.',
-          derivation: parsed.derivation || 'Apply first-principles derivation step-by-step.',
-          gateTrap:
-            parsed.gateTrap || 'Re-evaluate invariants whenever a single PYQ parameter flips.',
-          shortcut: parsed.shortcut || 'Check equality/boundary points directly.',
-          subject,
-          originalYear: year,
-          createdAt: new Date().toISOString(),
-        };
-
-        return NextResponse.json({ mutation, fallback: false });
-      } catch {
-        clearTimeout(timeout);
-        if (attempt < 2) {
-          await new Promise((r) => setTimeout(r, 400 * Math.pow(2, attempt)));
+      try {
+        const parsed = sanitizeAndParseJson<RawMutatedPyq>(subqRes.content);
+        if (
+          parsed &&
+          typeof parsed.mutatedQuestion === 'string' &&
+          parsed.mutatedQuestion.trim().length >= 20
+        ) {
+          const mutation = normalizeMutatedResult(parsed, {
+            cacheKey,
+            pyqId,
+            twistLevel,
+            questionText,
+            subject,
+            year,
+          });
+          return NextResponse.json({
+            mutation,
+            fallback: false,
+            latencyMs: subqRes.latencyMs,
+          });
         }
+        lastError = 'SubQ returned incomplete mutation JSON — retrying cleanly.';
+      } catch {
+        lastError = 'Invalid JSON returned by SubQ — tap Mutate Again.';
       }
     }
 
-    return NextResponse.json({
-      mutation: buildOfflineMutation({
-        pyqId,
-        questionText,
-        subject,
-        year,
-        twistLevel,
-      }),
-      fallback: true,
-    });
+    return NextResponse.json(
+      { error: lastError, status: lastStatus },
+      { status: lastStatus >= 400 ? lastStatus : 502 }
+    );
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Mutate PYQ failed' },

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X,
@@ -14,6 +14,8 @@ import {
   MessageSquare,
   AlertTriangle,
   Sparkles,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import {
   MutatedPyqResult,
@@ -32,7 +34,8 @@ interface MutatePyqSheetProps {
   onGenerateMutation: (
     pyq: GateRPyqItem,
     twistLevel: MutationTwistLevel,
-    forceRegenerate?: boolean
+    forceRegenerate?: boolean,
+    options?: { signal?: AbortSignal }
   ) => Promise<MutatedPyqResult | null>;
   onSaveToBank: (question: Question) => Promise<void>;
   onAskQuestionInAi: (question: Question, userAnswer?: string | string[]) => void;
@@ -54,44 +57,110 @@ export const MutatePyqSheet: React.FC<MutatePyqSheetProps> = ({
   );
   const [checked, setChecked] = useState(false);
   const [savedToBank, setSavedToBank] = useState(false);
+  const [hintRevealed, setHintRevealed] = useState(false);
+
+  const requestSeqRef = useRef(0);
+  const activeAbortRef = useRef<AbortController | null>(null);
 
   const cacheKey = pyq ? `${pyq.id}_${twistLevel}` : '';
   const currentMutation = cacheKey ? pyqMutations[cacheKey] || null : null;
+
+  const isSilentAbortError = (err: unknown): boolean => {
+    if (!err) return false;
+    if (err instanceof DOMException && err.name === 'AbortError') return true;
+    const msg = err instanceof Error ? err.message : String(err);
+    return /signal is aborted|superseded by new|closed by user/i.test(msg);
+  };
+
+  const runMutationRequest = useCallback(
+    async (
+      targetPyq: GateRPyqItem,
+      targetTwist: MutationTwistLevel,
+      forceRegenerate: boolean
+    ) => {
+      const seq = ++requestSeqRef.current;
+      const controller = new AbortController();
+      activeAbortRef.current = controller;
+
+      setLoading(true);
+      setErrorMsg(null);
+      setUserAnswer(undefined);
+      setChecked(false);
+      setSavedToBank(false);
+      setHintRevealed(false);
+
+      try {
+        await onGenerateMutation(targetPyq, targetTwist, forceRegenerate, {
+          signal: controller.signal,
+        });
+      } catch (err) {
+        if (seq !== requestSeqRef.current) return;
+        if (isSilentAbortError(err)) return;
+        setErrorMsg(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Unable to mutate PYQ. Tap Mutate Again.'
+        );
+      } finally {
+        if (seq === requestSeqRef.current) {
+          setLoading(false);
+        }
+        if (activeAbortRef.current === controller) {
+          activeAbortRef.current = null;
+        }
+      }
+    },
+    [onGenerateMutation]
+  );
 
   useEffect(() => {
     if (!pyq) return;
     setUserAnswer(undefined);
     setChecked(false);
     setSavedToBank(false);
+    setHintRevealed(false);
     setErrorMsg(null);
 
     const k = `${pyq.id}_${twistLevel}`;
     if (!pyqMutations[k]) {
-      setLoading(true);
-      onGenerateMutation(pyq, twistLevel, false)
-        .catch((err) =>
-          setErrorMsg(err instanceof Error ? err.message : 'Unable to mutate PYQ.')
-        )
-        .finally(() => setLoading(false));
+      void runMutationRequest(pyq, twistLevel, false);
+    } else {
+      setLoading(false);
     }
+    // Deliberately avoid aborting in cleanup so StrictMode / parent re-renders never kill live requests;
+    // stale responses are safely ignored via monotonic requestSeqRef.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pyq?.id, twistLevel]);
 
   if (!pyq) return null;
 
-  const handleMutateAgain = async () => {
-    setLoading(true);
-    setErrorMsg(null);
-    setUserAnswer(undefined);
-    setChecked(false);
-    setSavedToBank(false);
-    try {
-      await onGenerateMutation(pyq, twistLevel, true);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to re-mutate PYQ.');
-    } finally {
-      setLoading(false);
+  const handleCloseSheet = () => {
+    requestSeqRef.current++;
+    if (activeAbortRef.current) {
+      activeAbortRef.current.abort(new Error('Closed by user'));
+      activeAbortRef.current = null;
     }
+    setLoading(false);
+    setErrorMsg(null);
+    onClose();
+  };
+
+  const handleSwitchTwist = (nextTwist: MutationTwistLevel) => {
+    if (nextTwist === twistLevel) return;
+    requestSeqRef.current++;
+    if (activeAbortRef.current) {
+      activeAbortRef.current.abort(new Error('Superseded by new mutation request'));
+      activeAbortRef.current = null;
+    }
+    setTwistLevel(nextTwist);
+  };
+
+  const handleMutateAgain = async () => {
+    if (activeAbortRef.current) {
+      activeAbortRef.current.abort(new Error('Superseded by new mutation request'));
+      activeAbortRef.current = null;
+    }
+    await runMutationRequest(pyq, twistLevel, true);
   };
 
   const toExamQuestion = (mut: MutatedPyqResult): Question => ({
@@ -138,7 +207,7 @@ export const MutatePyqSheet: React.FC<MutatePyqSheetProps> = ({
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         className="fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
-        onClick={onClose}
+        onClick={handleCloseSheet}
       >
         <motion.div
           initial={{ y: 40, opacity: 0 }}
@@ -177,7 +246,7 @@ export const MutatePyqSheet: React.FC<MutatePyqSheetProps> = ({
               </button>
               <button
                 type="button"
-                onClick={onClose}
+                onClick={handleCloseSheet}
                 aria-label="Close mutation sheet"
                 className="w-8 h-8 rounded-full bg-[#F4F5FA] flex items-center justify-center"
               >
@@ -202,7 +271,7 @@ export const MutatePyqSheet: React.FC<MutatePyqSheetProps> = ({
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() => setTwistLevel(opt.id)}
+                  onClick={() => handleSwitchTwist(opt.id)}
                   className={`h-9 rounded-xl text-[12px] font-semibold transition-all ${
                     active
                       ? 'bg-[#0E0E12] text-white shadow-sm'
@@ -221,24 +290,65 @@ export const MutatePyqSheet: React.FC<MutatePyqSheetProps> = ({
             </div>
           )}
 
-          {loading && !currentMutation && (
-            <div className="rounded-2xl bg-[#F7F8FC] p-6 flex flex-col items-center text-center space-y-2">
-              <Loader2 className="w-6 h-6 animate-spin text-[#3A42F8]" />
-              <p className="text-[13px] font-semibold text-[#0E0E12]">
-                Synthesizing constraint twist from GATE {pyq.year}...
-              </p>
+          {loading && (
+            <div className="rounded-2xl bg-[#F7F8FC] p-5 space-y-3">
+              <div className="flex items-center gap-2.5">
+                <Loader2 className="w-5 h-5 animate-spin text-[#3A42F8] shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-[13px] font-bold text-[#0E0E12] truncate">
+                    Twisting GATE {pyq.year} {pyq.subject} question...
+                  </p>
+                  <p className="text-[11px] text-[#84889C]">
+                    Deriving mutated constraints &amp; verifying answer key
+                  </p>
+                </div>
+              </div>
+              <div className="space-y-2 animate-pulse">
+                <div className="h-3.5 rounded-full bg-[#E8EAF4] w-11/12" />
+                <div className="h-3.5 rounded-full bg-[#E8EAF4] w-4/5" />
+                <div className="h-3.5 rounded-full bg-[#ECECFD] w-2/3" />
+              </div>
             </div>
           )}
 
-          {currentMutation && (
+          {currentMutation && !loading && (
             <div className="space-y-3 min-w-0">
-              <div className="flex items-center gap-2 text-[11.5px] font-semibold text-[#84889C]">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#3A42F8]" />
-                <span>
-                  {currentMutation.questionType} · Mutated Variant · Attempt before
-                  reveal
-                </span>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-[11.5px] font-semibold text-[#84889C] min-w-0">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#3A42F8] shrink-0" />
+                  <span className="truncate">
+                    {currentMutation.questionType} · Mutated Variant
+                  </span>
+                </div>
+
+                {!checked && currentMutation.whatChanged && (
+                  <button
+                    type="button"
+                    onClick={() => setHintRevealed((v) => !v)}
+                    className="h-7 px-2.5 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[11px] font-bold inline-flex items-center gap-1 shrink-0"
+                  >
+                    {hintRevealed ? (
+                      <EyeOff className="w-3 h-3" />
+                    ) : (
+                      <Eye className="w-3 h-3" />
+                    )}
+                    {hintRevealed ? 'Hide Twist' : 'What Changed'}
+                  </button>
+                )}
               </div>
+
+              {!checked && hintRevealed && currentMutation.whatChanged && (
+                <div className="rounded-2xl bg-[#ECECFD]/80 p-3">
+                  <p className="text-[11px] font-bold text-[#3A42F8] flex items-center gap-1 mb-0.5">
+                    <Sparkles className="w-3 h-3" />
+                    What Changed from Original PYQ
+                  </p>
+                  <MathContent
+                    content={currentMutation.whatChanged}
+                    className="text-[12px]"
+                  />
+                </div>
+              )}
 
               <div className="rounded-2xl bg-[#FAF9FE] border border-black/[0.05] p-3.5">
                 <MathContent
