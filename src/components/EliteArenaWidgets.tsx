@@ -84,7 +84,7 @@ export const StepLockCheckpointPanel: React.FC<StepLockCheckpointPanelProps> = (
             return (
               <div
                 key={cp.stepNumber}
-                className="rounded-2xl bg-[#F4F5FA]/70 border border-black/[0.04] px-3.5 py-2.5 flex items-center gap-2 text-[12px] font-semibold text-[#84889C]"
+                className="rounded-2xl glass-inset dark:bg-white/[0.04] dark:border-white/[0.08] px-3.5 py-2.5 flex items-center gap-2 text-[12px] font-semibold text-[#84889C] dark:text-[#A1A1A6]"
               >
                 <Lock className="w-3.5 h-3.5 shrink-0" />
                 <span>Checkpoint {cp.stepNumber} (Unlocks after Step {idx})</span>
@@ -98,9 +98,9 @@ export const StepLockCheckpointPanel: React.FC<StepLockCheckpointPanelProps> = (
               className={`rounded-2xl border p-3.5 space-y-2.5 ${
                 isDone
                   ? outcome.passed
-                    ? 'bg-[#E7F8EE]/60 border-[#177A48]/25'
-                    : 'bg-[#FEF3C7]/70 border-[#D97706]/30'
-                  : 'bg-[#FAF9FE] border-[#3A42F8]/20'
+                    ? 'bg-emerald-500/12 dark:bg-emerald-500/15 border-emerald-500/25'
+                    : 'bg-amber-500/12 dark:bg-amber-500/15 border-amber-500/25'
+                  : 'glass-inset dark:bg-white/[0.05] border-[#3A42F8]/20 dark:border-[#2997FF]/25'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
@@ -144,8 +144,8 @@ export const StepLockCheckpointPanel: React.FC<StepLockCheckpointPanelProps> = (
                           }
                           className={`p-2.5 rounded-xl text-left text-[12px] font-semibold border transition-colors ${
                             currentInput === opt
-                              ? 'bg-[#0E0E12] text-white border-[#0E0E12]'
-                              : 'bg-white text-[#2B2D38] border-black/[0.06]'
+                              ? 'bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] border-transparent'
+                              : 'glass-inset text-[#0E0E12] dark:text-[#F5F5F7]'
                           }`}
                         >
                           <MathContent
@@ -181,7 +181,7 @@ export const StepLockCheckpointPanel: React.FC<StepLockCheckpointPanelProps> = (
               ) : (
                 <div className="space-y-1.5 text-[12px]">
                   {!outcome.passed && (
-                    <div className="rounded-xl bg-white/80 p-2.5 text-[#92400E] font-medium">
+                    <div className="rounded-xl bg-amber-500/10 dark:bg-amber-500/15 p-2.5 text-[#92400E] dark:text-amber-300 font-medium">
                       <MathContent
                         content={cp.catchBugMessage}
                         className="text-[12px]"
@@ -273,8 +273,8 @@ export const CounterexampleQuickInput: React.FC<
   return (
     <div className="space-y-2 pt-1">
       {question.claimStatement && (
-        <div className="rounded-2xl bg-[#FCECF4]/55 border border-[#EA36A5]/15 px-3.5 py-2.5 text-[12.5px]">
-          <span className="text-[11px] font-bold text-[#9F1764] block mb-0.5">
+        <div className="rounded-2xl bg-rose-500/10 dark:bg-rose-500/15 border border-rose-500/20 px-3.5 py-2.5 text-[12.5px]">
+          <span className="text-[11px] font-bold text-[#9F1764] dark:text-rose-300 block mb-0.5">
             Claim Under Attack
           </span>
           <MathContent

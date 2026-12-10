@@ -128,7 +128,7 @@ export const GateCalculatorModal: React.FC<GateCalculatorModalProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 bg-black/30 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-3"
+          className="fixed inset-0 z-50 bg-black/40 dark:bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-3"
           onClick={onClose}
         >
           <motion.div
@@ -137,7 +137,7 @@ export const GateCalculatorModal: React.FC<GateCalculatorModalProps> = ({
             exit={{ y: 40, opacity: 0 }}
             transition={{ type: 'spring', damping: 28, stiffness: 320 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[390px] glass-sheet rounded-[28px] p-4 shadow-floating border border-black/[0.06] dark:border-white/[0.10]"
+            className="w-full max-w-[390px] glass-card dark:bg-[#0D0D10]/95 rounded-[28px] p-4 shadow-floating border border-black/[0.06] dark:border-white/[0.12]"
           >
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
@@ -187,8 +187,8 @@ export const GateCalculatorModal: React.FC<GateCalculatorModalProps> = ({
                   onClick={b.fn}
                   className={`h-8 rounded-[10px] text-[11.5px] font-bold ${
                     b.label === 'C'
-                      ? 'bg-[#FCECF4] text-[#9F1764]'
-                      : 'bg-[#F4F5FA] text-[#2B2D38]'
+                      ? 'bg-rose-500/15 dark:bg-rose-500/20 text-[#9F1764] dark:text-rose-300'
+                      : 'glass-inset text-[#0E0E12] dark:text-[#F5F5F7]'
                   }`}
                 >
                   {b.label}
@@ -219,7 +219,7 @@ export const GateCalculatorModal: React.FC<GateCalculatorModalProps> = ({
                   key={btn.label}
                   type="button"
                   onClick={btn.fn}
-                  className="h-9 rounded-[11px] bg-[#ECECFD]/65 hover:bg-[#ECECFD] text-[11.5px] font-semibold text-[#0E0E12]"
+                  className="h-9 rounded-[11px] bg-blue-500/10 dark:bg-white/[0.07] hover:bg-blue-500/20 dark:hover:bg-white/[0.12] text-[11.5px] font-semibold text-[#0E0E12] dark:text-[#F5F5F7]"
                 >
                   {btn.label}
                 </button>
@@ -233,7 +233,7 @@ export const GateCalculatorModal: React.FC<GateCalculatorModalProps> = ({
                   key={d}
                   type="button"
                   onClick={() => appendDigit(d)}
-                  className="h-10 rounded-[12px] bg-[#F4F5FA] font-bold text-[#0E0E12] text-[15px]"
+                  className="h-10 rounded-[12px] glass-inset font-bold text-[#0E0E12] dark:text-[#F5F5F7] text-[15px]"
                 >
                   {d}
                 </button>
@@ -241,7 +241,7 @@ export const GateCalculatorModal: React.FC<GateCalculatorModalProps> = ({
               <button
                 type="button"
                 onClick={() => handleBinaryOp('/')}
-                className="h-10 rounded-[12px] bg-[#EBF4FF] font-bold text-[#3A42F8]"
+                className="h-10 rounded-[12px] bg-blue-500/12 dark:bg-[#2997FF]/18 font-bold text-[#3A42F8] dark:text-[#2997FF]"
               >
                 ÷
               </button>
@@ -251,7 +251,7 @@ export const GateCalculatorModal: React.FC<GateCalculatorModalProps> = ({
                   key={d}
                   type="button"
                   onClick={() => appendDigit(d)}
-                  className="h-10 rounded-[12px] bg-[#F4F5FA] font-bold text-[#0E0E12] text-[15px]"
+                  className="h-10 rounded-[12px] glass-inset font-bold text-[#0E0E12] dark:text-[#F5F5F7] text-[15px]"
                 >
                   {d}
                 </button>
@@ -259,7 +259,7 @@ export const GateCalculatorModal: React.FC<GateCalculatorModalProps> = ({
               <button
                 type="button"
                 onClick={() => handleBinaryOp('*')}
-                className="h-10 rounded-[12px] bg-[#EBF4FF] font-bold text-[#3A42F8]"
+                className="h-10 rounded-[12px] bg-blue-500/12 dark:bg-[#2997FF]/18 font-bold text-[#3A42F8] dark:text-[#2997FF]"
               >
                 ×
               </button>
@@ -269,7 +269,7 @@ export const GateCalculatorModal: React.FC<GateCalculatorModalProps> = ({
                   key={d}
                   type="button"
                   onClick={() => appendDigit(d)}
-                  className="h-10 rounded-[12px] bg-[#F4F5FA] font-bold text-[#0E0E12] text-[15px]"
+                  className="h-10 rounded-[12px] glass-inset font-bold text-[#0E0E12] dark:text-[#F5F5F7] text-[15px]"
                 >
                   {d}
                 </button>
@@ -277,7 +277,7 @@ export const GateCalculatorModal: React.FC<GateCalculatorModalProps> = ({
               <button
                 type="button"
                 onClick={() => handleBinaryOp('-')}
-                className="h-10 rounded-[12px] bg-[#EBF4FF] font-bold text-[#3A42F8]"
+                className="h-10 rounded-[12px] bg-blue-500/12 dark:bg-[#2997FF]/18 font-bold text-[#3A42F8] dark:text-[#2997FF]"
               >
                 −
               </button>
@@ -285,28 +285,28 @@ export const GateCalculatorModal: React.FC<GateCalculatorModalProps> = ({
               <button
                 type="button"
                 onClick={() => appendDigit('0')}
-                className="h-10 rounded-[12px] bg-[#F4F5FA] font-bold text-[#0E0E12] text-[15px]"
+                className="h-10 rounded-[12px] glass-inset font-bold text-[#0E0E12] dark:text-[#F5F5F7] text-[15px]"
               >
                 0
               </button>
               <button
                 type="button"
                 onClick={() => appendDigit('.')}
-                className="h-10 rounded-[12px] bg-[#F4F5FA] font-bold text-[#0E0E12] text-[15px]"
+                className="h-10 rounded-[12px] glass-inset font-bold text-[#0E0E12] dark:text-[#F5F5F7] text-[15px]"
               >
                 .
               </button>
               <button
                 type="button"
                 onClick={() => applyUnary('neg')}
-                className="h-10 rounded-[12px] bg-[#F4F5FA] font-bold text-[#0E0E12] text-[13px]"
+                className="h-10 rounded-[12px] glass-inset font-bold text-[#0E0E12] dark:text-[#F5F5F7] text-[13px]"
               >
                 +/−
               </button>
               <button
                 type="button"
                 onClick={() => handleBinaryOp('+')}
-                className="h-10 rounded-[12px] bg-[#EBF4FF] font-bold text-[#3A42F8]"
+                className="h-10 rounded-[12px] bg-blue-500/12 dark:bg-[#2997FF]/18 font-bold text-[#3A42F8] dark:text-[#2997FF]"
               >
                 +
               </button>
@@ -314,14 +314,14 @@ export const GateCalculatorModal: React.FC<GateCalculatorModalProps> = ({
               <button
                 type="button"
                 onClick={() => setDisplay(formatNum(Math.PI))}
-                className="h-10 rounded-[12px] bg-[#F4F5FA] font-semibold text-[13px] text-[#2B2D38]"
+                className="h-10 rounded-[12px] glass-inset font-semibold text-[13px] text-[#0E0E12] dark:text-[#F5F5F7]"
               >
                 π
               </button>
               <button
                 type="button"
                 onClick={() => setDisplay(formatNum(Math.E))}
-                className="h-10 rounded-[12px] bg-[#F4F5FA] font-semibold text-[13px] text-[#2B2D38]"
+                className="h-10 rounded-[12px] glass-inset font-semibold text-[13px] text-[#0E0E12] dark:text-[#F5F5F7]"
               >
                 e
               </button>
@@ -331,14 +331,14 @@ export const GateCalculatorModal: React.FC<GateCalculatorModalProps> = ({
                   setDisplay(display.length > 1 ? display.slice(0, -1) : '0')
                 }
                 aria-label="Backspace"
-                className="h-10 rounded-[12px] bg-[#F4F5FA] flex items-center justify-center text-[#0E0E12]"
+                className="h-10 rounded-[12px] glass-inset flex items-center justify-center text-[#0E0E12] dark:text-[#F5F5F7]"
               >
                 <Delete className="w-4 h-4" />
               </button>
               <button
                 type="button"
                 onClick={handleEquals}
-                className="h-10 rounded-[12px] bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] font-bold text-[16px] ui-press"
+                className="h-10 rounded-[12px] bg-[#0B0B0F] dark:bg-[#F5F5F7] text-white dark:text-[#000000] font-bold text-[16px] ui-press"
               >
                 =
               </button>

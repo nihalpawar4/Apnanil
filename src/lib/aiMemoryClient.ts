@@ -1,11 +1,19 @@
+import { ChatPracticeConfig } from '@/types';
 import { fetchWithFirebaseAuth, getAuthHeaders } from '@/lib/authHeaders';
 
 let activeChatId = '';
 let activeThreadTitle = '';
+let nextChatPracticeConfig: ChatPracticeConfig | null = null;
 
 export function setActiveAiChatMeta(chatId: string, title?: string): void {
   activeChatId = chatId || '';
   if (title !== undefined) activeThreadTitle = title;
+}
+
+export function setNextChatPracticeConfig(
+  config: ChatPracticeConfig | null
+): void {
+  nextChatPracticeConfig = config;
 }
 
 export async function invalidateServerMemoryCacheClient(): Promise<void> {
@@ -111,12 +119,29 @@ export function installAiChatMemoryBridge(): () => void {
         return merged;
       };
 
-      const userText = readUserTextFromBody(init?.body);
+      const practiceOverride = nextChatPracticeConfig;
+      nextChatPracticeConfig = null;
+
+      let effectiveBody = init?.body;
+      if (practiceOverride && typeof effectiveBody === 'string') {
+        try {
+          const parsedBody = JSON.parse(effectiveBody) as Record<string, unknown>;
+          if (!parsedBody.practiceConfig) {
+            parsedBody.practiceConfig = practiceOverride;
+            effectiveBody = JSON.stringify(parsedBody);
+          }
+        } catch {
+          // leave original body untouched if non-JSON
+        }
+      }
+
+      const userText = readUserTextFromBody(effectiveBody);
       const capturedChatId = activeChatId || `chat-${Date.now()}`;
       const capturedTitle = activeThreadTitle || '';
 
       let res = await nativeFetch(input, {
         ...init,
+        body: effectiveBody,
         headers: await buildHeaders(false),
       });
 
@@ -125,6 +150,7 @@ export function installAiChatMemoryBridge(): () => void {
         if (retryHeaders.has('Authorization')) {
           res = await nativeFetch(input, {
             ...init,
+            body: effectiveBody,
             headers: retryHeaders,
           });
         }

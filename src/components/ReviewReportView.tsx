@@ -451,9 +451,9 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
               return (
                 <div
                   key={item.trapId}
-                  className="rounded-[14px] bg-[#F7F8FC] px-3 py-2 flex items-center justify-between gap-2 text-[12px]"
+                  className="rounded-[14px] glass-inset px-3 py-2 flex items-center justify-between gap-2 text-[12px]"
                 >
-                  <span className="font-semibold text-[#0E0E12] truncate min-w-0">
+                  <span className="font-semibold text-[#0E0E12] dark:text-[#F5F5F7] truncate min-w-0">
                     {item.subject} · {item.topic}
                   </span>
                   <span
@@ -746,16 +746,16 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
                 <div
                   className={`rounded-[18px] border p-3.5 space-y-2.5 min-w-0 ${
                     currentQ.keyVerification.status === 'confirmed'
-                      ? 'bg-[#E7F8EE]/80 border-[#177A48]/25'
-                      : 'bg-[#FEF3C7]/75 border-[#D97706]/35'
+                      ? 'bg-emerald-500/12 dark:bg-emerald-500/15 border-emerald-500/25'
+                      : 'bg-amber-500/12 dark:bg-amber-500/15 border-amber-500/30'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span
                       className={`text-[12px] font-extrabold inline-flex items-center gap-1.5 ${
                         currentQ.keyVerification.status === 'confirmed'
-                          ? 'text-[#177A48]'
-                          : 'text-[#92400E]'
+                          ? 'text-[#177A48] dark:text-emerald-300'
+                          : 'text-[#92400E] dark:text-amber-300'
                       }`}
                     >
                       {currentQ.keyVerification.status === 'confirmed' ? (
@@ -771,7 +771,7 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
                       )}
                     </span>
 
-                    <span className="px-2 py-0.5 rounded-full bg-white/80 text-[10.5px] font-bold text-[#0E0E12]">
+                    <span className="px-2 py-0.5 rounded-full glass-pill text-[10.5px] font-bold text-[#0E0E12] dark:text-[#F5F5F7]">
                       Confidence: {currentQ.keyVerification.confidence}
                     </span>
                   </div>
@@ -779,21 +779,21 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
                   {currentQ.keyVerification.status === 'corrected' && (
                     <div className="space-y-2.5">
                       <div className="grid grid-cols-2 gap-2">
-                        <div className="rounded-[14px] bg-white/80 p-2.5 min-w-0">
-                          <p className="text-[10.5px] font-semibold text-[#84889C]">
+                        <div className="rounded-[14px] glass-inset p-2.5 min-w-0">
+                          <p className="text-[10.5px] font-semibold text-[#84889C] dark:text-[#A1A1A6]">
                             Original Key
                           </p>
-                          <p className="text-[13px] font-extrabold text-[#9F1764] mt-0.5 tabular-nums truncate">
+                          <p className="text-[13px] font-extrabold text-[#9F1764] dark:text-rose-300 mt-0.5 tabular-nums truncate">
                             {normalizeAnswerText(
                               currentQ.keyVerification.originalAnswer
                             )}
                           </p>
                         </div>
-                        <div className="rounded-[14px] bg-white p-2.5 min-w-0">
-                          <p className="text-[10.5px] font-semibold text-[#177A48]">
+                        <div className="rounded-[14px] glass-inset p-2.5 min-w-0">
+                          <p className="text-[10.5px] font-semibold text-[#177A48] dark:text-emerald-300">
                             Blind Deep-Verified Key
                           </p>
-                          <p className="text-[13px] font-extrabold text-[#177A48] mt-0.5 tabular-nums truncate">
+                          <p className="text-[13px] font-extrabold text-[#177A48] dark:text-emerald-300 mt-0.5 tabular-nums truncate">
                             {normalizeAnswerText(
                               currentQ.keyVerification.verifiedAnswer
                             )}
@@ -820,7 +820,7 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
                   )}
 
                   {expandedDerivationQId === currentQ.id && (
-                    <div className="pt-2 border-t border-black/[0.08] overflow-x-auto max-w-full">
+                    <div className="pt-2 border-t border-black/[0.08] dark:border-white/[0.1] overflow-x-auto max-w-full">
                       <MathMarkdown
                         content={currentQ.keyVerification.verifiedExplanation}
                         className="text-[12.5px]"
@@ -862,7 +862,7 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
             {(currentQ.normalInputsPass ||
               currentQ.counterexampleTrace ||
               currentQ.msqImmunityRule) && (
-              <div className="rounded-[16px] bg-[#FAF9FE] border border-black/[0.05] p-3.5 space-y-2">
+              <div className="rounded-[16px] glass-inset p-3.5 space-y-2">
                 {currentQ.normalInputsPass && (
                   <div>
                     <p className="text-[11px] font-bold text-[#84889C]">
@@ -911,7 +911,7 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
                   {currentQ.checkpoints.map((cp) => (
                     <div
                       key={cp.stepNumber}
-                      className="rounded-[14px] bg-[#EBF4FF]/70 p-3 space-y-0.5 text-[12px]"
+                      className="rounded-[14px] bg-blue-500/10 dark:bg-[#2997FF]/14 border border-blue-500/15 dark:border-[#2997FF]/25 p-3 space-y-0.5 text-[12px]"
                     >
                       <p className="font-bold text-[#2648B8]">
                         Checkpoint {cp.stepNumber}: {cp.expectedAnswer}
@@ -961,10 +961,10 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
                       key={letter}
                       className={`rounded-[16px] p-3 border ${
                         isOfficial
-                          ? 'bg-[#E7F8EE]/80 border-[#177A48]/25'
+                          ? 'bg-emerald-500/12 dark:bg-emerald-500/15 border-emerald-500/25'
                           : userPickedWrong
-                            ? 'bg-[#FCECF4] border-[#EA36A5]/35'
-                            : 'bg-[#F4F5FA] border-black/[0.04]'
+                            ? 'bg-rose-500/12 dark:bg-rose-500/15 border-rose-500/30'
+                            : 'glass-inset'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2 mb-1">

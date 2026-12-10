@@ -5,7 +5,12 @@
  * streaming or when the model omits a closing tag.
  */
 
-import { ChatScheduledTaskSpec, ScheduledTaskType } from '@/types';
+import {
+  ChatQuizCardSpec,
+  ChatScheduledTaskSpec,
+  QuestionType,
+  ScheduledTaskType,
+} from '@/types';
 
 export interface ParsedStructuredAi {
   content: string;
@@ -83,9 +88,278 @@ export function extractScheduledTaskTag(raw: string): {
   return { task, cleanedText };
 }
 
+export type QuizCardSegment =
+  | { kind: 'text'; text: string }
+  | { kind: 'card'; card: ChatQuizCardSpec; index: number }
+  | { kind: 'pending_card' };
+
+function normalizeQuizCardSpec(rawObj: Record<string, unknown>): ChatQuizCardSpec | null {
+  const question = String(rawObj.question || rawObj.questionText || '').trim();
+  if (!question) return null;
+
+  const rawType = String(rawObj.type || rawObj.questionType || 'MCQ').toUpperCase();
+  const type: QuestionType =
+    rawType === 'MSQ' || rawType === 'NAT' ? rawType : 'MCQ';
+
+  const marks: 1 | 2 = Number(rawObj.marks) === 2 ? 2 : 1;
+
+  const options = Array.isArray(rawObj.options)
+    ? rawObj.options
+        .map((o) => String(o ?? '').trim())
+        .filter(Boolean)
+        .slice(0, 4)
+    : undefined;
+
+  let correctAnswer: string | string[] = '';
+  if (Array.isArray(rawObj.correctAnswer)) {
+    correctAnswer = rawObj.correctAnswer
+      .map((x) => String(x || '').trim().toUpperCase())
+      .filter(Boolean);
+  } else if (rawObj.correctAnswer !== undefined && rawObj.correctAnswer !== null) {
+    const str = String(rawObj.correctAnswer).trim();
+    if (type === 'MSQ' && str.includes(',')) {
+      correctAnswer = str
+        .split(',')
+        .map((x) => x.trim().toUpperCase())
+        .filter(Boolean);
+    } else {
+      correctAnswer = type === 'NAT' ? str : str.toUpperCase();
+    }
+  }
+
+  return {
+    type,
+    marks,
+    subject: String(rawObj.subject || 'GATE CSE').trim() || 'GATE CSE',
+    topic: String(rawObj.topic || 'Concept Drill').trim() || 'Concept Drill',
+    question,
+    options: type === 'NAT' ? undefined : options,
+    solution: String(rawObj.solution || '').trim(),
+    correctAnswer,
+    tolerance:
+      typeof rawObj.tolerance === 'number' && Number.isFinite(rawObj.tolerance) && rawObj.tolerance > 0
+        ? rawObj.tolerance
+        : 0.02,
+    gateTrap: rawObj.gateTrap ? String(rawObj.gateTrap).trim() : undefined,
+  };
+}
+
+/**
+ * Balanced-brace scanner for `[[QUIZ_CARD:{...}]]` blocks so LaTeX `{}` or
+ * C code `{}` inside JSON strings never breaks extraction, and incomplete
+ * streaming tails collapse into a clean `{ kind: 'pending_card' }` placeholder.
+ */
+export function splitQuizCardSegments(raw: string): QuizCardSegment[] {
+  if (!raw) return [];
+  const segments: QuizCardSegment[] = [];
+  const tagRe = /\[\[\s*QUIZ_CARD\s*:\s*/gi;
+
+  let cursor = 0;
+  let cardIndex = 0;
+
+  while (cursor < raw.length) {
+    tagRe.lastIndex = cursor;
+    const match = tagRe.exec(raw);
+    if (!match) {
+      const tail = raw.slice(cursor);
+      if (tail.trim()) segments.push({ kind: 'text', text: tail });
+      break;
+    }
+
+    const prefix = raw.slice(cursor, match.index);
+    if (prefix.trim()) {
+      segments.push({ kind: 'text', text: prefix });
+    }
+
+    const afterColon = match.index + match[0].length;
+    const braceStart = raw.indexOf('{', afterColon);
+    if (braceStart === -1 || braceStart - afterColon > 8) {
+      // Partial opening tag still streaming at end -> hide raw text
+      segments.push({ kind: 'pending_card' });
+      break;
+    }
+
+    let inString = false;
+    let escaped = false;
+    let depth = 0;
+    let jsonEnd = -1;
+
+    for (let i = braceStart; i < raw.length; i++) {
+      const ch = raw[i];
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (ch === '\\' && inString) {
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        inString = !inString;
+        continue;
+      }
+      if (!inString) {
+        if (ch === '{') depth++;
+        else if (ch === '}') {
+          depth--;
+          if (depth === 0) {
+            jsonEnd = i + 1;
+            break;
+          }
+        }
+      }
+    }
+
+    if (jsonEnd === -1) {
+      // Incomplete JSON object mid-stream
+      segments.push({ kind: 'pending_card' });
+      break;
+    }
+
+    const tailAfterBrace = raw.slice(jsonEnd);
+    const closeBracketMatch = tailAfterBrace.match(/^\s*\]\]/);
+    if (!closeBracketMatch) {
+      // Missing final closing `]]` yet while streaming
+      if (tailAfterBrace.trim().length <= 4) {
+        segments.push({ kind: 'pending_card' });
+        break;
+      }
+    }
+
+    const blockEnd = closeBracketMatch
+      ? jsonEnd + closeBracketMatch[0].length
+      : jsonEnd;
+    const jsonText = raw.slice(braceStart, jsonEnd);
+
+    try {
+      const parsed = JSON.parse(jsonText) as Record<string, unknown>;
+      const spec = normalizeQuizCardSpec(parsed);
+      if (spec) {
+        segments.push({ kind: 'card', card: spec, index: cardIndex++ });
+      }
+    } catch {
+      // Attempt basic newline/tab control char escape recovery on JSON strings
+      try {
+        const repaired = jsonText.replace(/[\r\n]+/g, ' ');
+        const parsed = JSON.parse(repaired) as Record<string, unknown>;
+        const spec = normalizeQuizCardSpec(parsed);
+        if (spec) {
+          segments.push({ kind: 'card', card: spec, index: cardIndex++ });
+        }
+      } catch {
+        // Ignore unparseable malformed card rather than leaking raw JSON
+      }
+    }
+
+    cursor = blockEnd;
+  }
+
+  return segments;
+}
+
+export function stripQuizCardsForCopy(raw: string): string {
+  const segs = splitQuizCardSegments(raw);
+  return segs
+    .map((s) => {
+      if (s.kind === 'text') return s.text.trim();
+      if (s.kind === 'card') {
+        const opts = s.card.options
+          ? '\n' +
+            s.card.options
+              .map((o, i) => `${String.fromCharCode(65 + i)}) ${o}`)
+              .join('\n')
+          : '';
+        return `${s.card.subject} (${s.card.type} · ${s.card.marks}M): ${s.card.question}${opts}`;
+      }
+      return '';
+    })
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+function maskCompletedQuizCards(input: string): {
+  masked: string;
+  restore: (txt: string) => string;
+} {
+  const segs = splitQuizCardSegments(input);
+  if (!segs.some((s) => s.kind === 'card' || s.kind === 'pending_card')) {
+    return { masked: input, restore: (t) => t };
+  }
+  const tokens: string[] = [];
+  let cursor = 0;
+  let masked = '';
+  const tagRe = /\[\[\s*QUIZ_CARD\s*:\s*/gi;
+
+  // Mask raw completed [[QUIZ_CARD:{...}]] spans verbatim; drop incomplete tail during prose stripping
+  while (cursor < input.length) {
+    tagRe.lastIndex = cursor;
+    const match = tagRe.exec(input);
+    if (!match) {
+      masked += input.slice(cursor);
+      break;
+    }
+    masked += input.slice(cursor, match.index);
+    const braceStart = input.indexOf('{', match.index + match[0].length);
+    if (braceStart === -1) {
+      break;
+    }
+    let inString = false;
+    let escaped = false;
+    let depth = 0;
+    let jsonEnd = -1;
+    for (let i = braceStart; i < input.length; i++) {
+      const ch = input[i];
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (ch === '\\' && inString) {
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        inString = !inString;
+        continue;
+      }
+      if (!inString) {
+        if (ch === '{') depth++;
+        else if (ch === '}') {
+          depth--;
+          if (depth === 0) {
+            jsonEnd = i + 1;
+            break;
+          }
+        }
+      }
+    }
+    if (jsonEnd === -1) {
+      break;
+    }
+    const after = input.slice(jsonEnd);
+    const closeMatch = after.match(/^\s*\]\]/);
+    const blockEnd = closeMatch ? jsonEnd + closeMatch[0].length : jsonEnd;
+    const placeholder = `__APNANIL_QC_${tokens.length}__`;
+    tokens.push(input.slice(match.index, blockEnd));
+    masked += placeholder;
+    cursor = blockEnd;
+  }
+
+  return {
+    masked,
+    restore: (txt: string) => {
+      let out = txt;
+      tokens.forEach((orig, idx) => {
+        out = out.replace(`__APNANIL_QC_${idx}__`, orig);
+      });
+      return out;
+    },
+  };
+}
+
 export function stripUnwantedBracketMarkers(text: string): string {
   if (!text) return '';
-  let out = extractScheduledTaskTag(text).cleanedText;
+  const { masked, restore } = maskCompletedQuizCards(text);
+  let out = extractScheduledTaskTag(masked).cleanedText;
   for (const tag of KNOWN_TAGS) {
     const label = TAG_HEADINGS[tag];
     // Opening tag on its own or inline
@@ -96,7 +370,7 @@ export function stripUnwantedBracketMarkers(text: string): string {
     // Closing tag
     out = out.replace(new RegExp(`\\[\\s*\\/\\s*${tag}\\s*\\]`, 'gi'), '');
   }
-  return out.replace(/\n{3,}/g, '\n\n').trim();
+  return restore(out.replace(/\n{3,}/g, '\n\n').trim());
 }
 
 export function parseStructuredAiOutput(raw: string): ParsedStructuredAi {

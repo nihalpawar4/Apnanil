@@ -3,6 +3,7 @@ import {
   AISkill,
   AiChatMode,
   ChatMessage,
+  ChatPracticeConfig,
   ReasoningLevel,
   SubqReasoningEffort,
   ThinkPreset,
@@ -28,7 +29,10 @@ ${GATE_CSE_2027_TEXTBOOKS_PREFIX}
 ${IITM_2027_CALC_PREFIX}
 Formatting: Clean KaTeX ($...$, $$...$$). Optional study tags ONLY on full derivations/notes: [GATE_TRAP]...[/GATE_TRAP], [FORMULA]...[/FORMULA], [SHORTCUT]2-4 words[/SHORTCUT], [SYLLABUS]Subject • Topic[/SYLLABUS], [SHORT_REVISION]...[/SHORT_REVISION]. Never invent PYQ years/keys.
 Task Scheduling: ONLY when the user explicitly asks to schedule/prepare notes, a test, or a reminder for a future time, confirm naturally and append ONE final tag using exact +05:30 IST ISO datetime from Today/Tomorrow above:
-[[SCHEDULE_TASK:{"title":"...","taskType":"revision_notes"|"generate_test"|"reminder","subject":"...","topic":"...","scheduledFor":"YYYY-MM-DDTHH:mm:00+05:30","instructions":"...","questionCount":5}]]`;
+[[SCHEDULE_TASK:{"title":"...","taskType":"revision_notes"|"generate_test"|"reminder","subject":"...","topic":"...","scheduledFor":"YYYY-MM-DDTHH:mm:00+05:30","instructions":"...","questionCount":5}]]
+Interactive Quiz Cards: When Practice Mode is enabled OR the student explicitly asks for an interactive quiz/MCQ/MSQ/NAT question, emit ONLY valid JSON inside:
+[[QUIZ_CARD:{"type":"MCQ"|"MSQ"|"NAT","marks":1|2,"subject":"...","topic":"...","question":"<KaTeX question stem>","options":["...","...","...","..."],"solution":"<3-5 line IITM KaTeX derivation>","correctAnswer":"B"|["A","C"]|"120","tolerance":0.02,"gateTrap":"<1-line trap>"}]]
+CRITICAL Quiz Rules: Compute "solution" BEFORE "correctAnswer" inside the JSON, escape JSON LaTeX backslashes ("\\\\frac"), NEVER put an "options" array on NAT questions (omit or []), and NEVER reveal or hint the answer key/solution in plain text outside [[QUIZ_CARD:...]] (and NEVER emit [GATE_TRAP]/[FORMULA] tags that leak answers).`;
 
 interface ChatRequestBody {
   history?: ChatMessage[];
@@ -44,6 +48,7 @@ interface ChatRequestBody {
   language?: 'English' | 'Hinglish';
   teachingDepth?: 'Professor' | 'Sprint';
   visualDiagrams?: boolean;
+  practiceConfig?: ChatPracticeConfig;
 }
 
 const THINK_PRESET_INSTRUCTIONS: Record<ThinkPreset, string> = {
@@ -154,8 +159,22 @@ export async function POST(req: NextRequest) {
         : body.thinkPreset === 'deep' || rawEffort === 'medium' || legacyReasoning === 'high'
           ? 'deep'
           : 'turbo';
+
+    const practiceEnabled = Boolean(body.practiceConfig?.enabled);
+    const explicitQuizRequest =
+      !practiceEnabled &&
+      /\b(give|ask|quiz|test\s+me|practice|generate|create|send|make|drop)\b[\s\S]{0,40}\b(mcq|msq|nat|question|problem|quiz)\b/i.test(
+        userText || ''
+      ) &&
+      !/Explain why my answer/i.test(userText || '');
+
+    // Speed Optimization: use fast reasoning_effort="low" in Practice mode unless user explicitly picked Deep/Max
     const reasoningEffort: SubqReasoningEffort =
-      thinkPreset === 'max' ? 'high' : thinkPreset === 'deep' ? 'medium' : 'low';
+      thinkPreset === 'max'
+        ? 'high'
+        : thinkPreset === 'deep'
+          ? 'medium'
+          : 'low';
 
     const chatMode: AiChatMode =
       body.chatMode === 'shortcuts' ||
@@ -169,12 +188,20 @@ export async function POST(req: NextRequest) {
     const model = resolveSubqModel();
 
     if (!apiKey) {
-      const fullText = buildOfflineStructuredString(
-        userText || '',
-        profile,
-        activeSkill,
-        snapshot
-      );
+      const fullText = practiceEnabled
+        ? `[[QUIZ_CARD:{"type":"${
+            body.practiceConfig?.questionType && body.practiceConfig.questionType !== 'MIX'
+              ? body.practiceConfig.questionType
+              : 'MSQ'
+          }","marks":${
+            body.practiceConfig?.marks === 1 ? 1 : 2
+          },"subject":"Operating Systems","topic":"${(userText || 'Deadlocks').slice(0, 40)}","question":"Consider $4$ processes sharing $3$ identical resource instances of the same type, each needing at most $k$ instances. Which statement(s) guarantee deadlock-free execution?","options":["$k = 1$ prevents circular wait cleanly","$k = 2$ guarantees at least one process can acquire its max need of $2$ with $1$ spare","$k = 2$ requires at least $5$ instances for deadlock freedom","$k = 3$ is deadlock-free with $3$ instances"],"solution":"For deadlock freedom with $n=4$ processes needing max $k$ each, minimum instances $R > n(k-1)$. For $k=1$: $3 > 0$ holds. For $k=2$: $n(k-1)+1 = 4(1)+1 = 5 > 3$, so $3$ instances CAN deadlock ($1+1+1+0=3$ won't feed anyone needing $2$). Check carefully: if $k=2$, $3$ processes hold $1$ each and need $1$ more -> $0$ left -> deadlock! Thus $k=1$ (A) and $R \\ge 5$ for $k=2$ (C) are true.","correctAnswer":["A","C"],"tolerance":0.02,"gateTrap":"Confusing sum $n(k-1)$ with $n(k-1)+1$: having exactly $n(k-1)$ deadlocks whenever each holds $k-1$."}]]`
+        : buildOfflineStructuredString(
+            userText || '',
+            profile,
+            activeSkill,
+            snapshot
+          );
       const parsed = parseStructuredAiOutput(fullText);
       const stream = new ReadableStream({
         async start(controller) {
@@ -231,6 +258,17 @@ export async function POST(req: NextRequest) {
       ? 'ONLY if testsCompleted === 0 AND savedTraps === 0 AND memoryFacts is empty, honestly note that no tests or study logs exist yet in their account and offer a quick 5-question diagnostic.'
       : 'Use the student metrics, traps, and remembered doubts above directly to guide and personalize your reply.';
 
+    const practiceDirective = practiceEnabled
+      ? `PRACTICE MODE ACTIVE (CRITICAL — FAST INTERACTIVE QUIZ):
+- Target Question Type: ${body.practiceConfig?.questionType && body.practiceConfig.questionType !== 'MIX' ? body.practiceConfig.questionType : 'Any valid GATE mix (MCQ, MSQ, or NAT)'}
+- Target Marks: ${body.practiceConfig?.marks === 1 ? '1 Mark' : body.practiceConfig?.marks === 2 ? '2 Marks' : '1 or 2 Marks (authentic GATE weight)'}
+- Emit EXACTLY ONE fresh, self-contained, IIT Madras GATE CSE 2027 question wrapped inside [[QUIZ_CARD:{...}]] (unless the student explicitly requests 2-3 questions).
+- Anchor strictly in standard GATE textbooks (CLRS, Galvin/OSTEP, Korth/Navathe, Patterson & Hennessy, Morris Mano, Hopcroft/Ullman, Kurose & Ross, Rosen, K&R) and the student's topic/weak subjects.
+- Keep "solution" to 3-5 crisp KaTeX lines computed BEFORE "correctAnswer", keep output concise so it arrives fast, and NEVER reveal the answer or solution outside [[QUIZ_CARD:...]].`
+      : explicitQuizRequest
+        ? `INTERACTIVE QUIZ REQUESTED: The student asked for a quiz/MCQ/MSQ/NAT in normal Chat mode — emit it cleanly inside ONE [[QUIZ_CARD:{...}]] block (computing 3-5 line "solution" before "correctAnswer") and NEVER spoil the answer or solution outside the card.`
+        : '';
+
     const dynamicContextPrompt = `Session Settings (MUST FOLLOW STRICTLY):
 - Think Preset (${thinkPreset} / reasoning_effort=${reasoningEffort}): ${THINK_PRESET_INSTRUCTIONS[thinkPreset]}
 - Study Mode (${chatMode}): ${CHAT_MODE_INSTRUCTIONS[chatMode]}
@@ -238,7 +276,7 @@ export async function POST(req: NextRequest) {
 - Language: ${isHinglish ? 'MANDATORY Hinglish — converse naturally in Indian-English + Hindi mix in Latin script (e.g., "yahan catch dekho", "direct formula yeh hai"), keeping all CS terms, formulas, and code in English.' : 'Pure crisp English only (no Hindi words).'}
 - Visual Diagrams: ${skipDiagrams ? 'OFF (STRICT: NEVER output any [MERMAID]...[/MERMAID] tag or ```mermaid block)' : 'ON (Include 1 clean [MERMAID]...[/MERMAID] diagram whenever states, trees, pipelines, or FSMs clarify the solution)'}
 - Active Skill: ${activeSkill?.name || 'AIR 10 Academy'}${activeSkill?.prompt ? ` — ${activeSkill.prompt.slice(0, 500)}` : ''}
-
+${practiceDirective ? `\n${practiceDirective}\n` : ''}
 [LIVE APNANIL STUDENT DATA & PAST MEMORY — REAL-TIME]
 ${snapshot.formattedPromptBlock}
 

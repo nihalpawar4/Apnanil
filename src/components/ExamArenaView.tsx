@@ -252,7 +252,7 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
           <button
             type="button"
             onClick={onExit}
-            className="h-10 px-4 rounded-full bg-[#F4F5FA] text-[12.5px] font-bold text-[#2B2D38]"
+            className="h-10 px-4 rounded-full glass-inset text-[12.5px] font-bold text-[#0E0E12] dark:text-[#F5F5F7]"
           >
             Run in Background
           </button>
@@ -402,30 +402,30 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
 
         {/* Question Meta Strip */}
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="px-3 py-1 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[12px] font-bold tabular-nums">
+          <span className="px-3 py-1 rounded-full bg-[#ECECFD] dark:bg-[#2997FF]/15 text-[#3A42F8] dark:text-[#2997FF] text-[12px] font-bold tabular-nums">
             Q {currentIndex + 1} / {Math.max(questions.length, totalTargetCount)}
           </span>
-          <span className="px-3 py-1 rounded-full bg-[#E7F8EE] text-[#177A48] text-[12px] font-bold tabular-nums">
+          <span className="px-3 py-1 rounded-full bg-[#E7F8EE] dark:bg-emerald-500/15 text-[#177A48] dark:text-emerald-300 text-[12px] font-bold tabular-nums">
             {markingLabel}
           </span>
           <span
             className={`px-3 py-1 rounded-full text-[11.5px] font-bold ${
               currentQ.source === 'VERIFIED_PYQ'
-                ? 'bg-[#FCECF4] text-[#9F1764]'
-                : 'bg-white text-[#2B2D38] border border-black/[0.06]'
+                ? 'bg-[#FCECF4] dark:bg-rose-500/15 text-[#9F1764] dark:text-rose-300'
+                : 'glass-inset text-[#0E0E12] dark:text-[#F5F5F7]'
             }`}
           >
             {sourceBadge}
           </span>
 
           {currentQ.secondarySubject && (
-            <span className="px-3 py-1 rounded-full bg-[#ECECFD] text-[#3A42F8] text-[11.5px] font-bold">
+            <span className="px-3 py-1 rounded-full bg-[#ECECFD] dark:bg-[#2997FF]/15 text-[#3A42F8] dark:text-[#2997FF] text-[11.5px] font-bold">
               {currentQ.subject} × {currentQ.secondarySubject} · {currentQ.marks} Marks
             </span>
           )}
 
           {loadingBatches && (
-            <span className="ml-auto px-3 py-1 rounded-full bg-[#EBF4FF] text-[#3A42F8] text-[11px] font-bold flex items-center gap-1.5 tabular-nums">
+            <span className="ml-auto px-3 py-1 rounded-full bg-[#EBF4FF] dark:bg-[#2997FF]/15 text-[#3A42F8] dark:text-[#2997FF] text-[11px] font-bold flex items-center gap-1.5 tabular-nums">
               <Loader2 className="w-3 h-3 animate-spin" />
               Loaded {questions.length}/{totalTargetCount} Qs ({loadedBatches}/{totalBatches})
             </span>
@@ -492,15 +492,15 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
                     }}
                     className={`w-full p-3.5 rounded-[18px] border text-left flex items-start gap-3 transition-colors ${
                       selected
-                        ? 'bg-[#ECECFD] border-[#3A42F8]/35'
-                        : 'bg-[#F4F5FA]/80 border-black/[0.04] hover:bg-[#ECECFD]/45'
+                        ? 'bg-[#ECECFD] dark:bg-[#2997FF]/16 border-[#3A42F8]/35 dark:border-[#2997FF]/45'
+                        : 'glass-inset dark:bg-white/[0.05] dark:border-white/10 hover:bg-[#ECECFD]/45 dark:hover:bg-white/[0.08]'
                     }`}
                   >
                     <span
                       className={`w-7 h-7 rounded-full text-[12px] font-bold flex items-center justify-center shrink-0 mt-0.5 ${
                         selected
-                          ? 'bg-[#0B0B0F] text-white'
-                          : 'bg-white text-[#0E0E12] border border-black/[0.08]'
+                          ? 'bg-[#0B0B0F] dark:bg-[#F5F5F7] text-white dark:text-[#000000]'
+                          : 'bg-white dark:bg-white/[0.09] text-[#0E0E12] dark:text-[#F5F5F7] border border-black/[0.08] dark:border-white/[0.12]'
                       }`}
                     >
                       {letter}
@@ -521,7 +521,7 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
           {/* MSQ */}
           {currentQ.type === 'MSQ' && currentQ.options && (
             <div className="space-y-2.5 pt-1">
-              <div className="rounded-[14px] bg-[#EBF4FF] px-3 py-2 text-[11.5px] font-semibold text-[#2648B8]">
+              <div className="rounded-[14px] bg-[#EBF4FF] dark:bg-[#2997FF]/12 border border-blue-500/15 dark:border-[#2997FF]/25 px-3 py-2 text-[11.5px] font-semibold text-[#2648B8] dark:text-[#2997FF]">
                 MSQ Rule: Full marks only if ALL and ONLY correct options are selected (zero negative marking).
               </div>
               {currentQ.options.map((optText, idx) => {
@@ -541,15 +541,15 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
                     }}
                     className={`w-full p-3.5 rounded-[18px] border text-left flex items-start gap-3 transition-colors ${
                       selected
-                        ? 'bg-[#EBF4FF] border-[#3A42F8]/35'
-                        : 'bg-[#F4F5FA]/80 border-black/[0.04] hover:bg-[#EBF4FF]/45'
+                        ? 'bg-[#EBF4FF] dark:bg-[#2997FF]/16 border-[#3A42F8]/35 dark:border-[#2997FF]/45'
+                        : 'glass-inset dark:bg-white/[0.05] dark:border-white/10 hover:bg-[#EBF4FF]/45 dark:hover:bg-white/[0.08]'
                     }`}
                   >
                     <span
                       className={`w-7 h-7 rounded-[10px] text-[12px] font-bold flex items-center justify-center shrink-0 mt-0.5 ${
                         selected
-                          ? 'bg-[#3A42F8] text-white'
-                          : 'bg-white text-[#0E0E12] border border-black/[0.08]'
+                          ? 'bg-[#3A42F8] dark:bg-[#2997FF] text-white dark:text-[#000000]'
+                          : 'bg-white dark:bg-white/[0.09] text-[#0E0E12] dark:text-[#F5F5F7] border border-black/[0.08] dark:border-white/[0.12]'
                       }`}
                     >
                       {selected ? <Check className="w-4 h-4" /> : letter}
@@ -581,16 +581,16 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
                 }}
                 placeholder="Enter numeric value"
                 aria-label="Numerical Answer Display"
-                className="w-full h-12 px-4 rounded-[16px] bg-[#F4F5FA] border border-black/[0.06] text-[20px] font-extrabold text-[#0E0E12] outline-none tabular-nums"
+                className="w-full h-12 px-4 rounded-[16px] glass-inset dark:bg-white/[0.06] dark:border-white/10 text-[20px] font-extrabold text-[#0E0E12] dark:text-[#F5F5F7] placeholder:text-[#7C849E] dark:placeholder:text-[#6E6E73] outline-none tabular-nums"
               />
 
-              <div className="grid grid-cols-4 gap-2 bg-[#F4F5FA]/70 p-2 rounded-[20px] border border-black/[0.04]">
+              <div className="grid grid-cols-4 gap-2 glass-inset dark:bg-white/[0.04] p-2 rounded-[20px] border border-black/[0.04] dark:border-white/[0.08]">
                 {['1', '2', '3'].map((d) => (
                   <button
                     key={d}
                     type="button"
                     onClick={() => handleNatKey(d)}
-                    className="h-11 rounded-[12px] bg-white border border-black/[0.06] text-[16px] font-bold text-[#0E0E12] shadow-sm active:scale-95"
+                    className="h-11 rounded-[12px] bg-white dark:bg-white/[0.08] border border-black/[0.06] dark:border-white/[0.09] text-[16px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] shadow-sm active:scale-95"
                   >
                     {d}
                   </button>
@@ -599,7 +599,7 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
                   type="button"
                   onClick={() => handleNatKey('BACK')}
                   aria-label="Backspace"
-                  className="row-span-2 rounded-[12px] bg-white border border-black/[0.06] flex items-center justify-center text-[#0E0E12] shadow-sm active:scale-95"
+                  className="row-span-2 rounded-[12px] bg-white dark:bg-white/[0.08] border border-black/[0.06] dark:border-white/[0.09] flex items-center justify-center text-[#0E0E12] dark:text-[#F5F5F7] shadow-sm active:scale-95"
                 >
                   <Delete className="w-5 h-5" />
                 </button>
@@ -609,7 +609,7 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
                     key={d}
                     type="button"
                     onClick={() => handleNatKey(d)}
-                    className="h-11 rounded-[12px] bg-white border border-black/[0.06] text-[16px] font-bold text-[#0E0E12] shadow-sm active:scale-95"
+                    className="h-11 rounded-[12px] bg-white dark:bg-white/[0.08] border border-black/[0.06] dark:border-white/[0.09] text-[16px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] shadow-sm active:scale-95"
                   >
                     {d}
                   </button>
@@ -620,7 +620,7 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
                     key={d}
                     type="button"
                     onClick={() => handleNatKey(d)}
-                    className="h-11 rounded-[12px] bg-white border border-black/[0.06] text-[16px] font-bold text-[#0E0E12] shadow-sm active:scale-95"
+                    className="h-11 rounded-[12px] bg-white dark:bg-white/[0.08] border border-black/[0.06] dark:border-white/[0.09] text-[16px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] shadow-sm active:scale-95"
                   >
                     {d}
                   </button>
@@ -628,7 +628,7 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handleNatKey('CLEAR')}
-                  className="h-11 rounded-[12px] bg-white border border-black/[0.06] text-[14px] font-bold text-[#9F1764] shadow-sm active:scale-95"
+                  className="h-11 rounded-[12px] bg-white dark:bg-rose-500/15 border border-black/[0.06] dark:border-rose-500/25 text-[14px] font-bold text-[#9F1764] dark:text-rose-300 shadow-sm active:scale-95"
                 >
                   Clear
                 </button>
@@ -638,15 +638,15 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
                     key={sym}
                     type="button"
                     onClick={() => handleNatKey(sym)}
-                    className="h-11 rounded-[12px] bg-white border border-black/[0.06] text-[17px] font-bold text-[#0E0E12] shadow-sm active:scale-95"
+                    className="h-11 rounded-[12px] bg-white dark:bg-white/[0.08] border border-black/[0.06] dark:border-white/[0.09] text-[17px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] shadow-sm active:scale-95"
                   >
                     {sym}
                   </button>
                 ))}
-                  <button
+                <button
                   type="button"
                   onClick={() => setCalcOpen(true)}
-                  className="h-11 rounded-[12px] bg-[#EBF4FF] text-[11px] font-bold text-[#3A42F8]"
+                  className="h-11 rounded-[12px] bg-[#EBF4FF] dark:bg-[#2997FF]/18 border border-transparent dark:border-[#2997FF]/25 text-[11px] font-bold text-[#3A42F8] dark:text-[#2997FF]"
                 >
                   Calc
                 </button>
@@ -662,7 +662,7 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
           )}
 
           {onAskApnaNilQuestion && (
-            <div className="pt-2 border-t border-black/[0.05] flex justify-end">
+            <div className="pt-2 border-t border-black/[0.05] dark:border-white/[0.08] flex justify-end">
               <button
                 type="button"
                 onClick={() => {
@@ -677,7 +677,7 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
                     elapsedUntimedSec,
                   });
                 }}
-                className="h-9 px-3.5 rounded-full bg-[#ECECFD] hover:bg-[#3A42F8] hover:text-white text-[#3A42F8] text-[12px] font-bold flex items-center gap-1.5 transition-colors"
+                className="h-9 px-3.5 rounded-full bg-[#ECECFD] dark:bg-[#2997FF]/15 hover:bg-[#3A42F8] dark:hover:bg-[#2997FF] hover:text-white dark:hover:text-black text-[#3A42F8] dark:text-[#2997FF] text-[12px] font-bold flex items-center gap-1.5 transition-colors"
               >
                 <MessageSquare className="w-3.5 h-3.5" />
                 Ask ApnaNil About This Q
@@ -765,26 +765,27 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
               className="w-full max-w-[460px] glass-sheet rounded-t-[30px] p-5 pb-7 shadow-floating max-h-[82dvh] overflow-y-auto"
             >
               <div className="flex items-center justify-between mb-3">
-                <h3 className="text-[18px] font-bold text-[#0E0E12]">
+                <h3 className="text-[18px] font-bold text-[#0E0E12] dark:text-[#F5F5F7]">
                   Question Palette
                 </h3>
                 <button
                   type="button"
                   onClick={() => setPaletteOpen(false)}
-                  className="w-8 h-8 rounded-full bg-[#F4F5FA] flex items-center justify-center"
+                  aria-label="Close Question Palette"
+                  className="w-8 h-8 rounded-full glass-inset text-[#0E0E12] dark:text-[#F5F5F7] flex items-center justify-center"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
               <div className="flex items-center gap-2 flex-wrap mb-3 text-[11px] font-bold">
-                <span className="px-2.5 py-1 rounded-full bg-[#0B0B0F] text-white tabular-nums">
+                <span className="px-2.5 py-1 rounded-full bg-[#0B0B0F] dark:bg-[#F5F5F7] text-white dark:text-[#000000] tabular-nums">
                   Answered: {answeredOnly + answeredAndMarked}
                 </span>
-                <span className="px-2.5 py-1 rounded-full bg-[#ECECFD] text-[#3A42F8] tabular-nums">
+                <span className="px-2.5 py-1 rounded-full bg-blue-500/15 dark:bg-[#2997FF]/20 text-blue-700 dark:text-blue-300 border border-blue-500/25 tabular-nums">
                   Marked: {markedOnly + answeredAndMarked}
                 </span>
-                <span className="px-2.5 py-1 rounded-full bg-[#F4F5FA] text-[#84889C] tabular-nums">
+                <span className="px-2.5 py-1 rounded-full glass-inset text-[#4E5468] dark:text-[#A1A1A6] tabular-nums">
                   Unvisited: {notVisited}
                 </span>
               </div>
@@ -805,11 +806,11 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
                       }}
                       className={`h-11 rounded-[14px] text-[13px] font-bold tabular-nums border ${
                         mk
-                          ? 'bg-[#ECECFD] text-[#3A42F8] border-[#3A42F8]/35'
+                          ? 'bg-blue-500/15 dark:bg-[#2997FF]/20 text-[#2563EB] dark:text-[#2997FF] border-blue-500/35 dark:border-[#2997FF]/40'
                           : ans
-                            ? 'bg-[#0B0B0F] text-white border-[#0B0B0F]'
-                            : 'bg-[#F4F5FA] text-[#2B2D38] border-transparent'
-                      } ${active ? 'ring-2 ring-[#EA36A5] ring-offset-1' : ''}`}
+                            ? 'bg-[#0B0B0F] dark:bg-[#F5F5F7] text-white dark:text-[#000000] border-transparent'
+                            : 'glass-inset text-[#2B2D38] dark:text-[#F5F5F7] border-transparent dark:border-white/10'
+                      } ${active ? 'ring-2 ring-[#EA36A5] dark:ring-[#2997FF] ring-offset-1 dark:ring-offset-black' : ''}`}
                     >
                       {idx + 1}
                     </button>
@@ -823,7 +824,7 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
                   setPaletteOpen(false);
                   setSummaryModalOpen(true);
                 }}
-                className="w-full h-12 rounded-full bg-[#0B0B0F] text-white font-semibold text-[14px]"
+                className="w-full h-12 rounded-full bg-[#0B0B0F] dark:bg-[#F5F5F7] text-white dark:text-[#000000] font-semibold text-[14px]"
               >
                 Review Exam Summary &amp; Submit
               </button>
@@ -839,7 +840,7 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px] flex items-center justify-center p-4"
+            className="fixed inset-0 z-50 bg-black/45 dark:bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
             onClick={() => setSummaryModalOpen(false)}
           >
             <motion.div
@@ -847,16 +848,17 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[400px] glass-sheet rounded-[28px] p-5 shadow-floating space-y-4"
+              className="w-full max-w-[400px] glass-card dark:bg-[#0D0D10]/95 border border-black/[0.06] dark:border-white/12 rounded-[28px] p-5 shadow-floating space-y-4"
             >
               <div className="flex items-center justify-between">
-                <h3 className="text-[18px] font-bold text-[#0E0E12]">
+                <h3 className="text-[18px] font-bold text-[#0E0E12] dark:text-[#F5F5F7]">
                   Exam Summary Confirmation
                 </h3>
                 <button
                   type="button"
                   onClick={() => setSummaryModalOpen(false)}
-                  className="w-8 h-8 rounded-full bg-[#F4F5FA] flex items-center justify-center"
+                  aria-label="Close Exam Summary"
+                  className="w-8 h-8 rounded-full glass-inset dark:bg-white/[0.08] text-[#0E0E12] dark:text-[#F5F5F7] flex items-center justify-center border border-black/[0.05] dark:border-white/10"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -864,23 +866,46 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
 
               <div className="space-y-2 text-[13px]">
                 {[
-                  { label: 'Answered', val: answeredOnly, bg: 'bg-[#E7F8EE] text-[#177A48]' },
-                  { label: 'Not Answered', val: notAnswered, bg: 'bg-[#FCECF4] text-[#9F1764]' },
-                  { label: 'Marked for Review', val: markedOnly, bg: 'bg-[#ECECFD] text-[#3A42F8]' },
+                  {
+                    label: 'Answered',
+                    val: answeredOnly,
+                    badgeClass:
+                      'bg-emerald-500/15 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 border border-emerald-500/25',
+                  },
+                  {
+                    label: 'Not Answered',
+                    val: notAnswered,
+                    badgeClass:
+                      'bg-rose-500/15 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300 border border-rose-500/25',
+                  },
+                  {
+                    label: 'Marked for Review',
+                    val: markedOnly,
+                    badgeClass:
+                      'bg-blue-500/15 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300 border border-blue-500/25',
+                  },
                   {
                     label: 'Answered & Marked for Review',
                     val: answeredAndMarked,
-                    bg: 'bg-[#EBF4FF] text-[#2648B8]',
+                    badgeClass:
+                      'bg-blue-500/15 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300 border border-blue-500/25',
                   },
-                  { label: 'Not Visited', val: notVisited, bg: 'bg-[#F4F5FA] text-[#84889C]' },
+                  {
+                    label: 'Not Visited',
+                    val: notVisited,
+                    badgeClass:
+                      'bg-slate-500/12 text-slate-700 dark:bg-white/10 dark:text-[#A1A1A6] border border-slate-500/20 dark:border-white/10',
+                  },
                 ].map((row) => (
                   <div
                     key={row.label}
-                    className="flex items-center justify-between px-3.5 py-2.5 rounded-[16px] bg-[#F4F5FA]/70"
+                    className="flex items-center justify-between px-3.5 py-2.5 rounded-[16px] glass-inset dark:bg-white/[0.06] dark:border-white/10"
                   >
-                    <span className="font-semibold text-[#2B2D38]">{row.label}</span>
+                    <span className="font-semibold text-[#0E0E12] dark:text-[#F5F5F7]">
+                      {row.label}
+                    </span>
                     <span
-                      className={`min-w-[32px] px-2.5 py-0.5 rounded-full text-center font-bold tabular-nums ${row.bg}`}
+                      className={`min-w-[34px] px-2.5 py-0.5 rounded-full text-center font-bold tabular-nums ${row.badgeClass}`}
                     >
                       {row.val}
                     </span>
@@ -892,7 +917,7 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setSummaryModalOpen(false)}
-                  className="h-11 rounded-full bg-[#F4F5FA] text-[#0E0E12] text-[13px] font-semibold"
+                  className="h-11 rounded-full glass-inset dark:bg-white/[0.08] text-[#0E0E12] dark:text-[#F5F5F7] text-[13px] font-semibold border border-black/[0.05] dark:border-white/10"
                 >
                   Resume Test
                 </button>
@@ -908,7 +933,7 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
                       timeTakenSec: elapsedSec,
                     });
                   }}
-                  className="h-11 rounded-full bg-[#0B0B0F] text-white text-[13px] font-semibold"
+                  className="h-11 rounded-full bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[13px] font-semibold"
                 >
                   Confirm Submit
                 </button>
@@ -928,7 +953,7 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px] flex items-center justify-center p-4"
+            className="fixed inset-0 z-50 bg-black/45 dark:bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
             onClick={() => !savingExit && setExitModalOpen(false)}
           >
             <motion.div
@@ -936,26 +961,27 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[390px] glass-sheet rounded-[28px] p-5 shadow-floating space-y-4 max-h-[85dvh] overflow-y-auto"
+              className="w-full max-w-[390px] glass-card dark:bg-[#0D0D10]/95 border border-black/[0.06] dark:border-white/12 rounded-[28px] p-5 shadow-floating space-y-4 max-h-[85dvh] overflow-y-auto"
             >
               <div className="flex items-center justify-between">
-                <h3 className="text-[18px] font-bold text-[#0E0E12]">
+                <h3 className="text-[18px] font-bold text-[#0E0E12] dark:text-[#F5F5F7]">
                   Pause or Finish Test?
                 </h3>
                 <button
                   type="button"
                   disabled={savingExit}
                   onClick={() => setExitModalOpen(false)}
-                  className="w-8 h-8 rounded-full bg-[#F4F5FA] flex items-center justify-center"
+                  aria-label="Close Pause Modal"
+                  className="w-8 h-8 rounded-full glass-inset dark:bg-white/[0.08] text-[#0E0E12] dark:text-[#F5F5F7] flex items-center justify-center border border-black/[0.05] dark:border-white/10"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <p className="text-[13px] text-[#84889C] leading-relaxed">
+              <p className="text-[13px] text-[#7C849E] dark:text-[#A1A1A6] leading-relaxed">
                 Your answers and remaining time are saved so you can resume right
-                where you stopped in the <strong className="text-[#0E0E12]">Tests</strong>{' '}
-                tab.
+                where you stopped in the{' '}
+                <strong className="text-[#0E0E12] dark:text-[#F5F5F7]">Tests</strong> tab.
               </p>
 
               <div className="space-y-2.5 pt-1">
@@ -980,7 +1006,7 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
                       setExitModalOpen(false);
                     }
                   }}
-                  className="w-full h-11 rounded-full bg-[#0B0B0F] text-white text-[13.5px] font-semibold flex items-center justify-center gap-2 disabled:opacity-60"
+                  className="w-full h-11 rounded-full bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[13.5px] font-semibold flex items-center justify-center gap-2 disabled:opacity-60"
                 >
                   {savingExit ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -1003,7 +1029,7 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
                       timeTakenSec: elapsedSec,
                     });
                   }}
-                  className="w-full h-11 rounded-full bg-[#FCECF4] text-[#9F1764] text-[13.5px] font-bold flex items-center justify-center gap-2"
+                  className="w-full h-11 rounded-full bg-rose-500/15 dark:bg-rose-500/20 border border-rose-500/25 text-[#9F1764] dark:text-rose-300 text-[13.5px] font-bold flex items-center justify-center gap-2"
                 >
                   <Send className="w-4 h-4" />
                   Submit Test Now
@@ -1013,7 +1039,7 @@ export const ExamArenaView: React.FC<ExamArenaViewProps> = ({
                   type="button"
                   disabled={savingExit}
                   onClick={() => setExitModalOpen(false)}
-                  className="w-full h-11 rounded-full bg-[#F4F5FA] text-[#0E0E12] text-[13.5px] font-semibold flex items-center justify-center gap-2"
+                  className="w-full h-11 rounded-full glass-inset dark:bg-white/[0.08] text-[#0E0E12] dark:text-[#F5F5F7] text-[13.5px] font-semibold flex items-center justify-center gap-2 border border-black/[0.05] dark:border-white/10"
                 >
                   <Play className="w-4 h-4" />
                   Continue Test

@@ -386,6 +386,29 @@ export type ThinkPreset = 'turbo' | 'deep' | 'max';
 export type SubqReasoningEffort = 'low' | 'medium' | 'high';
 export type AiChatMode = 'air10' | 'shortcuts' | 'socratic' | 'debugger';
 
+export type PracticeQuestionType = 'MIX' | 'MCQ' | 'MSQ' | 'NAT';
+export type PracticeMarksFilter = 'MIX' | 1 | 2;
+
+export interface ChatPracticeConfig {
+  enabled: boolean;
+  questionType: PracticeQuestionType;
+  marks: PracticeMarksFilter;
+}
+
+export interface ChatQuizCardSpec {
+  id?: string;
+  type: QuestionType;
+  marks: 1 | 2;
+  subject: string;
+  topic: string;
+  question: string;
+  options?: string[];
+  solution: string;
+  correctAnswer: string | string[];
+  tolerance?: number;
+  gateTrap?: string;
+}
+
 export interface SlotSpec {
   slotNumber: number;
   section: 'GA' | 'CS';

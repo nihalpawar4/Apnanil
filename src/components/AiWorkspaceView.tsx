@@ -35,6 +35,7 @@ import { hasCodeSnippet } from '@/lib/codeDetect';
 import { TraceCodeSheet, TraceCodeTarget } from './TraceCodeSheet';
 import { BlueParticleOrb } from './BlueParticleOrb';
 import { ApnaNilMascot } from './ApnaNilMascot';
+import { ChatQuizCard } from './ChatQuizCard';
 import {
   AISkill,
   AiChatMode,
@@ -42,6 +43,9 @@ import {
   ChatMessage,
   ChatThread,
   PendingAiQuestion,
+  PracticeMarksFilter,
+  PracticeQuestionType,
+  Question,
   ReasoningLevel,
   SavedNote,
   ScheduledTask,
@@ -56,11 +60,16 @@ import {
 import { compressChatImageFile, MAX_CHAT_IMAGES } from '@/lib/imageCompress';
 import {
   formatStreamingAiMarkdown,
+  splitQuizCardSegments,
+  stripQuizCardsForCopy,
   stripUnwantedBracketMarkers,
 } from '@/lib/aiTags';
 import { useKeyboardOpen } from '@/hooks/useKeyboardOpen';
 import { useReadAloud, useVoiceInput } from '@/hooks/useVoiceInput';
-import { setActiveAiChatMeta } from '@/lib/aiMemoryClient';
+import {
+  setActiveAiChatMeta,
+  setNextChatPracticeConfig,
+} from '@/lib/aiMemoryClient';
 import { useBackgroundJobs } from '@/context/BackgroundJobsContext';
 import {
   formatScheduledTimeIst,
@@ -102,8 +111,24 @@ const CHAT_MODE_OPTIONS: Array<{
   { id: 'debugger', label: 'Debugger', desc: 'Step-by-step code & pointer trace' },
 ];
 
+const PRACTICE_TOPIC_CHIPS = [
+  'Weak Topics',
+  'OS',
+  'COA',
+  'DBMS',
+  'CN',
+  'Algo & DS',
+  'TOC',
+  'Compiler',
+  'Digital',
+  'C Prog',
+  'Discrete Math',
+] as const;
+
 interface ChatMessageBubbleProps {
   msg: ChatMessage;
+  uid?: string;
+  threadId: string;
   focusSubject: string;
   diagramMode: UserProfile['diagramMode'];
   isLastAssistant: boolean;
@@ -121,6 +146,10 @@ interface ChatMessageBubbleProps {
   onSaveNote: (note: SavedNote) => void;
   onGenerateTopicTest: (topicHint: string) => void;
   onSendPrompt: (text: string) => void;
+  onQuizScoreRecorded?: (cardKey: string, delta: number, isCorrect: boolean) => void;
+  onQuizNextQuestion?: (subject: string, topic: string) => void;
+  onQuizAskWhy?: (prompt: string) => void;
+  onSaveBankQuestion?: (q: Question) => Promise<void> | void;
   onTraceCode?: (codeText: string, label?: string) => void;
   onToast: (msg: string) => void;
   scheduledTask?: ScheduledTask;
@@ -133,6 +162,8 @@ interface ChatMessageBubbleProps {
 const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
   ({
     msg,
+    uid,
+    threadId,
     focusSubject,
     diagramMode,
     isLastAssistant,
@@ -150,6 +181,10 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
     onSaveNote,
     onGenerateTopicTest,
     onSendPrompt,
+    onQuizScoreRecorded,
+    onQuizNextQuestion,
+    onQuizAskWhy,
+    onSaveBankQuestion,
     onTraceCode,
     onToast,
     scheduledTask,
@@ -158,6 +193,12 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
     onCancelScheduledTask,
     onOpenScheduledTask,
   }) => {
+    const contentSegments = useMemo(
+      () => (msg.role === 'assistant' ? splitQuizCardSegments(msg.content) : []),
+      [msg.content, msg.role]
+    );
+    const hasQuizCard = contentSegments.some((s) => s.kind === 'card');
+
     if (msg.role === 'user') {
       const bubbleImgs =
         msg.imageDataUrls && msg.imageDataUrls.length > 0
@@ -221,21 +262,18 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
         )}
 
         <div className="glass-card p-4 sm:p-5 space-y-3 min-w-0">
-          {(msg.thinkingTrace ||
-            (msg.thoughtDurationSec ?? thoughtDurationSec ?? 0) > 0) && (
+          {msg.thinkingTrace && msg.thinkingTrace.trim().length > 0 && (
             <div className="rounded-[16px] glass-inset overflow-hidden">
               <button
                 type="button"
                 onClick={() => onToggleThinking(msg.id)}
                 className="w-full px-3 py-1.5 flex items-center justify-between text-[11.5px] font-bold text-[#2563EB] dark:text-[#2997FF]"
               >
-                <span className="inline-flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1.5 tabular-nums">
                   <Brain className="w-3.5 h-3.5 shrink-0" />
                   {(msg.thoughtDurationSec ?? thoughtDurationSec ?? 0) > 0
-                    ? `Thought for ${msg.thoughtDurationSec ?? thoughtDurationSec}s${
-                        msg.thoughtDepthLabel ? ` (${msg.thoughtDepthLabel})` : ''
-                      }`
-                    : 'Thinking process'}
+                    ? `Thought for ${msg.thoughtDurationSec ?? thoughtDurationSec}s`
+                    : 'Thought process'}
                 </span>
                 <ChevronDown
                   className={`w-3.5 h-3.5 transition-transform ${
@@ -245,8 +283,7 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
               </button>
               {isThinkingExpanded && (
                 <div className="px-3 pb-3 max-h-48 overflow-y-auto text-[11.5px] leading-relaxed text-[#4E5468] dark:text-[#A1A1A6] font-mono whitespace-pre-wrap border-t border-black/[0.05] dark:border-white/[0.08] pt-2">
-                  {msg.thinkingTrace ||
-                    'Applied IIT Madras 2027 rigor, TCS calculator precision checks, and GATE syllabus invariants.'}
+                  {msg.thinkingTrace}
                 </div>
               )}
             </div>
@@ -268,12 +305,42 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
               <MermaidDiagram code={msg.mermaidCode} />
             ))}
 
-          {msg.content && (
-            <MathMarkdown
-              content={stripUnwantedBracketMarkers(msg.content)}
-              isStreaming={isStreaming}
-            />
-          )}
+          {contentSegments.map((seg, segIdx) => {
+            if (seg.kind === 'pending_card') {
+              return (
+                <div
+                  key={`${msg.id}-pending-${segIdx}`}
+                  className="rounded-[20px] glass-inset dark:bg-white/[0.04] p-4 animate-pulse"
+                >
+                  <p className="text-[12px] font-semibold text-[#7C849E] dark:text-[#A1A1A6]">
+                    Building interactive GATE question...
+                  </p>
+                </div>
+              );
+            }
+            if (seg.kind === 'card') {
+              return (
+                <ChatQuizCard
+                  key={`${msg.id}-qc-${seg.index}`}
+                  card={seg.card}
+                  storageKey={`apnanil_qc_${uid || 'u'}_${threadId}_${msg.id}_${seg.index}`}
+                  onScoreRecorded={onQuizScoreRecorded}
+                  onNextQuestion={onQuizNextQuestion}
+                  onAskAiWhy={onQuizAskWhy}
+                  onSaveToVault={onSaveBankQuestion}
+                  onTraceCode={onTraceCode}
+                  disabledActions={sending}
+                />
+              );
+            }
+            return (
+              <MathMarkdown
+                key={`${msg.id}-txt-${segIdx}`}
+                content={stripUnwantedBracketMarkers(seg.text)}
+                isStreaming={isStreaming}
+              />
+            );
+          })}
 
           {(msg.shortcutLabel || msg.syllabusTag) && (
             <div className="grid grid-cols-2 gap-2.5">
@@ -396,7 +463,7 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
 
             <button
               type="button"
-              onClick={() => onToggleSpeak(msg.id, msg.content)}
+              onClick={() => onToggleSpeak(msg.id, stripQuizCardsForCopy(msg.content))}
               aria-label={isSpeaking ? 'Stop read aloud' : 'Read aloud'}
               className={`h-8 px-2.5 rounded-full glass-inset text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap ui-press ${
                 isSpeaking
@@ -487,6 +554,7 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
             </button>
 
             {!isStreaming &&
+              !hasQuizCard &&
               onTraceCode &&
               hasCodeSnippet(msg.content) && (
                 <button
@@ -567,6 +635,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
     createNewThread: onNewThread,
     updateUserProfile: onUpdateProfile,
     saveAndUpdateNote: onSaveNote,
+    bookmarkQuestion,
     removeSkill,
     sendAiChatMessage,
     stopAiChatStream,
@@ -577,6 +646,12 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
     pendingSkillId || skills[0]?.id || 'air10-academy'
   );
   const [chatMode, setChatMode] = useState<AiChatMode>('air10');
+  const [practiceEnabled, setPracticeEnabled] = useState(false);
+  const [practiceType, setPracticeType] = useState<PracticeQuestionType>('MIX');
+  const [practiceMarks, setPracticeMarks] = useState<PracticeMarksFilter>('MIX');
+  const [practiceScores, setPracticeScores] = useState<
+    Record<string, { delta: number; correct: boolean }>
+  >({});
   const [modePopoverOpen, setModePopoverOpen] = useState(false);
   const [thinkPopoverOpen, setThinkPopoverOpen] = useState(false);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
@@ -797,8 +872,38 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
     [onUpdateProfile, profile, pushGlobalToast]
   );
 
+  const practiceTotalChecked = Object.keys(practiceScores).length;
+  const practiceCorrectCount = Object.values(practiceScores).filter(
+    (s) => s.correct
+  ).length;
+  const practiceNetScore = Object.values(practiceScores).reduce(
+    (sum, s) => sum + s.delta,
+    0
+  );
+
+  const handlePracticeScoreRecorded = useCallback(
+    (cardKey: string, delta: number, isCorrect: boolean) => {
+      setPracticeScores((prev) => ({
+        ...prev,
+        [cardKey]: { delta, correct: isCorrect },
+      }));
+    },
+    []
+  );
+
+  const handleSaveCardToVault = useCallback(
+    async (q: Question) => {
+      await bookmarkQuestion(q);
+      pushGlobalToast('Saved question to Vault Bank', 'success');
+    },
+    [bookmarkQuestion, pushGlobalToast]
+  );
+
   const sendMessage = useCallback(
-    async (overrideText?: string) => {
+    async (
+      overrideText?: string,
+      opts?: { forcePractice?: boolean; forceChatOnly?: boolean }
+    ) => {
       const text = (overrideText ?? input).trim();
       if (!text && imageDataUrls.length === 0) return;
       if (sending || compressingImages) return;
@@ -813,6 +918,18 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
         setInput('');
         setImageDataUrls([]);
       }
+
+      const usePractice =
+        opts?.forcePractice || (practiceEnabled && !opts?.forceChatOnly);
+      setNextChatPracticeConfig(
+        usePractice
+          ? {
+              enabled: true,
+              questionType: practiceType,
+              marks: practiceMarks,
+            }
+          : null
+      );
 
       await sendAiChatMessage({
         userText: text,
@@ -835,17 +952,36 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
       input,
       mappedReasoningEffort,
       messages,
+      practiceEnabled,
+      practiceMarks,
+      practiceType,
       sendAiChatMessage,
       sending,
       stopSpeaking,
     ]
   );
 
+  const handleQuizNextQuestion = useCallback(
+    (subject: string, topic: string) => {
+      void sendMessage(`Next question on ${subject} (${topic})`, {
+        forcePractice: true,
+      });
+    },
+    [sendMessage]
+  );
+
+  const handleQuizAskWhy = useCallback(
+    (whyPrompt: string) => {
+      void sendMessage(whyPrompt, { forceChatOnly: true });
+    },
+    [sendMessage]
+  );
+
   const handleCopyMessage = useCallback(
     async (msgId: string, content: string) => {
       try {
         await navigator.clipboard.writeText(
-          stripUnwantedBracketMarkers(content)
+          stripQuizCardsForCopy(stripUnwantedBracketMarkers(content))
         );
         setCopiedMsgId(msgId);
         pushGlobalToast('Copied to clipboard', 'success');
@@ -873,6 +1009,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
       }
       if (userIdx < 0) return;
       const userTurn = messages[userIdx];
+      const prevBotWasCard = messages[idx]?.content?.includes('[[QUIZ_CARD');
       const baseSlice = messages.slice(0, idx);
       const imgs =
         userTurn.imageDataUrls && userTurn.imageDataUrls.length > 0
@@ -883,6 +1020,15 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
 
       stopSpeaking();
       isNearBottomRef.current = true;
+      setNextChatPracticeConfig(
+        practiceEnabled || prevBotWasCard
+          ? {
+              enabled: true,
+              questionType: practiceType,
+              marks: practiceMarks,
+            }
+          : null
+      );
       await sendAiChatMessage({
         userText: userTurn.content,
         images: imgs,
@@ -905,6 +1051,9 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
       chatMode,
       mappedReasoningEffort,
       messages,
+      practiceEnabled,
+      practiceMarks,
+      practiceType,
       sendAiChatMessage,
       sending,
       stopSpeaking,
@@ -944,8 +1093,8 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
   });
 
   const activeStreamingId = sending ? `streaming-${activeThreadId}` : null;
-  const formattedStreamingMarkdown = useMemo(
-    () => (streamingContent ? formatStreamingAiMarkdown(streamingContent) : ''),
+  const streamingSegments = useMemo(
+    () => (streamingContent ? splitQuizCardSegments(streamingContent) : []),
     [streamingContent]
   );
 
@@ -1137,6 +1286,54 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
           </div>
         </div>
 
+        {/* Row 2: Clean Chat | Practice Switch + Optional Live Score Pill */}
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="inline-grid grid-cols-2 glass-pill p-0.5 rounded-full">
+            <button
+              type="button"
+              onClick={() => setPracticeEnabled(false)}
+              className={`h-7 px-3.5 rounded-full text-[11.5px] font-bold transition-all ui-press ${
+                !practiceEnabled
+                  ? 'bg-[#2563EB] dark:bg-[#2997FF] text-white dark:text-[#000000] shadow-sm'
+                  : 'text-[#4E5468] dark:text-[#A1A1A6]'
+              }`}
+            >
+              Chat
+            </button>
+            <button
+              type="button"
+              onClick={() => setPracticeEnabled(true)}
+              className={`h-7 px-3.5 rounded-full text-[11.5px] font-bold transition-all ui-press ${
+                practiceEnabled
+                  ? 'bg-[#2563EB] dark:bg-[#2997FF] text-white dark:text-[#000000] shadow-sm'
+                  : 'text-[#4E5468] dark:text-[#A1A1A6]'
+              }`}
+            >
+              Practice
+            </button>
+          </div>
+
+          {practiceEnabled && practiceTotalChecked > 0 && (
+            <div className="h-8 pl-3 pr-1.5 rounded-full glass-pill inline-flex items-center gap-2 text-[11.5px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] tabular-nums">
+              <span>
+                Drill: {practiceCorrectCount}/{practiceTotalChecked} ·{' '}
+                {practiceNetScore >= 0
+                  ? `+${practiceNetScore.toFixed(2)}`
+                  : practiceNetScore.toFixed(2)}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPracticeScores({})}
+                aria-label="Reset practice score"
+                title="Reset practice score"
+                className="w-6 h-6 rounded-full glass-inset flex items-center justify-center text-[#7C849E] dark:text-[#A1A1A6] hover:text-[#0E0E12] dark:hover:text-[#F5F5F7] ui-press"
+              >
+                <RotateCcw className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+        </div>
+
         {activeReturnTarget && onReturnFromAi && (
           <div className="flex items-center gap-2">
             <button
@@ -1191,6 +1388,8 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
               <ChatMessageBubble
                 key={msg.id}
                 msg={msg}
+                uid={uid}
+                threadId={activeThreadId}
                 focusSubject={profile.focusSubject}
                 diagramMode={profile.diagramMode}
                 isLastAssistant={msgIdx === lastAssistantIdx}
@@ -1208,6 +1407,10 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                 onSaveNote={onSaveNote}
                 onGenerateTopicTest={onGenerateTopicTest}
                 onSendPrompt={sendMessage}
+                onQuizScoreRecorded={handlePracticeScoreRecorded}
+                onQuizNextQuestion={handleQuizNextQuestion}
+                onQuizAskWhy={handleQuizAskWhy}
+                onSaveBankQuestion={handleSaveCardToVault}
                 onTraceCode={handleOpenTraceCode}
                 onToast={pushGlobalToast}
                 scheduledTask={
@@ -1233,92 +1436,106 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
               <motion.div
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="flex flex-col items-center py-3 space-y-4 min-w-0"
+                className="flex flex-col items-center py-4 space-y-3 min-w-0"
               >
                 <div className="flex items-center justify-center py-1">
-                  <BlueParticleOrb size={140} state="thinking" />
+                  <BlueParticleOrb size={136} state="thinking" />
                 </div>
 
-                <div className="w-full max-w-[400px] space-y-2.5">
-                  <div className="flex items-center gap-2 px-1">
-                    <BlueParticleOrb size={20} state="thinking" />
+                <div className="w-full max-w-[380px] text-center space-y-2 px-3">
+                  <div className="inline-flex items-center justify-center gap-2">
+                    <BlueParticleOrb size={18} state="thinking" />
                     <span className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] tabular-nums">
-                      ApnaNil Savant •{' '}
-                      {depthLabel === 'Deep'
-                        ? 'Deep Thinking'
-                        : depthLabel === 'Max'
-                          ? 'Max Proof'
-                          : 'Turbo Thinking'}{' '}
-                      · {thinkingSeconds}s
+                      {practiceEnabled
+                        ? `Preparing question · ${thinkingSeconds}s`
+                        : `Thinking · ${thinkingSeconds}s`}
                     </span>
                   </div>
 
-                  {/* Frosted Watery Liquid-Glass Step Card */}
-                  <div className="glass-card !rounded-[20px] p-3.5 space-y-2">
-                    <div className="flex items-center gap-2 text-[12.5px] font-medium text-[#0E0E12] dark:text-[#F5F5F7]">
-                      <Check className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#2997FF] shrink-0" />
-                      <span>Loaded weak subjects &amp; memory</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-[12.5px] font-medium text-[#0E0E12] dark:text-[#F5F5F7]">
-                      {thinkingSeconds >= 1 || Boolean(streamingThinking) ? (
-                        <Check className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#2997FF] shrink-0" />
-                      ) : (
-                        <span
-                          className="w-3.5 h-3.5 rounded-full border-2 border-[#2563EB]/30 border-t-[#2563EB] dark:border-[#2997FF]/30 dark:border-t-[#2997FF] animate-spin shrink-0"
-                          aria-hidden="true"
-                        />
-                      )}
-                      <span>Applying IITM 2027 &amp; calculator rules</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-[12.5px] font-semibold text-[#0E0E12] dark:text-[#F5F5F7]">
-                      <span
-                        className="w-3.5 h-3.5 rounded-full border-2 border-[#2563EB]/30 border-t-[#2563EB] dark:border-[#2997FF]/30 dark:border-t-[#2997FF] animate-spin shrink-0"
-                        aria-hidden="true"
-                      />
-                      <span>
-                        {streamingThinking
-                          ? 'Synthesizing final answer...'
-                          : 'Reasoning through GATE logic...'}
-                      </span>
-                    </div>
-
-                    {streamingThinking.trim().length > 0 && (
-                      <p className="text-[11px] font-mono leading-relaxed text-[#4E5468] dark:text-[#A1A1A6] line-clamp-2 pt-1.5 border-t border-black/[0.06] dark:border-white/[0.08]">
-                        {streamingThinking.trim().slice(-200)}
-                      </p>
-                    )}
-                  </div>
+                  {streamingThinking.trim().length > 0 && (
+                    <p
+                      className="text-[11.5px] leading-relaxed text-[#7C849E] dark:text-[#8E8E93] line-clamp-2 max-w-[340px] mx-auto"
+                      style={{
+                        WebkitMaskImage:
+                          'linear-gradient(180deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,1) 100%)',
+                        maskImage:
+                          'linear-gradient(180deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,1) 100%)',
+                      }}
+                    >
+                      {streamingThinking.trim().slice(-220)}
+                    </p>
+                  )}
                 </div>
               </motion.div>
             ) : (
               <div className="glass-card p-4 sm:p-5 space-y-2.5 min-w-0">
-                <div className="rounded-[16px] glass-inset overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={() => setStreamingThoughtOpen((v) => !v)}
-                    className="w-full px-3 py-1.5 flex items-center justify-between text-[11.5px] font-bold text-[#2563EB] dark:text-[#2997FF]"
-                  >
-                    <span className="inline-flex items-center gap-1.5 tabular-nums">
-                      <BlueParticleOrb size={16} state="thinking" />
-                      Thought for {lockedThoughtSec || 1}s ({depthLabel})
-                    </span>
-                    <ChevronDown
-                      className={`w-3.5 h-3.5 transition-transform ${
-                        streamingThoughtOpen ? 'rotate-180' : ''
-                      }`}
+                {streamingThinking.trim().length > 0 ? (
+                  <div className="rounded-[16px] glass-inset overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setStreamingThoughtOpen((v) => !v)}
+                      className="w-full px-3 py-1.5 flex items-center justify-between text-[11.5px] font-bold text-[#2563EB] dark:text-[#2997FF]"
+                    >
+                      <span className="inline-flex items-center gap-1.5 tabular-nums">
+                        <BlueParticleOrb size={16} state="thinking" />
+                        Thought for {lockedThoughtSec || 1}s
+                      </span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 transition-transform ${
+                          streamingThoughtOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                    {streamingThoughtOpen && (
+                      <div className="px-3 pb-3 max-h-36 overflow-y-auto text-[11px] leading-relaxed text-[#4E5468] dark:text-[#A1A1A6] font-mono whitespace-pre-wrap border-t border-black/[0.05] dark:border-white/[0.08] pt-2">
+                        {streamingThinking}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#7C849E] dark:text-[#8E8E93]">
+                    <BlueParticleOrb size={14} state="thinking" />
+                    <span>Answering...</span>
+                  </div>
+                )}
+                {streamingSegments.map((seg, segIdx) => {
+                  if (seg.kind === 'pending_card') {
+                    return (
+                      <div
+                        key={`stream-pending-${segIdx}`}
+                        className="rounded-[20px] glass-inset dark:bg-white/[0.04] p-4 animate-pulse"
+                      >
+                        <p className="text-[12px] font-semibold text-[#7C849E] dark:text-[#A1A1A6]">
+                          Building interactive GATE question...
+                        </p>
+                      </div>
+                    );
+                  }
+                  if (seg.kind === 'card') {
+                    return (
+                      <ChatQuizCard
+                        key={`stream-qc-${seg.index}`}
+                        card={seg.card}
+                        storageKey={`apnanil_qc_${uid || 'u'}_${activeThreadId}_stream_${seg.index}`}
+                        onScoreRecorded={handlePracticeScoreRecorded}
+                        onNextQuestion={handleQuizNextQuestion}
+                        onAskAiWhy={handleQuizAskWhy}
+                        onSaveToVault={handleSaveCardToVault}
+                        onTraceCode={handleOpenTraceCode}
+                        disabledActions
+                      />
+                    );
+                  }
+                  const md = formatStreamingAiMarkdown(seg.text);
+                  if (!md) return null;
+                  return (
+                    <MathMarkdown
+                      key={`stream-txt-${segIdx}`}
+                      content={md}
+                      isStreaming
                     />
-                  </button>
-                  {streamingThoughtOpen && (
-                    <div className="px-3 pb-3 max-h-36 overflow-y-auto text-[11px] leading-relaxed text-[#4E5468] dark:text-[#A1A1A6] font-mono whitespace-pre-wrap border-t border-black/[0.05] dark:border-white/[0.08] pt-2">
-                      {streamingThinking ||
-                        'Applied IIT Madras 2027 rigor and GATE virtual calculator checks.'}
-                    </div>
-                  )}
-                </div>
-                <MathMarkdown
-                  content={formattedStreamingMarkdown}
-                  isStreaming
-                />
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1339,8 +1556,8 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
             : 'pb-[calc(5.6rem+env(safe-area-inset-bottom))] md:pb-3'
         } min-w-0 space-y-2`}
       >
-        {/* Horizontal Starter Chips (only when chat empty & not listening) */}
-        {messages.length === 0 && !listening && (
+        {/* Horizontal Starter Chips (Chat empty) or Practice Quick Topics & Controls */}
+        {!practiceEnabled && messages.length === 0 && !listening && (
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
             <button
               type="button"
@@ -1386,6 +1603,84 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
               <FileCheck2 className="w-3.5 h-3.5 text-emerald-500" />
               Create 5-Q Test
             </button>
+          </div>
+        )}
+
+        {practiceEnabled && !listening && (
+          <div className="space-y-1.5">
+            {messages.length <= 2 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+                {PRACTICE_TOPIC_CHIPS.map((topicChip) => (
+                  <button
+                    key={topicChip}
+                    type="button"
+                    disabled={sending}
+                    onClick={() => {
+                      const promptTopic =
+                        topicChip === 'Weak Topics'
+                          ? profile.weakSubjects[0] ||
+                            profile.focusSubject ||
+                            'Operating Systems'
+                          : topicChip;
+                      void sendMessage(promptTopic, { forcePractice: true });
+                    }}
+                    className="h-8 px-3 rounded-full glass-pill text-[11.5px] font-semibold text-[#0E0E12] dark:text-[#F5F5F7] whitespace-nowrap shrink-0 disabled:opacity-45 ui-press"
+                  >
+                    {topicChip}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="rounded-full glass-pill px-2.5 py-1 flex items-center gap-1 overflow-x-auto no-scrollbar">
+              <div className="flex items-center gap-1 shrink-0">
+                {(['MIX', 'MCQ', 'MSQ', 'NAT'] as const).map((t) => {
+                  const active = practiceType === t;
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setPracticeType(t)}
+                      className={`h-6 px-2 rounded-full text-[11px] font-bold transition-colors ${
+                        active
+                          ? 'bg-[#2563EB] dark:bg-[#2997FF] text-white dark:text-[#000000]'
+                          : 'text-[#4E5468] dark:text-[#A1A1A6]'
+                      }`}
+                    >
+                      {t === 'MIX' ? 'Mix' : t}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <span className="h-3.5 w-[1px] bg-black/10 dark:bg-white/15 shrink-0 mx-0.5" />
+
+              <div className="flex items-center gap-1 shrink-0">
+                {(
+                  [
+                    { id: 'MIX', label: 'Mix' },
+                    { id: 1, label: '1M' },
+                    { id: 2, label: '2M' },
+                  ] as const
+                ).map((m) => {
+                  const active = practiceMarks === m.id;
+                  return (
+                    <button
+                      key={String(m.id)}
+                      type="button"
+                      onClick={() => setPracticeMarks(m.id)}
+                      className={`h-6 px-2 rounded-full text-[11px] font-bold transition-colors ${
+                        active
+                          ? 'bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000]'
+                          : 'text-[#4E5468] dark:text-[#A1A1A6]'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         )}
 
@@ -1658,7 +1953,11 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                     void sendMessage();
                   }
                 }}
-                placeholder="Ask ApnaNil, paste a PYQ, or attach rough work..."
+                placeholder={
+                  practiceEnabled
+                    ? 'Type any topic (e.g. Deadlocks, Pipelining) for instant drill...'
+                    : 'Ask ApnaNil, paste a PYQ, or attach rough work...'
+                }
                 className="w-full min-h-[38px] max-h-28 overflow-y-auto resize-none bg-transparent text-[14px] leading-snug text-[#0E0E12] dark:text-[#F5F5F7] placeholder:text-[#7C849E] dark:placeholder:text-[#6E6E73] outline-none py-1 px-0.5"
               />
 
