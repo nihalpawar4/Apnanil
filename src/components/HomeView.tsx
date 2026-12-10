@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutGrid,
@@ -12,12 +12,17 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import {
+  CompletedPyqRecord,
   MASTERY_STAGES,
   MasteryStage,
   PyqSolution,
   TestAttempt,
   UserProfile,
 } from '@/types';
+import {
+  COMPLETED_PYQS_UPDATED_EVENT,
+  loadCompletedPyqs,
+} from '@/lib/storageService';
 import { GATE_CSE_2027_SUBJECTS, GateSubject } from '@/data/gateSyllabus';
 import { ApnaNilLogo } from './ApnaNilLogo';
 import { ApnaNilAvatar } from './ApnaNilAvatar';
@@ -25,6 +30,7 @@ import { SparklineChart } from './SparklineChart';
 import { isKeyPendingQuestion, isQuestionCorrect } from '@/lib/scoring';
 
 interface HomeViewProps {
+  uid?: string;
   profile: UserProfile;
   googlePhotoUrl?: string | null;
   tests: TestAttempt[];
@@ -58,6 +64,7 @@ const STAGE_STYLE: Record<MasteryStage, string> = {
 };
 
 export const HomeView: React.FC<HomeViewProps> = ({
+  uid,
   profile,
   googlePhotoUrl,
   tests,
@@ -77,6 +84,30 @@ export const HomeView: React.FC<HomeViewProps> = ({
     'operating-systems'
   );
   const [pillTab, setPillTab] = useState<'sprint' | 'checklist'>('sprint');
+  const [completedPyqIds, setCompletedPyqIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    void loadCompletedPyqs(uid).then((items) => {
+      if (active) setCompletedPyqIds(items.map((item) => item.pyqId));
+    });
+
+    const onUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<CompletedPyqRecord[]>)?.detail;
+      if (Array.isArray(detail)) {
+        setCompletedPyqIds(detail.map((item) => item.pyqId));
+      } else {
+        void loadCompletedPyqs(uid).then((items) => {
+          if (active) setCompletedPyqIds(items.map((item) => item.pyqId));
+        });
+      }
+    };
+    window.addEventListener(COMPLETED_PYQS_UPDATED_EVENT, onUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(COMPLETED_PYQS_UPDATED_EVENT, onUpdated);
+    };
+  }, [uid]);
 
   const completedTests = tests.filter((t) => t.status === 'completed');
   const avgAccuracy =
@@ -99,6 +130,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const solvedPyqSet = new Set<string>([
     ...(profile.solvedPyqIds || []),
     ...Object.keys(pyqSolutions || {}),
+    ...completedPyqIds,
   ]);
   const solvedPyqsCount = solvedPyqSet.size;
 

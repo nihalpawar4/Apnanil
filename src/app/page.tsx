@@ -596,6 +596,7 @@ export default function ApnaNilPage() {
 
         {activeTab === 'home' && (
           <HomeView
+            uid={firebaseUser.uid}
             profile={profile}
             googlePhotoUrl={firebaseUser.photoURL}
             tests={tests}

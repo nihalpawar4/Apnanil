@@ -322,6 +322,17 @@ export interface UserProfile {
   solvedPyqIds?: string[];
 }
 
+export interface CompletedPyqRecord {
+  pyqId: string;
+  subject: string;
+  year: number;
+  questionType: QuestionType;
+  isCorrect: boolean | null;
+  userAnswer?: string | string[];
+  completedAt: string;
+  attempts: number;
+}
+
 export type AppTab = 'home' | 'tests' | 'pyqs' | 'ai' | 'vault';
 
 export type BackgroundJobType =

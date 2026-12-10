@@ -19,8 +19,10 @@ import {
   SlidersHorizontal,
   X,
   GitBranch,
+  Check,
+  RotateCcw,
 } from 'lucide-react';
-import { Question, QuestionType } from '@/types';
+import { CompletedPyqRecord, PyqSolution, Question, QuestionType } from '@/types';
 import { GATE_CSE_2027_SUBJECTS } from '@/data/gateSyllabus';
 import {
   GateRPyqItem,
@@ -28,6 +30,20 @@ import {
   loadGateRPyqs,
 } from '@/lib/pyqLoader';
 import { normalizeQuestionStem } from '@/lib/questionDedupe';
+import {
+  COMPLETED_PYQS_UPDATED_EVENT,
+  deleteCompletedPyq,
+  loadCompletedPyqs,
+  saveCompletedPyq,
+} from '@/lib/storageService';
+import {
+  CompletedPyqFilter,
+  PyqStatusTab,
+  evaluatePyqAnswer,
+  filterAndOrderPyqs,
+  formatCompletedShortDate,
+} from '@/lib/pyqCompletion';
+import { hasAttemptedQuestion, normalizeAnswerText } from '@/lib/scoring';
 import { useBackgroundJobs } from '@/context/BackgroundJobsContext';
 import { MathContent } from './MathContent';
 import { MutatePyqSheet } from './MutatePyqSheet';
@@ -50,6 +66,7 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
   onStartTimedPyqTest,
 }) => {
   const {
+    uid,
     profile,
     questionBank,
     pyqSolutions,
@@ -64,6 +81,17 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
 
   const [allPyqs, setAllPyqs] = useState<GateRPyqItem[]>([]);
   const [loadingPyqs, setLoadingPyqs] = useState(true);
+  const [pyqStatusTab, setPyqStatusTab] = useState<PyqStatusTab>('unsolved');
+  const [completedFilter, setCompletedFilter] = useState<CompletedPyqFilter>('ALL');
+  const [completedMap, setCompletedMap] = useState<Record<string, CompletedPyqRecord>>({});
+  const [justCompletedIds, setJustCompletedIds] = useState<Set<string>>(new Set());
+  const [selectedAnswers, setSelectedAnswers] = useState<Record<string, string | string[]>>({});
+  const [localAttemptStatus, setLocalAttemptStatus] = useState<
+    Record<string, { checked: boolean; isCorrect: boolean | null }>
+  >({});
+  const [checkingPyqId, setCheckingPyqId] = useState<string | null>(null);
+  const [reattemptingIds, setReattemptingIds] = useState<Set<string>>(new Set());
+
   const [searchQuery, setSearchQuery] = useState('');
   const [pyqSubject, setPyqSubject] = useState('ALL');
   const [pyqYear, setPyqYear] = useState('ALL');
@@ -79,6 +107,41 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
   const [savedNoteIds, setSavedNoteIds] = useState<Set<string>>(new Set());
   const [pyqToast, setPyqToast] = useState<string | null>(null);
   const [mutatingPyq, setMutatingPyq] = useState<GateRPyqItem | null>(null);
+
+  const syncCompletedListToMap = (list: CompletedPyqRecord[]) => {
+    const map: Record<string, CompletedPyqRecord> = {};
+    for (const item of list) {
+      if (item.pyqId) map[item.pyqId] = item;
+    }
+    setCompletedMap(map);
+  };
+
+  useEffect(() => {
+    let active = true;
+    void loadCompletedPyqs(uid).then((items) => {
+      if (active) syncCompletedListToMap(items);
+    });
+    const onUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<CompletedPyqRecord[]>)?.detail;
+      if (Array.isArray(detail)) {
+        syncCompletedListToMap(detail);
+        if (detail.length === 0) {
+          setJustCompletedIds(new Set());
+          setLocalAttemptStatus({});
+          setSelectedAnswers({});
+        }
+      } else {
+        void loadCompletedPyqs(uid).then((items) => {
+          if (active) syncCompletedListToMap(items);
+        });
+      }
+    };
+    window.addEventListener(COMPLETED_PYQS_UPDATED_EVENT, onUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(COMPLETED_PYQS_UPDATED_EVENT, onUpdated);
+    };
+  }, [uid]);
 
   const bookmarkedIds = useMemo(
     () => new Set(questionBank.map((q) => q.id)),
@@ -96,8 +159,12 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
   );
 
   const solvedPyqSet = useMemo(
-    () => new Set(profile.solvedPyqIds || []),
-    [profile.solvedPyqIds]
+    () =>
+      new Set([
+        ...(profile.solvedPyqIds || []),
+        ...Object.keys(completedMap),
+      ]),
+    [profile.solvedPyqIds, completedMap]
   );
 
   const showPyqToast = (msg: string) => {
@@ -153,9 +220,11 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
     setPyqMarks('ALL');
     setPyqTopicTag('ALL');
     setSearchQuery('');
+    setCompletedFilter('ALL');
+    setJustCompletedIds(new Set());
   };
 
-  const filteredPyqs = useMemo(() => {
+  const baseFilteredPyqs = useMemo(() => {
     const qLower = searchQuery.trim().toLowerCase();
     return allPyqs.filter((item) => {
       if (pyqSubject !== 'ALL' && item.subject !== pyqSubject) return false;
@@ -171,12 +240,168 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
     });
   }, [allPyqs, pyqSubject, pyqYear, pyqType, pyqMarks, pyqTopicTag, searchQuery]);
 
+  const completedTotalCount = useMemo(() => {
+    if (allPyqs.length === 0) return Object.keys(completedMap).length;
+    return allPyqs.filter((p) => Boolean(completedMap[p.id])).length;
+  }, [allPyqs, completedMap]);
+
+  const unsolvedTotalCount = useMemo(() => {
+    return Math.max(0, allPyqs.length - completedTotalCount);
+  }, [allPyqs.length, completedTotalCount]);
+
+  const filteredPyqs = useMemo(
+    () =>
+      filterAndOrderPyqs({
+        baseFilteredPyqs,
+        completedMap,
+        statusTab: pyqStatusTab,
+        completedFilter,
+        justCompletedIds,
+      }),
+    [baseFilteredPyqs, completedMap, pyqStatusTab, completedFilter, justCompletedIds]
+  );
+
   useEffect(() => {
     setPage(1);
-  }, [pyqSubject, pyqYear, pyqType, pyqMarks, pyqTopicTag, searchQuery]);
+    setJustCompletedIds(new Set());
+  }, [
+    pyqSubject,
+    pyqYear,
+    pyqType,
+    pyqMarks,
+    pyqTopicTag,
+    searchQuery,
+    pyqStatusTab,
+    completedFilter,
+  ]);
 
   const totalPages = Math.max(1, Math.ceil(filteredPyqs.length / PAGE_SIZE));
   const pagedPyqs = filteredPyqs.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
+  const handleSelectMcqOption = (pyqId: string, letter: string) => {
+    if (localAttemptStatus[pyqId]?.checked) return;
+    setSelectedAnswers((prev) => ({ ...prev, [pyqId]: letter }));
+  };
+
+  const handleToggleMsqOption = (pyqId: string, letter: string) => {
+    if (localAttemptStatus[pyqId]?.checked) return;
+    setSelectedAnswers((prev) => {
+      const existing = Array.isArray(prev[pyqId]) ? (prev[pyqId] as string[]) : [];
+      const next = existing.includes(letter)
+        ? existing.filter((l) => l !== letter)
+        : [...existing, letter].sort();
+      return { ...prev, [pyqId]: next };
+    });
+  };
+
+  const handleChangeNatAnswer = (pyqId: string, val: string) => {
+    if (localAttemptStatus[pyqId]?.checked) return;
+    setSelectedAnswers((prev) => ({ ...prev, [pyqId]: val }));
+  };
+
+  const handleCheckAndCompletePyq = async (pyq: GateRPyqItem) => {
+    const userAns = selectedAnswers[pyq.id];
+    if (!hasAttemptedQuestion(userAns)) return;
+
+    setCheckingPyqId(pyq.id);
+    try {
+      let sol: PyqSolution | null = pyqSolutions[pyq.id] || null;
+      if (!sol) {
+        sol = await solvePyqFromTab(pyq, false);
+      }
+
+      const isCorrect = evaluatePyqAnswer(pyq, userAns, sol);
+      const prevRec = completedMap[pyq.id];
+      const nextRecord: CompletedPyqRecord = {
+        pyqId: pyq.id,
+        subject: pyq.subject,
+        year: pyq.year,
+        questionType: pyq.type,
+        isCorrect,
+        userAnswer: userAns,
+        completedAt: new Date().toISOString(),
+        attempts: (prevRec?.attempts || 0) + 1,
+      };
+
+      const updatedList = await saveCompletedPyq(nextRecord, uid);
+      syncCompletedListToMap(updatedList);
+      await markActivity(pyq.id);
+
+      setLocalAttemptStatus((prev) => ({
+        ...prev,
+        [pyq.id]: { checked: true, isCorrect },
+      }));
+      setReattemptingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(pyq.id);
+        return next;
+      });
+      if (pyqStatusTab === 'unsolved') {
+        setJustCompletedIds((prev) => new Set(prev).add(pyq.id));
+      }
+      if (sol) {
+        setOpenSolutionIds((prev) => new Set(prev).add(pyq.id));
+      }
+      showPyqToast('Moved to Completed PYQs');
+    } finally {
+      setCheckingPyqId(null);
+    }
+  };
+
+  const handleManualMarkDone = async (pyq: GateRPyqItem) => {
+    const prevRec = completedMap[pyq.id];
+    const nextRecord: CompletedPyqRecord = {
+      pyqId: pyq.id,
+      subject: pyq.subject,
+      year: pyq.year,
+      questionType: pyq.type,
+      isCorrect: prevRec?.isCorrect ?? null,
+      ...(selectedAnswers[pyq.id] !== undefined
+        ? { userAnswer: selectedAnswers[pyq.id] }
+        : prevRec?.userAnswer !== undefined
+          ? { userAnswer: prevRec.userAnswer }
+          : {}),
+      completedAt: new Date().toISOString(),
+      attempts: Math.max(1, prevRec?.attempts || 1),
+    };
+    const updatedList = await saveCompletedPyq(nextRecord, uid);
+    syncCompletedListToMap(updatedList);
+    await markActivity(pyq.id);
+    if (pyqStatusTab === 'unsolved') {
+      setJustCompletedIds((prev) => new Set(prev).add(pyq.id));
+    }
+    showPyqToast('Moved to Completed PYQs');
+  };
+
+  const handleUndoCompleted = async (pyqId: string) => {
+    const updatedList = await deleteCompletedPyq(pyqId, uid);
+    syncCompletedListToMap(updatedList);
+    setJustCompletedIds((prev) => {
+      const next = new Set(prev);
+      next.delete(pyqId);
+      return next;
+    });
+    setLocalAttemptStatus((prev) => {
+      const next = { ...prev };
+      delete next[pyqId];
+      return next;
+    });
+    showPyqToast('Moved back to Unsolved');
+  };
+
+  const handleReAttemptPyq = (pyqId: string) => {
+    setReattemptingIds((prev) => new Set(prev).add(pyqId));
+    setSelectedAnswers((prev) => {
+      const next = { ...prev };
+      delete next[pyqId];
+      return next;
+    });
+    setLocalAttemptStatus((prev) => {
+      const next = { ...prev };
+      delete next[pyqId];
+      return next;
+    });
+  };
 
   const handleSolvePyqClick = async (
     pyq: GateRPyqItem,
@@ -232,7 +457,7 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
           </h1>
           <p className="text-[12.5px] text-[#84889C] truncate">
             {allPyqs.length > 0
-              ? `${allPyqs.length.toLocaleString()} GATE CSE PYQs · ${solvedPyqSet.size} practiced`
+              ? `${allPyqs.length.toLocaleString()} GATE CSE PYQs · ${completedTotalCount} completed`
               : 'Loading official GateR PYQ archive...'}
           </p>
         </div>
@@ -249,6 +474,60 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
           Sync
         </button>
       </header>
+
+      {/* Clean 2-Segment Unsolved / Completed Switcher */}
+      <div
+        role="tablist"
+        aria-label="PYQ completion status"
+        className="bg-white/80 p-1 rounded-2xl border border-[#EAEBF4] grid grid-cols-2 gap-1"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={pyqStatusTab === 'unsolved'}
+          onClick={() => {
+            setJustCompletedIds(new Set());
+            setPyqStatusTab('unsolved');
+          }}
+          className={`h-9 px-3 rounded-xl text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+            pyqStatusTab === 'unsolved'
+              ? 'bg-[#0E0E12] text-white shadow-sm'
+              : 'text-[#84889C] hover:text-[#0E0E12]'
+          }`}
+        >
+          <span>Unsolved</span>
+          <span
+            className={`text-[11px] font-semibold tabular-nums ${
+              pyqStatusTab === 'unsolved' ? 'text-white/75' : 'text-[#84889C]'
+            }`}
+          >
+            {unsolvedTotalCount.toLocaleString()}
+          </span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={pyqStatusTab === 'completed'}
+          onClick={() => {
+            setJustCompletedIds(new Set());
+            setPyqStatusTab('completed');
+          }}
+          className={`h-9 px-3 rounded-xl text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+            pyqStatusTab === 'completed'
+              ? 'bg-[#0E0E12] text-white shadow-sm'
+              : 'text-[#84889C] hover:text-[#0E0E12]'
+          }`}
+        >
+          <span>Completed</span>
+          <span
+            className={`text-[11px] font-semibold tabular-nums ${
+              pyqStatusTab === 'completed' ? 'text-white/75' : 'text-[#84889C]'
+            }`}
+          >
+            {completedTotalCount.toLocaleString()}
+          </span>
+        </button>
+      </div>
 
       {/* Calm Search + Single Filters Button Card */}
       <div className="bg-white rounded-[24px] border border-black/[0.05] shadow-sm p-3.5 space-y-2.5 min-w-0">
@@ -280,18 +559,38 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
           </button>
         </div>
 
-        <div className="flex items-center justify-between gap-2 text-[12px] px-0.5">
-          <span className="font-medium text-[#84889C] tabular-nums">
-            {filteredPyqs.length.toLocaleString()} matching questions
-          </span>
-          {(activeFilterCount > 0 || searchQuery.trim() !== '') && (
-            <button
-              type="button"
-              onClick={resetAllFilters}
-              className="font-semibold text-[#3A42F8] hover:underline"
+        <div className="flex items-center justify-between gap-2 text-[12px] px-0.5 flex-wrap">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="font-medium text-[#84889C] tabular-nums">
+              {filteredPyqs.length.toLocaleString()}{' '}
+              {pyqStatusTab === 'completed' ? 'completed' : 'matching'} questions
+            </span>
+            {(activeFilterCount > 0 ||
+              searchQuery.trim() !== '' ||
+              (pyqStatusTab === 'completed' && completedFilter !== 'ALL')) && (
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="font-semibold text-[#3A42F8] hover:underline"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+
+          {pyqStatusTab === 'completed' && (
+            <select
+              aria-label="Filter completed attempts"
+              value={completedFilter}
+              onChange={(e) =>
+                setCompletedFilter(e.target.value as CompletedPyqFilter)
+              }
+              className="h-8 px-2.5 rounded-xl bg-[#F4F5FA] border border-[#E6E8F2] text-[11.5px] font-semibold text-[#0E0E12] outline-none shrink-0"
             >
-              Reset
-            </button>
+              <option value="ALL">All Completed</option>
+              <option value="CORRECT">Solved Correctly</option>
+              <option value="WRONG">Wrong Attempts</option>
+            </select>
           )}
         </div>
 
@@ -329,7 +628,11 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
         </div>
       ) : pagedPyqs.length === 0 ? (
         <div className="bg-white rounded-[24px] border border-black/[0.04] p-6 text-center text-[13px] text-[#84889C]">
-          No PYQs match your current filter combination.
+          {pyqStatusTab === 'completed'
+            ? completedTotalCount === 0
+              ? 'No completed PYQs yet. Submit an answer or tap Done on any PYQ card to track your solved progress.'
+              : 'No completed PYQs match your current filter.'
+            : 'No unsolved PYQs match your current filter combination.'}
         </div>
       ) : (
         <div className="space-y-3 min-w-0">
@@ -339,7 +642,27 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
             const isSaved =
               bookmarkedIds.has(pyq.id) ||
               (Boolean(normStem) && bookmarkedStems.has(normStem));
-            const isPracticed = solvedPyqSet.has(pyq.id);
+            const completedRec = completedMap[pyq.id];
+            const isCompleted = Boolean(completedRec);
+            const isJustCompleted = justCompletedIds.has(pyq.id);
+            const isReattempting = reattemptingIds.has(pyq.id);
+            const showCompletedBanner = isCompleted && !isReattempting;
+            const attemptState = localAttemptStatus[pyq.id];
+            const currentAns = selectedAnswers[pyq.id];
+            const displayAns =
+              currentAns !== undefined
+                ? currentAns
+                : !isReattempting
+                  ? completedRec?.userAnswer
+                  : undefined;
+            const checkedResult =
+              attemptState?.checked
+                ? attemptState.isCorrect
+                : showCompletedBanner && completedRec
+                  ? completedRec.isCorrect
+                  : undefined;
+            const isCheckingAns = checkingPyqId === pyq.id;
+            const isPracticed = isCompleted || solvedPyqSet.has(pyq.id);
             const cachedSolution = pyqSolutions[pyq.id];
             const isSolving = solvingIds.has(pyq.id);
             const isDrawerOpen = openSolutionIds.has(pyq.id);
@@ -352,38 +675,137 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
                 className="bg-white rounded-[24px] border border-black/[0.05] shadow-sm p-4 space-y-3 min-w-0"
               >
                 {/* Calm Editorial Header */}
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#EA36A5] shrink-0" />
-                    <span className="text-[11.5px] font-semibold text-[#84889C] truncate">
-                      GATE {pyq.year}
-                      {pyq.paperSet ? ` ${pyq.paperSet}` : ''} · {pyq.subject} ·{' '}
-                      {pyq.type} (+{pyq.marks})
-                    </span>
-                    {isPracticed && (
-                      <CheckCircle2
-                        aria-label="Practiced"
-                        className="w-3.5 h-3.5 text-[#177A48] shrink-0"
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                          completedRec?.isCorrect === true
+                            ? 'bg-[#177A48]'
+                            : completedRec?.isCorrect === false
+                              ? 'bg-[#EA36A5]'
+                              : isCompleted
+                                ? 'bg-[#3A42F8]'
+                                : 'bg-[#EA36A5]'
+                        }`}
                       />
+                      <span className="text-[11.5px] font-semibold text-[#84889C] truncate">
+                        {pyqStatusTab === 'completed' ? `PYQ ${pyq.year}` : `GATE ${pyq.year}`}
+                        {pyq.paperSet ? ` ${pyq.paperSet}` : ''} · {pyq.subject} ·{' '}
+                        {pyq.type} (+{pyq.marks})
+                      </span>
+                      {!isCompleted && isPracticed && (
+                        <CheckCircle2
+                          aria-label="Practiced"
+                          className="w-3.5 h-3.5 text-[#177A48] shrink-0"
+                        />
+                      )}
+                    </div>
+
+                    {showCompletedBanner && completedRec && (
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
+                        {completedRec.isCorrect === true ? (
+                          <span className="font-semibold text-[#177A48]">
+                            ● Solved · Correct ✓
+                          </span>
+                        ) : completedRec.isCorrect === false ? (
+                          <span className="font-semibold text-[#9F1764]">
+                            ● Attempted · Wrong ✗
+                          </span>
+                        ) : (
+                          <span className="font-semibold text-[#3A42F8]">
+                            ● Marked Done ✓
+                          </span>
+                        )}
+                        <span className="text-[#84889C]">
+                          · {formatCompletedShortDate(completedRec.completedAt)}
+                        </span>
+                        {completedRec.userAnswer !== undefined && (
+                          <span className="text-[#84889C]">
+                            · Ans: {normalizeAnswerText(completedRec.userAnswer)}
+                          </span>
+                        )}
+                        {isJustCompleted && pyqStatusTab === 'unsolved' && (
+                          <span className="px-2 py-0.5 rounded-lg bg-[#E7F8EE] text-[#177A48] text-[10.5px] font-bold">
+                            Marked Completed ✓
+                          </span>
+                        )}
+                      </div>
                     )}
                   </div>
-                  <span className="text-[11px] font-medium text-[#84889C] shrink-0">
-                    {pyq.title}
-                  </span>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="hidden sm:inline text-[11px] font-medium text-[#84889C]">
+                      {pyq.title}
+                    </span>
+                    {!isCompleted ? (
+                      <button
+                        type="button"
+                        onClick={() => handleManualMarkDone(pyq)}
+                        aria-label="Mark Done"
+                        title="Mark Done"
+                        className="h-7 px-2 rounded-lg bg-[#F4F5FA] hover:bg-[#E7F8EE] text-[#2B2D38] hover:text-[#177A48] text-[11px] font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                      >
+                        <Check className="w-3 h-3" />
+                        Done
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleUndoCompleted(pyq.id)}
+                        aria-label="Move back to Unsolved"
+                        title="Move back to Unsolved"
+                        className="h-7 px-2 rounded-lg bg-[#F4F5FA] hover:bg-[#FCECF4] text-[#84889C] hover:text-[#9F1764] text-[11px] font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        Undo
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <MathContent content={pyq.stemHtml} isHtml />
 
-                {pyq.optionsHtml && (
+                {pyq.optionsHtml && pyq.optionsHtml.length > 0 ? (
                   <div className="grid grid-cols-1 gap-2 pt-0.5">
                     {pyq.optionsHtml.map((optHtml, i) => {
                       const letter = String.fromCharCode(65 + i);
+                      const isSelected =
+                        pyq.type === 'MSQ'
+                          ? Array.isArray(displayAns) && displayAns.includes(letter)
+                          : displayAns === letter;
+                      const isDisabledOpt = Boolean(attemptState?.checked) || (isCompleted && !isReattempting);
+                      const isCheckedCard = Boolean(attemptState?.checked) || showCompletedBanner;
+
                       return (
-                        <div
+                        <button
                           key={letter}
-                          className="rounded-2xl bg-[#F6F7FB] px-3.5 py-2.5 flex items-start gap-2.5 min-w-0"
+                          type="button"
+                          disabled={isDisabledOpt}
+                          onClick={() =>
+                            pyq.type === 'MSQ'
+                              ? handleToggleMsqOption(pyq.id, letter)
+                              : handleSelectMcqOption(pyq.id, letter)
+                          }
+                          className={`w-full text-left rounded-2xl px-3.5 py-2.5 flex items-start gap-2.5 min-w-0 border transition-colors ${
+                            isSelected
+                              ? isCheckedCard
+                                ? checkedResult === true
+                                  ? 'bg-[#E7F8EE] border-[#177A48]/40'
+                                  : checkedResult === false
+                                    ? 'bg-[#FCECF4] border-[#EA36A5]/45'
+                                    : 'bg-[#ECECFD] border-[#3A42F8]/35'
+                                : 'bg-[#ECECFD] border-[#3A42F8]/40'
+                              : 'bg-[#F6F7FB] border-transparent hover:border-[#E2E4F0]'
+                          }`}
                         >
-                          <span className="w-6 h-6 rounded-full bg-white text-[11.5px] font-bold text-[#0E0E12] flex items-center justify-center shrink-0 mt-0.5 border border-black/[0.06]">
+                          <span
+                            className={`w-6 h-6 rounded-full text-[11.5px] font-bold flex items-center justify-center shrink-0 mt-0.5 border ${
+                              isSelected
+                                ? 'bg-[#3A42F8] text-white border-[#3A42F8]'
+                                : 'bg-white text-[#0E0E12] border-black/[0.06]'
+                            }`}
+                          >
                             {letter}
                           </span>
                           <div className="flex-1 min-w-0">
@@ -393,9 +815,73 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
                               className="text-[13px]"
                             />
                           </div>
-                        </div>
+                        </button>
                       );
                     })}
+                  </div>
+                ) : (
+                  (!isCompleted || isReattempting || attemptState?.checked) && (
+                    <div className="pt-0.5">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        disabled={Boolean(attemptState?.checked)}
+                        value={typeof currentAns === 'string' ? currentAns : ''}
+                        onChange={(e) => handleChangeNatAnswer(pyq.id, e.target.value)}
+                        placeholder="Enter NAT answer..."
+                        className="w-full h-10 px-3.5 rounded-xl bg-[#F6F7FB] border border-[#E6E8F2] text-[13px] font-medium text-[#0E0E12] placeholder:text-[#84889C] outline-none focus:border-[#3A42F8]/50"
+                      />
+                    </div>
+                  )
+                )}
+
+                {(!isCompleted || isReattempting) && !attemptState?.checked && hasAttemptedQuestion(currentAns) && (
+                  <div className="flex items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      disabled={isCheckingAns}
+                      onClick={() => handleCheckAndCompletePyq(pyq)}
+                      className="h-9 px-3.5 rounded-xl bg-[#0B0B0F] text-white text-[12px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+                    >
+                      {isCheckingAns ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          Checking Answer...
+                        </>
+                      ) : (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          Check Answer
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isCheckingAns}
+                      onClick={() =>
+                        setSelectedAnswers((prev) => {
+                          const next = { ...prev };
+                          delete next[pyq.id];
+                          return next;
+                        })
+                      }
+                      className="text-[12px] font-semibold text-[#84889C] hover:text-[#0E0E12]"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                )}
+
+                {isCompleted && !isReattempting && (
+                  <div className="flex items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => handleReAttemptPyq(pyq.id)}
+                      className="h-8 px-3 rounded-xl bg-[#EBF4FF] text-[#2648B8] text-[11.5px] font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Re-Attempt
+                    </button>
                   </div>
                 )}
 
@@ -641,6 +1127,7 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
               type="button"
               disabled={page <= 1}
               onClick={() => {
+                setJustCompletedIds(new Set());
                 setPage((p) => Math.max(1, p - 1));
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
@@ -656,6 +1143,7 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
               type="button"
               disabled={page >= totalPages}
               onClick={() => {
+                setJustCompletedIds(new Set());
                 setPage((p) => Math.min(totalPages, p + 1));
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}

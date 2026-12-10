@@ -9,6 +9,7 @@ import {
 import {
   AiMemoryDocument,
   AiMemorySessionSummary,
+  CompletedPyqRecord,
   MasteryStage,
   Question,
   SavedNote,
@@ -77,6 +78,7 @@ export function buildStudentMemorySnapshotFromRecords(params: {
   syllabusDocs: Array<{ id: string; subtopics?: Record<string, MasteryStage> }>;
   chats: Array<{ id: string; title?: string; subject?: string; lastMessagePreview?: string; updatedAt?: string }>;
   aiMemory: AiMemoryDocument;
+  completedPyqs?: CompletedPyqRecord[];
 }): StudentLiveMemorySnapshot {
   const profile = params.profileData || {};
   const completedTests = [...params.tests]
@@ -189,9 +191,17 @@ export function buildStudentMemorySnapshotFromRecords(params: {
       : 0;
 
   // Profile metrics
-  const solvedPyqCount = Array.isArray(profile.solvedPyqIds)
-    ? profile.solvedPyqIds.length
-    : 0;
+  const completedPyqsList = Array.isArray(params.completedPyqs)
+    ? params.completedPyqs
+    : [];
+  const legacySolvedIds = Array.isArray(profile.solvedPyqIds)
+    ? (profile.solvedPyqIds as string[]).filter(Boolean)
+    : [];
+  const mergedSolvedPyqs = new Set<string>([
+    ...legacySolvedIds,
+    ...completedPyqsList.map((p) => p.pyqId).filter(Boolean),
+  ]);
+  const solvedPyqCount = mergedSolvedPyqs.size;
   const declaredWeak = Array.isArray(profile.weakSubjects)
     ? (profile.weakSubjects as string[]).filter(Boolean)
     : [];
@@ -277,6 +287,33 @@ export function buildStudentMemorySnapshotFromRecords(params: {
     lines.push(`Bookmarked PYQ Focus: ${pyqBreakdown}`);
   }
 
+  if (completedPyqsList.length > 0) {
+    const pyqCorrect = completedPyqsList.filter((p) => p.isCorrect === true).length;
+    const pyqWrong = completedPyqsList.filter((p) => p.isCorrect === false).length;
+    const pyqManual = completedPyqsList.length - pyqCorrect - pyqWrong;
+    const bySub = new Map<string, { total: number; wrong: number }>();
+    for (const p of completedPyqsList) {
+      const sub = p.subject || 'General';
+      const cur = bySub.get(sub) || { total: 0, wrong: 0 };
+      cur.total += 1;
+      if (p.isCorrect === false) cur.wrong += 1;
+      bySub.set(sub, cur);
+    }
+    const topSubs = Array.from(bySub.entries())
+      .sort((a, b) => b[1].total - a[1].total)
+      .slice(0, 4)
+      .map(
+        ([sub, st]) =>
+          `${sub} (${st.total}${st.wrong > 0 ? `, ${st.wrong} wrong` : ''})`
+      )
+      .join(', ');
+    lines.push(
+      `Completed PYQs: ${completedPyqsList.length} finished (${pyqCorrect} correct, ${pyqWrong} wrong${
+        pyqManual > 0 ? `, ${pyqManual} marked done` : ''
+      }${topSubs ? `; Subjects: ${topSubs}` : ''})`
+    );
+  }
+
   if (recentTestsSummary.length > 0) {
     lines.push(`Recent Tests (last ${recentTestsSummary.length}): ${recentTestsSummary.join('; ')}`);
   }
@@ -308,6 +345,7 @@ export function buildStudentMemorySnapshotFromRecords(params: {
     savedTraps > 0 ||
     facts.length > 0 ||
     solvedPyqCount > 0 ||
+    completedPyqsList.length > 0 ||
     touchedSubtopics > 0 ||
     sessionLines.length > 0;
 
@@ -444,16 +482,25 @@ export async function buildLiveStudentContext(
 
   const fetchPromise = (async (): Promise<StudentLiveMemorySnapshot> => {
     const db = getAdminDb();
-    const [profileSnap, testsSnap, notesSnap, qbSnap, sylSnap, memSnap, chatsSnap] =
-      await Promise.all([
-        db.doc(`users/${uid}/profile/main`).get(),
-        db.collection(`users/${uid}/tests`).get(),
-        db.collection(`users/${uid}/notes`).get(),
-        db.collection(`users/${uid}/questionBank`).limit(60).get(),
-        db.collection(`users/${uid}/syllabus`).get(),
-        db.doc(`users/${uid}/aiMemory/main`).get(),
-        db.collection(`users/${uid}/chats`).limit(12).get(),
-      ]);
+    const [
+      profileSnap,
+      testsSnap,
+      notesSnap,
+      qbSnap,
+      sylSnap,
+      memSnap,
+      chatsSnap,
+      completedPyqsSnap,
+    ] = await Promise.all([
+      db.doc(`users/${uid}/profile/main`).get(),
+      db.collection(`users/${uid}/tests`).get(),
+      db.collection(`users/${uid}/notes`).get(),
+      db.collection(`users/${uid}/questionBank`).limit(60).get(),
+      db.collection(`users/${uid}/syllabus`).get(),
+      db.doc(`users/${uid}/aiMemory/main`).get(),
+      db.collection(`users/${uid}/chats`).limit(12).get(),
+      db.collection(`users/${uid}/completedPyqs`).get(),
+    ]);
 
     const profileData = profileSnap.exists
       ? (profileSnap.data() as Record<string, unknown>)
@@ -498,6 +545,20 @@ export async function buildLiveStudentContext(
       updatedAt: typeof rawMem.updatedAt === 'string' ? rawMem.updatedAt : '',
     };
 
+    const completedPyqs: CompletedPyqRecord[] = completedPyqsSnap.docs.map((d) => {
+      const data = d.data() as Partial<CompletedPyqRecord>;
+      return {
+        pyqId: String(data.pyqId || d.id),
+        subject: String(data.subject || 'General'),
+        year: Number(data.year) || 2023,
+        questionType: data.questionType || 'MCQ',
+        isCorrect: typeof data.isCorrect === 'boolean' ? data.isCorrect : null,
+        userAnswer: data.userAnswer,
+        completedAt: String(data.completedAt || ''),
+        attempts: Math.max(1, Number(data.attempts) || 1),
+      };
+    });
+
     const snapshot = buildStudentMemorySnapshotFromRecords({
       profileData,
       tests,
@@ -506,6 +567,7 @@ export async function buildLiveStudentContext(
       syllabusDocs,
       chats,
       aiMemory,
+      completedPyqs,
     });
 
     memoryCache.set(uid, {

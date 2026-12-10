@@ -4,6 +4,7 @@ import {
   BackgroundJob,
   ChatMessage,
   ChatThread,
+  CompletedPyqRecord,
   MasteryStage,
   MutatedPyqResult,
   PyqSolution,
@@ -35,6 +36,7 @@ const KEYS = {
   SKILLS: 'apnanil_v2_skills',
   PYQ_SOLUTIONS: 'apnanil_v2_pyq_solutions',
   PYQ_MUTATIONS: 'apnanil_v2_pyq_mutations',
+  COMPLETED_PYQS: 'apnanil_v2_completed_pyqs',
   JOBS: 'apnanil_v2_jobs',
   AI_MEMORY: 'apnanil_v2_ai_memory',
 };
@@ -1209,6 +1211,127 @@ export async function savePyqSolution(
 }
 
 /* -------------------------------------------------------------------------- */
+/* 8C. Completed PYQs Tracking (users/{uid}/completedPyqs/{pyqId})            */
+/* -------------------------------------------------------------------------- */
+export const COMPLETED_PYQS_UPDATED_EVENT = 'apnanil:completed-pyqs-updated';
+
+function emitCompletedPyqsUpdated(records: CompletedPyqRecord[]): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(
+    new CustomEvent<CompletedPyqRecord[]>(COMPLETED_PYQS_UPDATED_EVENT, {
+      detail: records,
+    })
+  );
+}
+
+function toSafePyqDocId(pyqId: string): string {
+  return String(pyqId || '').trim().replace(/[/#?]+/g, '_');
+}
+
+function sortCompletedPyqsDesc(records: CompletedPyqRecord[]): CompletedPyqRecord[] {
+  return [...records].sort((a, b) => {
+    const ta = Date.parse(b.completedAt || '') || 0;
+    const tb = Date.parse(a.completedAt || '') || 0;
+    return ta - tb;
+  });
+}
+
+export async function loadCompletedPyqs(
+  uid?: string
+): Promise<CompletedPyqRecord[]> {
+  const local = sortCompletedPyqsDesc(
+    safeReadLocal<CompletedPyqRecord[]>(KEYS.COMPLETED_PYQS, [])
+  );
+  if (!uid || !uid.trim()) return local;
+
+  try {
+    const docs = await dbListCollection<CompletedPyqRecord>(
+      `users/${uid}/completedPyqs`
+    );
+    if (docs === null) return local;
+    const merged: CompletedPyqRecord[] = docs
+      .map((data) => {
+        const pyqId = String(data.pyqId || (data as unknown as { id?: string }).id || '');
+        if (!pyqId) return null;
+        return {
+          pyqId,
+          subject: String(data.subject || 'General'),
+          year: Number(data.year) || 2023,
+          questionType: data.questionType || 'MCQ',
+          isCorrect:
+            typeof data.isCorrect === 'boolean' ? data.isCorrect : null,
+          ...(data.userAnswer !== undefined ? { userAnswer: data.userAnswer } : {}),
+          completedAt: toIsoString(data.completedAt),
+          attempts: Math.max(1, Number(data.attempts) || 1),
+        } as CompletedPyqRecord;
+      })
+      .filter((x): x is CompletedPyqRecord => Boolean(x));
+
+    const sorted = sortCompletedPyqsDesc(merged);
+    safeWriteLocal(KEYS.COMPLETED_PYQS, sorted);
+    return sorted;
+  } catch (err) {
+    reportFirestoreError(err, 'loadCompletedPyqs');
+  }
+  return local;
+}
+
+export async function saveCompletedPyq(
+  record: CompletedPyqRecord,
+  uid?: string
+): Promise<CompletedPyqRecord[]> {
+  const current = safeReadLocal<CompletedPyqRecord[]>(KEYS.COMPLETED_PYQS, []);
+  const prev = current.find((r) => r.pyqId === record.pyqId);
+  const normalized: CompletedPyqRecord = {
+    ...record,
+    attempts: Math.max(1, record.attempts || (prev ? prev.attempts + 1 : 1)),
+    completedAt: record.completedAt || new Date().toISOString(),
+  };
+  const next = sortCompletedPyqsDesc([
+    normalized,
+    ...current.filter((r) => r.pyqId !== record.pyqId),
+  ]);
+  safeWriteLocal(KEYS.COMPLETED_PYQS, next);
+  emitCompletedPyqsUpdated(next);
+
+  const safeDocId = toSafePyqDocId(record.pyqId);
+  if (uid && uid.trim() && safeDocId) {
+    try {
+      await dbSetDoc(
+        `users/${uid}/completedPyqs/${safeDocId}`,
+        { ...normalized },
+        true
+      );
+      void invalidateServerMemoryCacheClient();
+    } catch (err) {
+      reportFirestoreError(err, 'saveCompletedPyq');
+    }
+  }
+  return next;
+}
+
+export async function deleteCompletedPyq(
+  pyqId: string,
+  uid?: string
+): Promise<CompletedPyqRecord[]> {
+  const current = safeReadLocal<CompletedPyqRecord[]>(KEYS.COMPLETED_PYQS, []);
+  const next = current.filter((r) => r.pyqId !== pyqId);
+  safeWriteLocal(KEYS.COMPLETED_PYQS, next);
+  emitCompletedPyqsUpdated(next);
+
+  const safeDocId = toSafePyqDocId(pyqId);
+  if (uid && uid.trim() && safeDocId) {
+    try {
+      await dbDeleteDoc(`users/${uid}/completedPyqs/${safeDocId}`);
+      void invalidateServerMemoryCacheClient();
+    } catch (err) {
+      reportFirestoreError(err, 'deleteCompletedPyq');
+    }
+  }
+  return next;
+}
+
+/* -------------------------------------------------------------------------- */
 /* 8B. Cached PYQ Mutations (users/{uid}/pyqMutations/{cacheKey})             */
 /* -------------------------------------------------------------------------- */
 export async function loadPyqMutations(
@@ -1440,6 +1563,8 @@ export async function resetAllUserProgress(
   safeWriteLocal(KEYS.NOTES, []);
   safeWriteLocal(KEYS.PYQ_SOLUTIONS, {});
   safeWriteLocal(KEYS.PYQ_MUTATIONS, {});
+  safeWriteLocal(KEYS.COMPLETED_PYQS, []);
+  emitCompletedPyqsUpdated([]);
   safeWriteLocal(KEYS.JOBS, []);
   safeWriteLocal(KEYS.CHATS, []);
   safeWriteLocal(KEYS.AI_MEMORY, emptyAiMemory());
@@ -1452,6 +1577,7 @@ export async function resetAllUserProgress(
       'notes',
       'pyqSolutions',
       'pyqMutations',
+      'completedPyqs',
       'jobs',
       'chats',
       'aiMemory',
