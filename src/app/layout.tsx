@@ -34,7 +34,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: '#FAF3F8',
+  themeColor: '#EEF5FF',
   width: 'device-width',
   initialScale: 1,
   maximumScale: 1,
@@ -56,7 +56,7 @@ const THEME_INIT_SCRIPT = `(function() {
       root.style.colorScheme = 'light';
     }
     var m = document.querySelector('meta[name="theme-color"]');
-    if (m) m.setAttribute('content', dark ? '#08080C' : '#FAF3F8');
+    if (m) m.setAttribute('content', dark ? '#000000' : '#EEF5FF');
   } catch (e) {}
 })();`;
 
@@ -70,14 +70,20 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className="font-sans antialiased selection:bg-[#ECECFD] selection:text-[#0E0E12] dark:selection:bg-indigo-500/30 dark:selection:text-[#F4F5FA] min-h-dvh overflow-x-clip">
-        <ThemeProvider>
-          <ToastProvider>
-            <ActivityTrackerProvider>
-              <BackgroundJobsProvider>{children}</BackgroundJobsProvider>
-            </ActivityTrackerProvider>
-          </ToastProvider>
-        </ThemeProvider>
+      <body className="font-sans antialiased selection:bg-blue-500/15 selection:text-[#0E0E12] dark:selection:bg-[#2997FF]/25 dark:selection:text-[#F5F5F7] min-h-dvh overflow-x-clip">
+        <div
+          aria-hidden="true"
+          className="app-ambient-canvas pointer-events-none fixed inset-0 z-0"
+        />
+        <div className="relative z-10 min-h-dvh flex flex-col">
+          <ThemeProvider>
+            <ToastProvider>
+              <ActivityTrackerProvider>
+                <BackgroundJobsProvider>{children}</BackgroundJobsProvider>
+              </ActivityTrackerProvider>
+            </ToastProvider>
+          </ThemeProvider>
+        </div>
         <script
           dangerouslySetInnerHTML={{
             __html: `if ('serviceWorker' in navigator) {

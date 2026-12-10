@@ -350,7 +350,7 @@ const MathContentInner: React.FC<MathContentProps> = ({
               </th>
             ),
             td: ({ children }) => (
-              <td className="px-3 py-2 border-b border-black/[0.04] dark:border-white/[0.06] text-[#2B2D38] dark:text-[#CBD0E3]">
+              <td className="px-3 py-2 border-b border-black/[0.04] dark:border-white/[0.06] text-[#2B2D38] dark:text-[#A1A1A6]">
                 {children}
               </td>
             ),
@@ -362,7 +362,7 @@ const MathContentInner: React.FC<MathContentProps> = ({
                 if (cls.includes('language-mermaid')) {
                   if (isStreaming) {
                     return (
-                      <div className="w-full max-w-full rounded-[18px] bg-[#F4F5FA] dark:bg-[#1A1A26] p-3 text-[12px] text-[#84889C] dark:text-[#A1A6BE] text-center my-2">
+                      <div className="w-full max-w-full rounded-[18px] glass-inset p-3 text-[12px] text-[#84889C] dark:text-[#A1A1A6] text-center my-2">
                         Rendering diagram...
                       </div>
                     );
@@ -374,7 +374,7 @@ const MathContentInner: React.FC<MathContentProps> = ({
                 }
               }
               return (
-                <pre className="w-full max-w-full bg-[#F4F5FA] dark:bg-[#1A1A26] border border-black/[0.05] dark:border-white/[0.08] rounded-2xl p-3 overflow-x-auto whitespace-pre text-xs leading-relaxed text-[#0E0E12] dark:text-[#F4F5FA] font-mono my-2">
+                <pre className="w-full max-w-full glass-inset rounded-2xl p-3 overflow-x-auto whitespace-pre text-xs leading-relaxed text-[#0E0E12] dark:text-[#F5F5F7] font-mono my-2">
                   {children}
                 </pre>
               );
@@ -410,7 +410,7 @@ const MathContentInner: React.FC<MathContentProps> = ({
       )}
 
       {incompleteMermaid && (
-        <div className="w-full max-w-full rounded-[18px] bg-[#F4F5FA] dark:bg-[#1A1A26] p-3 text-[12px] text-[#84889C] dark:text-[#A1A6BE] text-center my-2">
+        <div className="w-full max-w-full rounded-[18px] glass-inset p-3 text-[12px] text-[#84889C] dark:text-[#A1A1A6] text-center my-2">
           Rendering diagram...
         </div>
       )}

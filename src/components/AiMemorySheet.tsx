@@ -143,7 +143,7 @@ export const AiMemorySheet: React.FC<AiMemorySheetProps> = ({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 40, opacity: 0 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[430px] bg-white rounded-t-[28px] sm:rounded-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] shadow-floating space-y-4 max-h-[85dvh] overflow-y-auto overflow-x-hidden min-w-0"
+            className="w-full max-w-[430px] glass-sheet rounded-t-[28px] sm:rounded-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] shadow-floating space-y-4 max-h-[85dvh] overflow-y-auto overflow-x-hidden min-w-0"
           >
             {/* Header */}
             <div className="flex items-center justify-between gap-2">

@@ -41,7 +41,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
     <>
       <aside
         aria-label="Primary Workspace Rail"
-        className="hidden md:flex fixed left-0 top-0 bottom-0 w-[84px] z-30 flex-col items-center justify-between py-5 bg-white/85 dark:bg-[#0C0C12]/90 backdrop-blur-md border-r border-black/[0.05] dark:border-white/[0.08]"
+        className="hidden md:flex fixed left-0 top-0 bottom-0 w-[84px] z-30 flex-col items-center justify-between py-5 glass-card !rounded-none !border-l-0 !border-t-0 !border-b-0"
       >
         <button
           type="button"
@@ -61,13 +61,13 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectTab(item.id)}
-                className={`w-full py-2.5 rounded-[18px] flex flex-col items-center justify-center gap-1 transition-colors ui-press ${
+                className={`w-full py-2.5 rounded-[18px] flex flex-col items-center justify-center gap-1 transition-all ui-press ${
                   active
-                    ? 'bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C]'
-                    : 'text-[#84889C] dark:text-[#A1A6BE] hover:bg-[#F4F5FA] dark:hover:bg-white/[0.06] hover:text-[#0E0E12] dark:hover:text-[#F4F5FA]'
+                    ? 'bg-blue-500/[0.12] dark:bg-[#2997FF]/[0.18] text-[#2563EB] dark:text-[#2997FF] shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                    : 'text-[#4E5468] dark:text-[#A1A1A6] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] hover:text-[#0E0E12] dark:hover:text-[#F5F5F7]'
                 }`}
               >
-                <Icon className="w-[18px] h-[18px]" strokeWidth={active ? 2.1 : 1.75} />
+                <Icon className="w-[18px] h-[18px]" strokeWidth={active ? 2.2 : 1.75} />
                 <span className="text-[10.5px] font-semibold tracking-tight">
                   {item.label}
                 </span>
@@ -80,7 +80,7 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
           type="button"
           onClick={onOpenSettings}
           aria-label="App Settings"
-          className="w-11 h-11 rounded-full bg-[#F4F5FA] dark:bg-white/[0.06] hover:bg-[#ECECFD] dark:hover:bg-white/[0.12] flex items-center justify-center text-[#2B2D38] dark:text-[#CBD0E3] transition-colors ui-press"
+          className="w-11 h-11 rounded-full glass-inset hover:opacity-90 flex items-center justify-center text-[#4E5468] dark:text-[#A1A1A6] transition-colors ui-press"
         >
           <Settings className="w-[18px] h-[18px]" strokeWidth={1.75} />
         </button>
@@ -88,11 +88,11 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
 
       <nav
         aria-label="Mobile Navigation"
-        className={`md:hidden fixed bottom-0 left-0 right-0 z-30 px-2.5 pb-[max(0.6rem,env(safe-area-inset-bottom))] transition-opacity duration-150 ${
+        className={`md:hidden fixed bottom-0 left-0 right-0 z-30 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] transition-opacity duration-150 ${
           keyboardOpen ? 'hidden pointer-events-none' : ''
         }`}
       >
-        <div className="max-w-[460px] mx-auto bg-white/95 dark:bg-[#0C0C12]/88 backdrop-blur-xl border border-black/[0.05] dark:border-white/[0.08] shadow-floating rounded-[24px] px-1.5 py-1.5 grid grid-cols-5">
+        <div className="max-w-[440px] mx-auto glass-pill rounded-[30px] px-2 py-2 grid grid-cols-5 gap-1">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -101,17 +101,17 @@ export const NavigationShell: React.FC<NavigationShellProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectTab(item.id)}
-                className={`flex flex-col items-center justify-center py-1.5 rounded-[16px] transition-colors ui-press ${
+                className={`relative flex flex-col items-center justify-center py-1.5 rounded-[22px] transition-all ui-press ${
                   active
-                    ? 'bg-[#F4F5FA] dark:bg-[#1A1A26] text-[#0E0E12] dark:text-[#F4F5FA]'
-                    : 'text-[#84889C] dark:text-[#84889C] hover:text-[#2B2D38] dark:hover:text-[#F4F5FA]'
+                    ? 'bg-blue-500/[0.12] dark:bg-[#2997FF]/[0.18] text-[#2563EB] dark:text-[#2997FF] shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+                    : 'text-[#4E5468] dark:text-[#A1A1A6] hover:text-[#0E0E12] dark:hover:text-[#F5F5F7]'
                 }`}
               >
                 <Icon
                   className={`w-[18px] h-[18px] mb-0.5 ${
-                    active ? 'text-[#3A42F8] dark:text-[#818CF8]' : ''
+                    active ? 'text-[#2563EB] dark:text-[#2997FF] drop-shadow-[0_0_8px_rgba(37,99,235,0.28)] dark:drop-shadow-[0_0_8px_rgba(41,151,255,0.4)]' : ''
                   }`}
-                  strokeWidth={active ? 2.1 : 1.75}
+                  strokeWidth={active ? 2.2 : 1.75}
                 />
                 <span className="text-[10.5px] font-semibold tracking-tight">
                   {item.label}

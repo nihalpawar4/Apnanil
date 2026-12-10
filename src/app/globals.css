@@ -4,44 +4,42 @@
 
 :root {
   color-scheme: light;
-  --bg-canvas: linear-gradient(165deg, #faf3f8 0%, #f5f0fb 48%, #eef1fc 100%);
-  --surface-card: #ffffff;
-  --surface-card-border: rgba(14, 14, 18, 0.055);
-  --surface-card-shadow: 0 8px 30px -6px rgba(14, 14, 18, 0.045),
-    0 2px 10px -2px rgba(14, 14, 18, 0.025);
-  --surface-muted: #f5f6fc;
-  --surface-muted-border: #eaebf4;
-  --surface-dock: rgba(255, 255, 255, 0.94);
+  --bg-canvas: #f5f8ff;
+  --surface-card: rgba(255, 255, 255, 0.72);
+  --surface-card-border: rgba(255, 255, 255, 0.88);
+  --surface-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 8px 28px rgba(37, 99, 235, 0.06);
+  --surface-muted: rgba(241, 246, 255, 0.65);
+  --surface-muted-border: rgba(199, 216, 248, 0.55);
+  --surface-dock: rgba(255, 255, 255, 0.76);
   --text-primary: #0e0e12;
-  --text-secondary: #5c6075;
-  --text-muted: #8a8fa6;
+  --text-secondary: #4e5468;
+  --text-muted: #7c849e;
   --btn-primary-bg: #0e0e12;
   --btn-primary-text: #ffffff;
-  --code-bg: #f4f5fa;
-  --code-border: rgba(14, 14, 18, 0.06);
+  --accent-blue: #2563eb;
+  --code-bg: rgba(241, 246, 255, 0.8);
+  --code-border: rgba(199, 216, 248, 0.65);
   --table-border: rgba(14, 14, 18, 0.12);
 }
 
 .dark {
   color-scheme: dark;
-  --bg-canvas: radial-gradient(
-      900px 520px at 50% -10%,
-      rgba(26, 23, 48, 0.72) 0%,
-      rgba(8, 8, 12, 0) 70%
-    ),
-    #08080c;
-  --surface-card: #12121a;
-  --surface-card-border: rgba(255, 255, 255, 0.08);
-  --surface-card-shadow: none;
-  --surface-muted: #1a1a26;
-  --surface-muted-border: rgba(255, 255, 255, 0.1);
-  --surface-dock: rgba(12, 12, 18, 0.88);
-  --text-primary: #f4f5fa;
-  --text-secondary: #a1a6be;
-  --text-muted: #8d93ad;
-  --btn-primary-bg: #f4f5fa;
-  --btn-primary-text: #08080c;
-  --code-bg: #181824;
+  --bg-canvas: #000000;
+  --surface-card: rgba(20, 20, 22, 0.76);
+  --surface-card-border: rgba(255, 255, 255, 0.1);
+  --surface-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 12px 32px rgba(0, 0, 0, 0.85);
+  --surface-muted: rgba(255, 255, 255, 0.055);
+  --surface-muted-border: rgba(255, 255, 255, 0.09);
+  --surface-dock: rgba(24, 24, 26, 0.82);
+  --text-primary: #f5f5f7;
+  --text-secondary: #a1a1a6;
+  --text-muted: #6e6e73;
+  --btn-primary-bg: #f5f5f7;
+  --btn-primary-text: #000000;
+  --accent-blue: #2997ff;
+  --code-bg: rgba(255, 255, 255, 0.06);
   --code-border: rgba(255, 255, 255, 0.1);
   --table-border: rgba(255, 255, 255, 0.14);
 }
@@ -86,25 +84,106 @@
   }
 
   .dark option {
-    background-color: #12121a;
-    color: #f4f5fa;
+    background-color: #141416;
+    color: #f5f5f7;
   }
 }
 
 .app-bg {
-  background: var(--bg-canvas);
+  background: transparent;
+}
+
+.app-ambient-canvas {
+  background-color: #f5f8ff;
+  background-image:
+    radial-gradient(
+      62% 48% at 88% 8%,
+      rgba(191, 219, 254, 0.55) 0%,
+      rgba(191, 219, 254, 0) 70%
+    ),
+    radial-gradient(
+      56% 48% at 12% 44%,
+      rgba(224, 215, 255, 0.42) 0%,
+      rgba(224, 215, 255, 0) 72%
+    ),
+    radial-gradient(
+      70% 52% at 50% 96%,
+      rgba(147, 197, 253, 0.48) 0%,
+      rgba(147, 197, 253, 0) 72%
+    );
+}
+
+.dark .app-ambient-canvas {
+  background-color: #000000;
+  background-image: none;
 }
 
 .hero-gradient {
-  background: linear-gradient(90deg, #3a42f8 0%, #ea36a5 100%);
+  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 55%, #ec4899 100%);
 }
 
+.glass-card,
 .swiss-card {
-  background-color: var(--surface-card);
-  border-radius: 28px;
-  border: 1px solid var(--surface-card-border);
-  box-shadow: var(--surface-card-shadow);
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(20px) saturate(165%);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 8px 28px rgba(37, 99, 235, 0.06);
+  border-radius: 26px;
   max-width: 100%;
+}
+
+.dark .glass-card,
+.dark .swiss-card {
+  background: rgba(20, 20, 22, 0.76);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 12px 32px rgba(0, 0, 0, 0.85);
+}
+
+.glass-pill {
+  background: rgba(255, 255, 255, 0.76);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 4px 16px rgba(37, 99, 235, 0.07);
+}
+
+.dark .glass-pill {
+  background: rgba(24, 24, 26, 0.82);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 8px 24px rgba(0, 0, 0, 0.85);
+}
+
+.glass-inset {
+  background: rgba(241, 246, 255, 0.65);
+  border: 1px solid rgba(199, 216, 248, 0.55);
+}
+
+.dark .glass-inset {
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.glass-sheet {
+  background: rgba(250, 252, 255, 0.88);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  border-top: 1px solid rgba(255, 255, 255, 0.95);
+}
+
+.dark .glass-sheet {
+  background: rgba(10, 10, 11, 0.92);
+  backdrop-filter: blur(28px) saturate(140%);
+  -webkit-backdrop-filter: blur(28px) saturate(140%);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
 }
 
 .bento-tile {
@@ -323,15 +402,19 @@
 /* -------------------------------------------------------------------------- */
 :where(.dark) .bg-white,
 :where(.dark) .bg-white\/95,
+:where(.dark) .bg-white\/92,
 :where(.dark) .bg-white\/90,
+:where(.dark) .bg-white\/88,
 :where(.dark) .bg-white\/85,
 :where(.dark) .bg-white\/80 {
   background-color: var(--surface-card);
+  border-color: rgba(255, 255, 255, 0.1);
 }
 
 :where(.dark) .bg-\[\#F4F5FA\],
 :where(.dark) .bg-\[\#F4F5FA\]\/80,
 :where(.dark) .bg-\[\#F4F5FA\]\/75,
+:where(.dark) .bg-\[\#F4F6FB\],
 :where(.dark) .bg-\[\#F5F6FC\],
 :where(.dark) .bg-\[\#F6F7FB\],
 :where(.dark) .bg-\[\#F7F8FC\],
@@ -352,12 +435,14 @@
 
 :where(.dark) .text-\[\#2B2D38\],
 :where(.dark) .text-\[\#2B2D38\]\/75,
+:where(.dark) .text-\[\#4E5468\],
 :where(.dark) .text-\[\#52566B\],
 :where(.dark) .text-\[\#62667A\],
 :where(.dark) .text-\[\#5C6075\] {
   color: var(--text-secondary);
 }
 
+:where(.dark) .text-\[\#7C849E\],
 :where(.dark) .text-\[\#84889C\],
 :where(.dark) .text-\[\#8A8FA6\] {
   color: var(--text-muted);
@@ -373,14 +458,14 @@
 :where(.dark) .border-\[\#E6E9F5\],
 :where(.dark) .border-\[\#E8EAF4\],
 :where(.dark) .border-\[\#E2E4F0\] {
-  border-color: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.1);
 }
 
 :where(.dark) .bg-black\/\[0\.06\] {
-  background-color: rgba(255, 255, 255, 0.1);
+  background-color: rgba(255, 255, 255, 0.09);
 }
 
-/* Semantic Dark Mode Tinted Surfaces (NO harsh light pastel boxes) */
+/* Semantic Dark Mode Tinted Surfaces (Apple OLED Translucent Tint) */
 :where(.dark) .bg-\[\#ECECFD\],
 :where(.dark) .bg-\[\#ECECFD\]\/80,
 :where(.dark) .bg-\[\#ECECFD\]\/75,
@@ -388,14 +473,14 @@
 :where(.dark) .bg-\[\#EBF4FF\],
 :where(.dark) .bg-\[\#EBF4FF\]\/80,
 :where(.dark) .bg-\[\#EBF4FF\]\/70 {
-  background-color: rgba(99, 102, 241, 0.15);
-  border-color: rgba(129, 140, 248, 0.22);
+  background-color: rgba(41, 151, 255, 0.14);
+  border-color: rgba(41, 151, 255, 0.24);
 }
 
 :where(.dark) .bg-\[\#E7F8EE\],
 :where(.dark) .bg-\[\#E7F8EE\]\/80 {
   background-color: rgba(16, 185, 129, 0.15);
-  border-color: rgba(52, 211, 153, 0.22);
+  border-color: rgba(52, 211, 153, 0.24);
 }
 
 :where(.dark) .bg-\[\#FEF3C7\],
@@ -412,8 +497,9 @@
 }
 
 :where(.dark) .text-\[\#3A42F8\],
-:where(.dark) .text-\[\#2648B8\] {
-  color: #a5b4fc;
+:where(.dark) .text-\[\#2648B8\],
+:where(.dark) .text-\[\#2563EB\] {
+  color: #2997ff;
 }
 
 :where(.dark) .text-\[\#177A48\] {
@@ -431,7 +517,7 @@
   color: #fda4af;
 }
 
-/* Primary Contrast Action Buttons (#0B0B0F / #0E0E12 -> Crisp #F4F5FA in Dark Mode) */
+/* Primary Contrast Action Buttons (#0B0B0F / #0E0E12 -> Crisp Apple Ivory #F5F5F7 in Dark Mode) */
 :where(.dark) .bg-\[\#0B0B0F\].text-white,
 :where(.dark) .bg-\[\#0E0E12\].text-white {
   background-color: var(--btn-primary-bg);
@@ -449,12 +535,12 @@
 :where(.dark) .bg-\[\#0B0B0F\].text-white .text-white\/75,
 :where(.dark) .bg-\[\#0E0E12\].text-white .text-white\/70,
 :where(.dark) .bg-\[\#0E0E12\].text-white .text-white\/75 {
-  color: rgba(8, 8, 12, 0.7);
+  color: rgba(0, 0, 0, 0.68);
 }
 
 :where(.dark) .bg-\[\#0B0B0F\].text-white .text-\[\#FCECF4\],
 :where(.dark) .bg-\[\#0E0E12\].text-white .text-\[\#FCECF4\] {
-  color: #4f46e5;
+  color: #2563eb;
 }
 
 :where(.dark) .bg-\[\#0B0B0F\].text-white .text-\[\#86EFAC\],
@@ -463,11 +549,11 @@
 }
 
 :where(.dark) .bg-\[\#0B0B0F\].text-white .bg-\[\#FCECF4\] {
-  background-color: #08080c;
-  color: #f4f5fa;
+  background-color: #000000;
+  color: #f5f5f7;
 }
 
-/* Skeleton shimmer placeholder in dark mode */
+/* Skeleton shimmer placeholder in OLED dark mode */
 :where(.dark) .bg-\[\#E8EAF4\] {
-  background-color: rgba(255, 255, 255, 0.1);
+  background-color: rgba(255, 255, 255, 0.08);
 }

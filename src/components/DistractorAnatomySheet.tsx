@@ -180,17 +180,17 @@ export const DistractorAnatomySheet: React.FC<DistractorAnatomySheetProps> = ({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 40, opacity: 0 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[460px] bg-white dark:bg-[#12121A] border border-black/[0.06] dark:border-white/[0.08] rounded-t-[28px] sm:rounded-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] shadow-floating space-y-3.5 max-h-[85dvh] overflow-y-auto ui-sheet-panel"
+            className="w-full max-w-[460px] glass-sheet rounded-t-[28px] sm:rounded-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] shadow-floating space-y-3.5 max-h-[85dvh] overflow-y-auto ui-sheet-panel"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <GitCompareArrows className="w-4 h-4 text-[#3A42F8] dark:text-indigo-400 shrink-0" />
-                  <h3 className="text-[17px] font-extrabold text-[#0E0E12] dark:text-[#F4F5FA] truncate">
+                  <GitCompareArrows className="w-4 h-4 text-[#2563EB] dark:text-[#2997FF] shrink-0" />
+                  <h3 className="text-[17px] font-extrabold text-[#0E0E12] dark:text-[#F5F5F7] truncate">
                     Why Options Fail
                   </h3>
                 </div>
-                <p className="text-[11.5px] text-[#84889C] dark:text-[#A1A6BE] truncate mt-0.5">
+                <p className="text-[11.5px] text-[#84889C] dark:text-[#A1A1A6] truncate mt-0.5">
                   {target.subject} · See the trap behind each wrong choice
                 </p>
               </div>
@@ -202,7 +202,7 @@ export const DistractorAnatomySheet: React.FC<DistractorAnatomySheetProps> = ({
                     onClick={() => void runAnalysis(target, true)}
                     title="Re-analyze distractors"
                     aria-label="Re-analyze distractors"
-                    className="w-8 h-8 rounded-full bg-[#F4F5FA] dark:bg-white/[0.08] hover:bg-[#ECECFD] dark:hover:bg-white/[0.14] text-[#3A42F8] dark:text-indigo-300 flex items-center justify-center ui-press"
+                    className="w-8 h-8 rounded-full glass-pill hover:bg-[#2563EB]/12 dark:hover:bg-white/[0.14] text-[#2563EB] dark:text-[#2997FF] flex items-center justify-center ui-press"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
                   </button>
@@ -211,7 +211,7 @@ export const DistractorAnatomySheet: React.FC<DistractorAnatomySheetProps> = ({
                   type="button"
                   onClick={handleClose}
                   aria-label="Close"
-                  className="w-8 h-8 rounded-full bg-[#F4F5FA] dark:bg-white/[0.08] flex items-center justify-center text-[#0E0E12] dark:text-[#F4F5FA] ui-press"
+                  className="w-8 h-8 rounded-full glass-pill flex items-center justify-center text-[#0E0E12] dark:text-[#F5F5F7] ui-press"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -219,14 +219,14 @@ export const DistractorAnatomySheet: React.FC<DistractorAnatomySheetProps> = ({
             </div>
 
             {loading && !anatomy && (
-              <div className="rounded-[20px] bg-[#F4F5FA] dark:bg-[#1A1A26] p-5 space-y-3">
+              <div className="rounded-[20px] glass-inset p-5 space-y-3">
                 <div className="flex items-center gap-2.5">
-                  <Loader2 className="w-5 h-5 animate-spin text-[#3A42F8] dark:text-indigo-400 shrink-0" />
+                  <Loader2 className="w-5 h-5 animate-spin text-[#2563EB] dark:text-[#2997FF] shrink-0" />
                   <div className="min-w-0">
-                    <p className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F4F5FA] truncate">
+                    <p className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] truncate">
                       Breaking down every wrong option...
                     </p>
-                    <p className="text-[11px] text-[#84889C] dark:text-[#A1A6BE]">
+                    <p className="text-[11px] text-[#7C849E] dark:text-[#A1A1A6]">
                       Finding exact traps &amp; when each option would be true
                     </p>
                   </div>
@@ -245,10 +245,10 @@ export const DistractorAnatomySheet: React.FC<DistractorAnatomySheetProps> = ({
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                   <p className="text-[12px] font-semibold break-words">{errorMsg}</p>
                 </div>
-                <button
+                  <button
                   type="button"
                   onClick={() => void runAnalysis(target, true)}
-                  className="h-8 px-3.5 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[11.5px] font-bold inline-flex items-center gap-1.5 ui-press"
+                  className="h-8 px-3.5 rounded-xl bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[11.5px] font-bold inline-flex items-center gap-1.5 ui-press"
                 >
                   <RefreshCw className="w-3 h-3" />
                   Retry
@@ -258,14 +258,14 @@ export const DistractorAnatomySheet: React.FC<DistractorAnatomySheetProps> = ({
 
             {anatomy && (
               <div className="space-y-3 min-w-0">
-                <div className="rounded-[18px] bg-[#ECECFD]/75 dark:bg-indigo-500/15 border border-[#3A42F8]/15 dark:border-indigo-400/20 p-3.5 space-y-1">
-                  <p className="text-[11px] font-extrabold text-[#3A42F8] dark:text-indigo-300 uppercase tracking-wider flex items-center gap-1.5">
+                <div className="rounded-[18px] bg-[#2563EB]/10 dark:bg-[#2997FF]/12 border border-[#2563EB]/20 dark:border-[#2997FF]/25 p-3.5 space-y-1">
+                  <p className="text-[11px] font-extrabold text-[#2563EB] dark:text-[#2997FF] uppercase tracking-wider flex items-center gap-1.5">
                     <Zap className="w-3.5 h-3.5" />
                     15-Sec Elimination Cue
                   </p>
                   <MathContent
                     content={anatomy.instantEliminationCue}
-                    className="text-[12.5px] font-medium text-[#0E0E12] dark:text-[#F4F5FA]"
+                    className="text-[12.5px] font-medium text-[#0E0E12] dark:text-[#F5F5F7]"
                   />
                 </div>
 
@@ -276,10 +276,10 @@ export const DistractorAnatomySheet: React.FC<DistractorAnatomySheetProps> = ({
                     return (
                       <div
                         key={d.optionLabel}
-                        className="rounded-[20px] bg-[#F7F8FC] dark:bg-[#1A1A26] border border-black/[0.05] dark:border-white/[0.08] p-3.5 space-y-2 min-w-0"
+                        className="rounded-[20px] glass-inset p-3.5 space-y-2 min-w-0"
                       >
                         <div className="flex items-start gap-2 min-w-0">
-                          <span className="w-6 h-6 rounded-full bg-white dark:bg-[#12121A] border border-black/[0.08] dark:border-white/[0.12] text-[11.5px] font-extrabold text-[#0E0E12] dark:text-[#F4F5FA] flex items-center justify-center shrink-0">
+                          <span className="w-6 h-6 rounded-full glass-pill text-[11.5px] font-extrabold text-[#0E0E12] dark:text-[#F5F5F7] flex items-center justify-center shrink-0">
                             {d.optionLabel}
                           </span>
                           {rawOption ? (
@@ -318,13 +318,13 @@ export const DistractorAnatomySheet: React.FC<DistractorAnatomySheetProps> = ({
                             />
                           </div>
 
-                          <div className="rounded-[14px] bg-[#EBF4FF] dark:bg-sky-500/15 border border-[#3A42F8]/15 dark:border-sky-400/20 p-2.5">
-                            <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#2648B8] dark:text-sky-300 block">
+                          <div className="rounded-[14px] bg-[#2563EB]/10 dark:bg-[#2997FF]/12 border border-[#2563EB]/20 dark:border-[#2997FF]/25 p-2.5">
+                            <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#2563EB] dark:text-[#2997FF] block">
                               True Only If...
                             </span>
                             <MathContent
                               content={d.whenItWouldBeTrue}
-                              className="text-[12px] text-[#0E0E12] dark:text-[#F4F5FA]"
+                              className="text-[12px] text-[#0E0E12] dark:text-[#F5F5F7]"
                             />
                           </div>
                         </div>

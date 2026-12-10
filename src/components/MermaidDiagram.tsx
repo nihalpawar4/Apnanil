@@ -78,7 +78,7 @@ export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ code }) => {
 
   if (failed) {
     return (
-      <div className="w-full max-w-full overflow-x-auto rounded-[18px] bg-[#F4F5FA] dark:bg-[#1A1A26] border border-black/[0.05] dark:border-white/[0.08] p-3 text-[12px] font-mono text-[#2B2D38] dark:text-[#CBD0E3]">
+      <div className="w-full max-w-full overflow-x-auto rounded-[18px] glass-inset p-3 text-[12px] font-mono text-[#0E0E12] dark:text-[#F5F5F7]">
         {code}
       </div>
     );
@@ -86,7 +86,7 @@ export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ code }) => {
 
   if (!svg) {
     return (
-      <div className="w-full max-w-full rounded-[18px] bg-[#F4F5FA] dark:bg-[#1A1A26] p-4 text-[12px] text-[#84889C] dark:text-[#A1A6BE] text-center">
+      <div className="w-full max-w-full rounded-[18px] glass-inset p-4 text-[12px] text-[#7C849E] dark:text-[#A1A1A6] text-center">
         Rendering visual diagram...
       </div>
     );
@@ -94,7 +94,7 @@ export const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ code }) => {
 
   return (
     <div
-      className="w-full max-w-full overflow-x-auto rounded-[20px] bg-[#FAF9FE] dark:bg-[#171722] border border-black/[0.05] dark:border-white/[0.08] p-3 flex justify-center [&_svg]:max-w-full [&_svg]:h-auto"
+      className="w-full max-w-full overflow-x-auto rounded-[20px] glass-inset p-3 flex justify-center [&_svg]:max-w-full [&_svg]:h-auto"
       dangerouslySetInnerHTML={{ __html: svg }}
     />
   );

@@ -82,7 +82,7 @@ export const AvatarPickerModal: React.FC<AvatarPickerModalProps> = ({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 40, opacity: 0 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[430px] bg-white rounded-t-[30px] sm:rounded-[28px] p-5 pb-7 shadow-floating space-y-4 max-h-[90dvh] overflow-y-auto"
+            className="w-full max-w-[430px] glass-sheet rounded-t-[30px] sm:rounded-[28px] p-5 pb-7 shadow-floating space-y-4 max-h-[90dvh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">

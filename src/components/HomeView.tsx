@@ -68,14 +68,14 @@ interface HomeViewProps {
 }
 
 const STAGE_STYLE: Record<MasteryStage, string> = {
-  'Not Started': 'bg-[#F4F5FA] text-[#84889C]',
-  Fundamentals: 'bg-[#EBF4FF] text-[#2648B8]',
-  Theory: 'bg-[#EBF4FF] text-[#3A42F8]',
-  Examples: 'bg-[#ECECFD] text-[#3A42F8]',
-  PYQs: 'bg-[#FCECF4] text-[#9F1764]',
-  Advanced: 'bg-[#FCECF4] text-[#EA36A5]',
-  Revision: 'bg-[#ECECFD] text-[#0E0E12]',
-  Mastered: 'bg-[#0B0B0F] text-white',
+  'Not Started': 'glass-inset text-[#7C849E] dark:text-[#A1A1A6]',
+  Fundamentals: 'bg-sky-500/12 text-[#2563EB] dark:text-[#2997FF]',
+  Theory: 'bg-blue-500/15 text-[#2563EB] dark:text-[#2997FF]',
+  Examples: 'bg-indigo-500/15 text-[#3A42F8] dark:text-indigo-300',
+  PYQs: 'bg-rose-500/12 text-[#9F1764] dark:text-rose-300',
+  Advanced: 'bg-fuchsia-500/15 text-[#C026D3] dark:text-fuchsia-300',
+  Revision: 'bg-emerald-500/12 text-[#047857] dark:text-emerald-300',
+  Mastered: 'bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000]',
 };
 
 export const HomeView: React.FC<HomeViewProps> = ({
@@ -288,7 +288,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             onClick={onOpenQuickGuide}
             aria-label="How ApnaNil Works"
             title="How ApnaNil Works"
-            className="w-9 h-9 rounded-full bg-white dark:bg-[#1A1A26] border border-black/[0.06] dark:border-white/[0.1] shadow-sm flex items-center justify-center text-[#52566B] dark:text-[#CBD0E3] hover:text-[#0E0E12] dark:hover:text-[#F4F5FA] ui-press"
+            className="w-9 h-9 rounded-full glass-pill flex items-center justify-center text-[#4E5468] dark:text-[#A1A1A6] hover:text-[#0E0E12] dark:hover:text-[#F5F5F7] ui-press"
           >
             <HelpCircle className="w-4 h-4" />
           </button>
@@ -299,10 +299,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
             type="button"
             onClick={onOpenSettings}
             aria-label="Open Settings"
-            className="h-9 pl-2.5 pr-2 rounded-full bg-white dark:bg-[#1A1A26] border border-black/[0.05] dark:border-white/[0.1] shadow-pill flex items-center gap-1.5 ui-press shrink-0"
+            className="h-9 pl-2.5 pr-2 rounded-full glass-pill flex items-center gap-1.5 ui-press shrink-0"
           >
-            <LayoutGrid className="w-3.5 h-3.5 text-[#2B2D38] dark:text-[#CBD0E3]" strokeWidth={1.75} />
-            <span className="min-w-[24px] h-6 px-1.5 rounded-full bg-[#ECECFD] dark:bg-indigo-500/20 text-[#3A42F8] dark:text-indigo-300 text-[11.5px] font-bold flex items-center justify-center tabular-nums">
+            <LayoutGrid className="w-3.5 h-3.5 text-[#4E5468] dark:text-[#A1A1A6]" strokeWidth={1.75} />
+            <span className="min-w-[24px] h-6 px-1.5 rounded-full bg-blue-500/12 dark:bg-[#2997FF]/20 text-[#2563EB] dark:text-[#2997FF] text-[11.5px] font-bold flex items-center justify-center tabular-nums">
               {completedTests.length}
             </span>
           </button>
@@ -311,44 +311,44 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
       {/* Dismissible First-Time Welcome Strip */}
       {!guideDismissed && (
-        <div className="rounded-[18px] bg-white/90 dark:bg-[#171722] border border-black/[0.05] dark:border-white/[0.08] px-3.5 py-2.5 flex items-center justify-between gap-2 shadow-sm">
+        <div className="glass-card !rounded-[20px] px-3.5 py-2.5 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={onOpenQuickGuide}
             className="flex-1 min-w-0 flex items-center gap-2 text-left"
           >
-            <span className="w-6 h-6 rounded-full bg-[#ECECFD] dark:bg-indigo-500/20 text-[#3A42F8] dark:text-indigo-300 flex items-center justify-center shrink-0">
+            <span className="w-6 h-6 rounded-full bg-blue-500/12 dark:bg-[#2997FF]/20 text-[#2563EB] dark:text-[#2997FF] flex items-center justify-center shrink-0">
               <Sparkles className="w-3.5 h-3.5" />
             </span>
-            <span className="text-[12px] font-semibold text-[#0E0E12] dark:text-[#F4F5FA] truncate">
+            <span className="text-[12px] font-semibold text-[#0E0E12] dark:text-[#F5F5F7] truncate">
               New to ApnaNil? Tap for a quick 30s tour
             </span>
-            <ArrowRight className="w-3.5 h-3.5 text-[#3A42F8] dark:text-indigo-300 shrink-0" />
+            <ArrowRight className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#2997FF] shrink-0" />
           </button>
           <button
             type="button"
             onClick={dismissGuideBanner}
             aria-label="Dismiss welcome guide"
-            className="w-6 h-6 rounded-full bg-[#F4F5FA] dark:bg-white/[0.08] flex items-center justify-center text-[#84889C] dark:text-[#A1A6BE] shrink-0 ui-press"
+            className="w-6 h-6 rounded-full glass-inset flex items-center justify-center text-[#7C849E] dark:text-[#A1A1A6] shrink-0 ui-press"
           >
             <X className="w-3 h-3" />
           </button>
         </div>
       )}
 
-      {/* Soft Pill Tabs */}
+      {/* Soft Liquid-Glass Pill Tabs */}
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar flex-nowrap -mx-4 px-4 after:content-[''] after:w-2 after:shrink-0">
         <button
           type="button"
           onClick={() => setPillTab('sprint')}
-          className={`h-9 px-3.5 rounded-full text-[13px] font-semibold flex items-center gap-2 shrink-0 whitespace-nowrap transition-colors ui-press ${
+          className={`h-9 px-3.5 rounded-full text-[13px] font-semibold flex items-center gap-2 shrink-0 whitespace-nowrap transition-colors glass-pill ui-press ${
             pillTab === 'sprint'
-              ? 'bg-[#FCECF4] dark:bg-rose-500/20 text-[#0E0E12] dark:text-rose-200 border border-[#EA36A5]/20 dark:border-rose-400/25'
-              : 'bg-white dark:bg-[#1A1A26] text-[#2B2D38] dark:text-[#CBD0E3] border border-black/[0.05] dark:border-white/[0.08]'
+              ? '!border-blue-500/35 dark:!border-[#2997FF]/45 text-[#2563EB] dark:text-[#2997FF]'
+              : 'text-[#4E5468] dark:text-[#A1A1A6]'
           }`}
         >
           {pillTab === 'sprint' && (
-            <span className="w-1.5 h-1.5 rounded-full bg-[#EA36A5]" />
+            <span className="w-1.5 h-1.5 rounded-full bg-[#2563EB] dark:bg-[#2997FF]" />
           )}
           50-Day Sprint
         </button>
@@ -356,14 +356,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <button
           type="button"
           onClick={() => setPillTab('checklist')}
-          className={`h-9 pl-3.5 pr-2.5 rounded-full text-[13px] font-semibold flex items-center gap-2 shrink-0 whitespace-nowrap transition-colors ui-press ${
+          className={`h-9 pl-3.5 pr-2.5 rounded-full text-[13px] font-semibold flex items-center gap-2 shrink-0 whitespace-nowrap transition-colors glass-pill ui-press ${
             pillTab === 'checklist'
-              ? 'bg-[#ECECFD] dark:bg-indigo-500/20 text-[#0E0E12] dark:text-indigo-200 border border-[#3A42F8]/20 dark:border-indigo-400/25'
-              : 'bg-white dark:bg-[#1A1A26] text-[#2B2D38] dark:text-[#CBD0E3] border border-black/[0.05] dark:border-white/[0.08]'
+              ? '!border-blue-500/35 dark:!border-[#2997FF]/45 text-[#2563EB] dark:text-[#2997FF]'
+              : 'text-[#4E5468] dark:text-[#A1A1A6]'
           }`}
         >
           12-Subject Mastery
-          <span className="px-1.5 py-0.5 rounded-full bg-[#F4F5FA] dark:bg-white/[0.08] text-[11px] font-bold text-[#84889C] dark:text-[#A1A6BE] tabular-nums">
+          <span className="px-1.5 py-0.5 rounded-full glass-inset text-[11px] font-bold text-[#7C849E] dark:text-[#A1A1A6] tabular-nums">
             12
           </span>
         </button>
@@ -371,7 +371,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <button
           type="button"
           onClick={onOpenPersonalization}
-          className="h-9 px-3.5 rounded-full bg-white dark:bg-[#1A1A26] text-[#2B2D38] dark:text-[#CBD0E3] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] font-semibold shrink-0 whitespace-nowrap hover:bg-[#F4F5FA] dark:hover:bg-white/[0.08] ui-press"
+          className="h-9 px-3.5 rounded-full glass-pill text-[#4E5468] dark:text-[#A1A1A6] text-[12.5px] font-semibold shrink-0 whitespace-nowrap ui-press"
         >
           {profile.focusSubject}
         </button>
@@ -381,100 +381,107 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div key="sprint" className="ui-tab-enter grid grid-cols-1 lg:grid-cols-12 gap-4">
           {/* Left / Top Bento + Actions */}
           <div className="lg:col-span-6 space-y-4">
-            {/* 2x2 Pastel Bento Cards (100% Real-Time Data Only) */}
-            <div className="swiss-card p-3.5">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="bento-tile bg-[#FCECF4] dark:bg-rose-500/12 border border-transparent dark:border-rose-400/20 p-3.5">
-                  <p className="text-[12px] font-semibold text-[#2B2D38] dark:text-rose-200">
-                    Day
-                  </p>
-                  <p className="text-[22px] font-extrabold tracking-tight text-[#0E0E12] dark:text-[#F4F5FA] mt-1 tabular-nums">
-                    {profile.sprintDay} / 50
-                  </p>
-                  <p className="text-[11px] text-[#84889C] dark:text-[#A1A6BE] mt-1">
-                    Sprint tracker
-                  </p>
-                </div>
-
-                <div className="bento-tile bg-[#ECECFD] dark:bg-indigo-500/12 border border-transparent dark:border-indigo-400/20 p-3.5">
-                  <p className="text-[12px] font-semibold text-[#2B2D38] dark:text-indigo-200">
-                    Accuracy
-                  </p>
-                  <p className="text-[22px] font-extrabold tracking-tight text-[#0E0E12] dark:text-[#F4F5FA] mt-1 tabular-nums">
-                    {avgAccuracy !== null ? `${avgAccuracy}%` : '—'}
-                  </p>
-                  <p className="text-[11px] text-[#84889C] dark:text-[#A1A6BE] mt-1 tabular-nums">
-                    {completedTests.length} tests attempted
-                  </p>
-                </div>
-
-                <div className="bento-tile bg-[#EBF4FF] dark:bg-sky-500/12 border border-transparent dark:border-sky-400/20 p-3.5">
-                  <p className="text-[12px] font-semibold text-[#2B2D38] dark:text-sky-200">
-                    PYQ Streak
-                  </p>
-                  <p className="text-[22px] font-extrabold tracking-tight text-[#0E0E12] dark:text-[#F4F5FA] mt-1 tabular-nums">
-                    {profile.streakCount}
-                  </p>
-                  <p className="text-[11px] text-[#84889C] dark:text-[#A1A6BE] mt-1">
-                    {profile.streakCount > 0 ? 'Active streak' : 'Start today'}
-                  </p>
-                </div>
-
-                <div className="bento-tile bg-[#F4F5FA] dark:bg-white/[0.05] border border-transparent dark:border-white/[0.08] p-3.5">
-                  <p className="text-[12px] font-semibold text-[#2B2D38] dark:text-[#CBD0E3]">
-                    Solved PYQs
-                  </p>
-                  <p className="text-[22px] font-extrabold tracking-tight text-[#0E0E12] dark:text-[#F4F5FA] mt-1 tabular-nums">
-                    {solvedPyqsCount}
-                  </p>
-                  <p className="text-[11px] text-[#84889C] dark:text-[#A1A6BE] mt-1">
-                    Verified archive
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Dynamic Recommended Next Step Hero Card */}
-            <button
-              type="button"
-              onClick={recommendedStep.onClick}
-              className="w-full rounded-[26px] bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] p-5 text-left flex items-end justify-between gap-3 ui-press shadow-soft"
-            >
-              <div className="min-w-0">
-                <p className="text-[11.5px] font-semibold text-white/65 dark:text-[#5C6075]">
+            {/* Dynamic Recommended Next Step Hero Liquid-Glass Card (Matches Blueprint Order/Focus) */}
+            <div className="glass-card p-5 space-y-3.5 bg-gradient-to-br from-white/80 via-[#F0F7FF]/75 to-[#E5EEFF]/75 dark:from-[#16181E]/85 dark:via-[#141416]/85 dark:to-[#12151C]/85">
+              <div className="space-y-1">
+                <p className="text-[11.5px] font-semibold text-[#4E5468] dark:text-[#A1A1A6]">
                   {recommendedStep.eyebrow}
                 </p>
-                <p className="text-[17px] font-bold tracking-tight mt-0.5">
+                <p className="text-[19px] font-extrabold tracking-tight text-[#0E0E12] dark:text-[#F5F5F7] leading-snug">
                   {recommendedStep.title}
                 </p>
-                <p className="text-[11.5px] text-white/70 dark:text-[#5C6075] mt-1">
+                <p className="text-[12.5px] text-[#4E5468] dark:text-[#A1A1A6] leading-relaxed">
                   {recommendedStep.subtitle}
                 </p>
               </div>
-              <span className="min-w-[38px] h-9 px-2.5 rounded-full bg-[#FCECF4] dark:bg-[#3A42F8] text-[#0E0E12] dark:text-white text-[12px] font-extrabold flex items-center justify-center tabular-nums shrink-0">
-                {recommendedStep.badge}
-              </span>
-            </button>
+              <button
+                type="button"
+                onClick={recommendedStep.onClick}
+                className="inline-flex items-center gap-2 h-10 px-4 rounded-full bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[13px] font-bold shadow-sm ui-press"
+              >
+                <span>
+                  {inProgressTest
+                    ? 'Resume Test'
+                    : activeTrapsCount > 0
+                      ? `Start ${recommendedStep.badge}-Q Drill`
+                      : completedTests.length === 0 && solvedPyqsCount === 0
+                        ? 'Start 5-Q Quick Test'
+                        : "Start Today's Session"}
+                </span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* 2x2 Glass Bento Cards (100% Real-Time Data Only) */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="glass-card !rounded-[22px] p-4">
+                <p className="text-[12px] font-semibold text-[#4E5468] dark:text-[#A1A1A6]">
+                  Day
+                </p>
+                <p className="text-[24px] font-extrabold tracking-tight text-[#0E0E12] dark:text-[#F5F5F7] mt-1 tabular-nums">
+                  {profile.sprintDay} / 50
+                </p>
+                <p className="text-[11px] text-[#7C849E] dark:text-[#6E6E73] mt-1">
+                  Sprint tracker
+                </p>
+              </div>
+
+              <div className="glass-card !rounded-[22px] p-4">
+                <p className="text-[12px] font-semibold text-[#4E5468] dark:text-[#A1A1A6]">
+                  Accuracy
+                </p>
+                <p className="text-[24px] font-extrabold tracking-tight text-[#0E0E12] dark:text-[#F5F5F7] mt-1 tabular-nums">
+                  {avgAccuracy !== null ? `${avgAccuracy}%` : '—'}
+                </p>
+                <p className="text-[11px] text-[#7C849E] dark:text-[#6E6E73] mt-1 tabular-nums">
+                  {completedTests.length} tests attempted
+                </p>
+              </div>
+
+              <div className="glass-card !rounded-[22px] p-4">
+                <p className="text-[12px] font-semibold text-[#4E5468] dark:text-[#A1A1A6]">
+                  PYQ Streak
+                </p>
+                <p className="text-[24px] font-extrabold tracking-tight text-[#0E0E12] dark:text-[#F5F5F7] mt-1 tabular-nums">
+                  {profile.streakCount}
+                </p>
+                <p className="text-[11px] text-[#7C849E] dark:text-[#6E6E73] mt-1">
+                  {profile.streakCount > 0 ? 'Active streak' : 'Start today'}
+                </p>
+              </div>
+
+              <div className="glass-card !rounded-[22px] p-4">
+                <p className="text-[12px] font-semibold text-[#4E5468] dark:text-[#A1A1A6]">
+                  Solved PYQs
+                </p>
+                <p className="text-[24px] font-extrabold tracking-tight text-[#0E0E12] dark:text-[#F5F5F7] mt-1 tabular-nums">
+                  {solvedPyqsCount}
+                </p>
+                <p className="text-[11px] text-[#7C849E] dark:text-[#6E6E73] mt-1">
+                  Verified archive
+                </p>
+              </div>
+            </div>
 
             {/* Quick Split Actions: Daily GATE Test + Fix Mistakes / Review */}
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
                 onClick={onLaunchDailyTest}
-                className="rounded-[22px] bg-white dark:bg-[#12121A] border border-black/[0.05] dark:border-white/[0.08] p-3.5 text-left ui-press shadow-sm"
+                className="glass-card !rounded-[22px] p-3.5 text-left ui-press"
               >
                 <div className="flex items-center justify-between">
-                  <span className="w-7 h-7 rounded-xl bg-[#FCECF4] dark:bg-rose-500/15 text-[#9F1764] dark:text-rose-300 flex items-center justify-center">
+                  <span className="w-7 h-7 rounded-xl bg-rose-500/12 dark:bg-rose-500/15 text-[#9F1764] dark:text-rose-300 flex items-center justify-center">
                     <Play className="w-3.5 h-3.5 fill-current" />
                   </span>
-                  <span className="text-[10.5px] font-bold text-[#84889C] dark:text-[#A1A6BE]">
+                  <span className="text-[10.5px] font-bold text-[#7C849E] dark:text-[#A1A1A6]">
                     5Q CBT
                   </span>
                 </div>
-                <p className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F4F5FA] mt-2">
+                <p className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] mt-2">
                   Daily Quick Test
                 </p>
-                <p className="text-[11px] text-[#84889C] dark:text-[#A1A6BE] truncate">
+                <p className="text-[11px] text-[#7C849E] dark:text-[#A1A1A6] truncate">
                   {focusLabel}
                 </p>
               </button>
@@ -484,24 +491,24 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 onClick={
                   activeTrapsCount > 0 ? onOpenFixMistakes : onResumeMistakes
                 }
-                className="rounded-[22px] bg-[#ECECFD] dark:bg-indigo-500/15 border border-transparent dark:border-indigo-400/20 p-3.5 text-left ui-press"
+                className="glass-card !rounded-[22px] p-3.5 text-left ui-press"
               >
                 <div className="flex items-center justify-between">
-                  <span className="w-7 h-7 rounded-xl bg-white dark:bg-[#1A1A26] text-[#3A42F8] dark:text-indigo-300 flex items-center justify-center">
+                  <span className="w-7 h-7 rounded-xl bg-blue-500/12 dark:bg-[#2997FF]/18 text-[#2563EB] dark:text-[#2997FF] flex items-center justify-center">
                     {activeTrapsCount > 0 ? (
                       <Flame className="w-3.5 h-3.5" />
                     ) : (
                       <RotateCcw className="w-3.5 h-3.5" />
                     )}
                   </span>
-                  <span className="text-[11px] font-extrabold text-[#3A42F8] dark:text-indigo-300 tabular-nums">
+                  <span className="text-[11px] font-extrabold text-[#2563EB] dark:text-[#2997FF] tabular-nums">
                     {activeTrapsCount > 0 ? activeTrapsCount : wrongBankCount}
                   </span>
                 </div>
-                <p className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F4F5FA] mt-2">
+                <p className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] mt-2">
                   {activeTrapsCount > 0 ? 'Fix My Mistakes' : 'Past Reports'}
                 </p>
-                <p className="text-[11px] text-[#52566B] dark:text-[#A1A6BE] truncate">
+                <p className="text-[11px] text-[#4E5468] dark:text-[#A1A1A6] truncate">
                   {activeTrapsCount > 0
                     ? `${activeTrapsCount} active wrong Qs`
                     : wrongBankCount > 0
@@ -514,12 +521,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
           {/* Right / Bottom Accuracy Timeline + Quick Mastery Preview */}
           <div className="lg:col-span-6 space-y-4">
-            <div className="swiss-card p-5 space-y-3">
+            <div className="glass-card p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-[19px] font-extrabold tracking-tight text-[#0E0E12]">
+                <h2 className="text-[19px] font-extrabold tracking-tight text-[#0E0E12] dark:text-[#F5F5F7]">
                   Accuracy Timeline
                 </h2>
-                <span className="text-[11.5px] font-semibold text-[#84889C]">
+                <span className="text-[11.5px] font-semibold text-[#7C849E] dark:text-[#A1A1A6]">
                   {completedTests.length > 0 ? 'Real Mon–Sun' : '0 tests yet'}
                 </span>
               </div>
@@ -527,20 +534,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </div>
 
             {/* Interactive 12-Subject Quick Preview */}
-            <div className="swiss-card p-4 space-y-3">
+            <div className="glass-card p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <div>
-                  <h2 className="text-[16px] font-bold tracking-tight text-[#0E0E12]">
+                  <h2 className="text-[16px] font-bold tracking-tight text-[#0E0E12] dark:text-[#F5F5F7]">
                     12-Subject 8-Stage Mastery
                   </h2>
-                  <p className="text-[12px] text-[#84889C]">
+                  <p className="text-[12px] text-[#7C849E] dark:text-[#A1A1A6]">
                     Tap any stage badge to advance: Not Started → Mastered
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setPillTab('checklist')}
-                  className="px-3 py-1 rounded-full bg-[#F4F5FA] text-[11.5px] font-bold text-[#3A42F8] shrink-0"
+                  className="px-3 py-1 rounded-full glass-inset text-[11.5px] font-bold text-[#2563EB] dark:text-[#2997FF] shrink-0"
                 >
                   All 12
                 </button>
@@ -637,29 +644,29 @@ const SubjectChecklistItem: React.FC<SubjectChecklistItemProps> = ({
   ).length;
 
   return (
-    <div className="rounded-[20px] bg-[#F4F5FA]/75 border border-black/[0.04] overflow-hidden">
+    <div className="rounded-[20px] glass-inset overflow-hidden">
       <button
         type="button"
         onClick={onToggle}
         className="w-full px-3.5 py-3 flex items-center justify-between text-left"
       >
         <div className="flex items-center gap-2.5 min-w-0">
-          <span className="px-2.5 py-1 rounded-full bg-white text-[11px] font-bold text-[#0E0E12] border border-black/[0.04] shrink-0">
+          <span className="px-2.5 py-1 rounded-full glass-pill text-[11px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] shrink-0">
             {subject.weightage}
           </span>
           <div className="min-w-0">
-            <p className="text-[13.5px] font-bold text-[#0E0E12] truncate">
+            <p className="text-[13.5px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] truncate">
               {subject.name}
             </p>
-            <p className="text-[11px] text-[#84889C] tabular-nums">
+            <p className="text-[11px] text-[#7C849E] dark:text-[#A1A1A6] tabular-nums">
               {mastered}/{subject.topics.length} mastered/revision • {subject.pyqTargetCount}Q blueprint
             </p>
           </div>
         </div>
         {isOpen ? (
-          <ChevronUp className="w-4 h-4 text-[#84889C] shrink-0" />
+          <ChevronUp className="w-4 h-4 text-[#7C849E] dark:text-[#A1A1A6] shrink-0" />
         ) : (
-          <ChevronDown className="w-4 h-4 text-[#84889C] shrink-0" />
+          <ChevronDown className="w-4 h-4 text-[#7C849E] dark:text-[#A1A1A6] shrink-0" />
         )}
       </button>
 
@@ -678,14 +685,14 @@ const SubjectChecklistItem: React.FC<SubjectChecklistItemProps> = ({
                 return (
                   <div
                     key={topic}
-                    className="rounded-[14px] bg-white p-2.5 border border-black/[0.04] flex items-center justify-between gap-2"
+                    className="rounded-[14px] glass-card !rounded-[14px] p-2.5 flex items-center justify-between gap-2"
                   >
                     <button
                       type="button"
                       onClick={() => onAskAi(topic)}
-                      className="text-left min-w-0 flex-1 hover:text-[#3A42F8] transition-colors"
+                      className="text-left min-w-0 flex-1 hover:text-[#2563EB] dark:hover:text-[#2997FF] transition-colors"
                     >
-                      <p className="text-[12.5px] font-semibold text-[#0E0E12] truncate">
+                      <p className="text-[12.5px] font-semibold text-[#0E0E12] dark:text-[#F5F5F7] truncate">
                         {topic}
                       </p>
                     </button>
@@ -702,11 +709,7 @@ const SubjectChecklistItem: React.FC<SubjectChecklistItemProps> = ({
                         }`}
                       >
                         {MASTERY_STAGES.map((st) => (
-                          <option
-                            key={st}
-                            value={st}
-                            className="bg-white text-[#0E0E12]"
-                          >
+                          <option key={st} value={st}>
                             {st}
                           </option>
                         ))}
@@ -715,9 +718,9 @@ const SubjectChecklistItem: React.FC<SubjectChecklistItemProps> = ({
                         type="button"
                         onClick={() => onCycleStage(topic, currentStage)}
                         title="Advance stage"
-                        className="w-7 h-7 rounded-full bg-[#F4F5FA] hover:bg-[#ECECFD] flex items-center justify-center text-[#0E0E12]"
+                        className="w-7 h-7 rounded-full glass-inset flex items-center justify-center text-[#0E0E12] dark:text-[#F5F5F7]"
                       >
-                        <CheckCircle2 className="w-3.5 h-3.5 text-[#3A42F8]" />
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#2997FF]" />
                       </button>
                     </div>
                   </div>
@@ -729,7 +732,7 @@ const SubjectChecklistItem: React.FC<SubjectChecklistItemProps> = ({
               <button
                 type="button"
                 onClick={onStartTest}
-                className="flex-1 h-9 rounded-full bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[12px] font-semibold flex items-center justify-center gap-1.5 ui-press"
+                className="flex-1 h-9 rounded-full bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[12px] font-semibold flex items-center justify-center gap-1.5 ui-press"
               >
                 <Play className="w-3 h-3 fill-current" />
                 Test {subject.shortName}
@@ -737,9 +740,9 @@ const SubjectChecklistItem: React.FC<SubjectChecklistItemProps> = ({
               <button
                 type="button"
                 onClick={() => onAskAi(subject.topics[0])}
-                className="flex-1 h-9 rounded-full bg-white border border-black/[0.06] text-[#0E0E12] text-[12px] font-semibold flex items-center justify-center gap-1.5"
+                className="flex-1 h-9 rounded-full glass-pill text-[#0E0E12] dark:text-[#F5F5F7] text-[12px] font-semibold flex items-center justify-center gap-1.5 ui-press"
               >
-                <MessageSquare className="w-3 h-3 text-[#3A42F8]" />
+                <MessageSquare className="w-3 h-3 text-[#2563EB] dark:text-[#2997FF]" />
                 Study with Nil
               </button>
             </div>

@@ -508,7 +508,7 @@ export default function ApnaNilPage() {
         className={
           isAiTab
             ? 'flex-1 min-h-0 flex flex-col w-full max-w-[780px] mx-auto pt-[max(0.5rem,env(safe-area-inset-top))] min-w-0'
-            : 'max-w-[780px] mx-auto px-4 pt-[max(0.75rem,env(safe-area-inset-top))] min-w-0'
+            : 'max-w-[780px] mx-auto px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-28 md:pb-10 min-w-0'
         }
       >
         <div className={isAiTab ? 'shrink-0 px-4' : ''}>

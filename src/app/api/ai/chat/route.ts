@@ -1,5 +1,12 @@
 import { NextRequest } from 'next/server';
-import { AISkill, ChatMessage, ReasoningLevel, UserProfile } from '@/types';
+import {
+  AISkill,
+  AiChatMode,
+  ChatMessage,
+  ReasoningLevel,
+  SubqReasoningEffort,
+  UserProfile,
+} from '@/types';
 import { parseStructuredAiOutput } from '@/lib/aiTags';
 import {
   buildLiveStudentContext,
@@ -24,7 +31,20 @@ interface ChatRequestBody {
   activeSkill?: AISkill | null;
   profile?: UserProfile;
   reasoningLevel?: ReasoningLevel;
+  reasoningEffort?: SubqReasoningEffort;
+  chatMode?: AiChatMode;
 }
+
+const CHAT_MODE_INSTRUCTIONS: Record<AiChatMode, string> = {
+  air10:
+    'AIR 10 Mentor: Complete IIT Madras GATE CSE 2027 guidance — clear intuition, formal derivation, worked example, [GATE_TRAP], [SHORTCUT], and exact TCS iON Virtual Calculator steps.',
+  shortcuts:
+    'Exam-Hall Speed Mode (Shortcuts Only): Be ULTRA-CONCISE. Lead immediately with the fastest 30-second shortcut, core KaTeX formula, and 1 trap to avoid. Omit long textbook paragraphs.',
+  socratic:
+    'Socratic Coach Mode: Interactive tutor — NEVER reveal the final answer or complete derivation upfront. Give ONLY 1 sharp guiding question or targeted hint at a time and ask the student for the next step.',
+  debugger:
+    'Strict Code & Algorithm Debugger Mode: Trace execution step-by-step with a variable/state table, pointer/stack behavior, exact recurrence or complexity, and C/C++ undefined-behavior or off-by-one traps.',
+};
 
 function normalizeEndpoint(baseUrl: string): string {
   const clean = (baseUrl || 'https://api.subq.ai/v1').trim().replace(/\/+$/, '');
@@ -100,10 +120,25 @@ export async function POST(req: NextRequest) {
       .filter((u) => typeof u === 'string' && u.startsWith('data:image/'))
       .slice(0, 15);
 
-    const rawReasoning =
-      body.reasoningLevel || profile?.reasoningLevel || 'low';
-    const reasoningEffort: ReasoningLevel =
-      rawReasoning === 'high' || rawReasoning === 'max' ? rawReasoning : 'low';
+    const rawEffort = body.reasoningEffort;
+    const legacyReasoning = body.reasoningLevel || profile?.reasoningLevel || 'low';
+    const mappedLegacy: SubqReasoningEffort =
+      legacyReasoning === 'max'
+        ? 'high'
+        : legacyReasoning === 'high'
+          ? 'medium'
+          : 'low';
+    const reasoningEffort: SubqReasoningEffort =
+      rawEffort === 'low' || rawEffort === 'medium' || rawEffort === 'high'
+        ? rawEffort
+        : mappedLegacy;
+
+    const chatMode: AiChatMode =
+      body.chatMode === 'shortcuts' ||
+      body.chatMode === 'socratic' ||
+      body.chatMode === 'debugger'
+        ? body.chatMode
+        : 'air10';
 
     const apiKey = (process.env.SUBQ_API_KEY || '').trim();
     const baseUrl = (process.env.SUBQ_BASE_URL || 'https://api.subq.ai/v1').trim();
@@ -123,7 +158,8 @@ export async function POST(req: NextRequest) {
             controller.enqueue(
               encoder.encode(
                 `data: ${JSON.stringify({
-                  thinkingDelta: `Evaluating GATE CSE 2027 constraints at reasoning_effort="${reasoningEffort}"...`,
+                  type: 'reasoning',
+                  thinkingDelta: `Evaluating GATE CSE 2027 constraints at reasoning_effort="${reasoningEffort}" (${chatMode} mode)...`,
                 })}\n\n`
               )
             );
@@ -132,7 +168,9 @@ export async function POST(req: NextRequest) {
           for (let i = 0; i < words.length; i += 4) {
             const chunk = words.slice(i, i + 4).join(' ') + ' ';
             controller.enqueue(
-              encoder.encode(`data: ${JSON.stringify({ delta: chunk })}\n\n`)
+              encoder.encode(
+                `data: ${JSON.stringify({ type: 'content', delta: chunk })}\n\n`
+              )
             );
             await new Promise((r) => setTimeout(r, 15));
           }
@@ -163,7 +201,8 @@ export async function POST(req: NextRequest) {
       : 'Use the student metrics, traps, and remembered doubts above directly to guide and personalize your reply.';
 
     const dynamicContextPrompt = `Session Settings:
-- Mode: ${isSprintFast ? 'Sprint Fast (crisp direct derivation & formula)' : 'AIR 10 Professor (intuition, formal steps, worked example, trap & edge cases)'}
+- Study Mode (${chatMode}): ${CHAT_MODE_INSTRUCTIONS[chatMode]}
+- Tone: ${isSprintFast ? 'Sprint Fast (crisp direct derivation & formula)' : 'AIR 10 Professor (intuition, formal steps, worked example, trap & edge cases)'}
 - Language: ${isHinglish ? 'Hinglish (clear Hindi in Latin script + English CS terms)' : 'Crisp simple English'}
 - Diagrams: ${skipDiagrams ? 'OFF (no [MERMAID])' : 'ON ([MERMAID]...[/MERMAID] flowchart only when genuinely helpful)'}
 - Active Skill: ${activeSkill?.name || 'AIR 10 Academy'}${activeSkill?.prompt ? ` — ${activeSkill.prompt.slice(0, 500)}` : ''}
@@ -199,6 +238,7 @@ STRICT GROUNDING INSTRUCTIONS:
     // SubQ reasoning model requirement: omit temperature, top_p, frequency_penalty, presence_penalty
     const upstream = await fetch(normalizeEndpoint(baseUrl), {
       method: 'POST',
+      signal: req.signal,
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
@@ -254,7 +294,7 @@ STRICT GROUNDING INSTRUCTIONS:
                 if (thinkingDelta) {
                   controller.enqueue(
                     encoder.encode(
-                      `data: ${JSON.stringify({ thinkingDelta })}\n\n`
+                      `data: ${JSON.stringify({ type: 'reasoning', thinkingDelta })}\n\n`
                     )
                   );
                 }
@@ -262,7 +302,9 @@ STRICT GROUNDING INSTRUCTIONS:
                 if (delta) {
                   fullAccumulated += delta;
                   controller.enqueue(
-                    encoder.encode(`data: ${JSON.stringify({ delta })}\n\n`)
+                    encoder.encode(
+                      `data: ${JSON.stringify({ type: 'content', delta })}\n\n`
+                    )
                   );
                 }
               } catch {
@@ -277,6 +319,14 @@ STRICT GROUNDING INSTRUCTIONS:
           );
           controller.close();
         } catch (err) {
+          if (req.signal.aborted) {
+            try {
+              controller.close();
+            } catch {
+              // ignore
+            }
+            return;
+          }
           controller.enqueue(
             encoder.encode(
               `data: ${JSON.stringify({

@@ -225,15 +225,15 @@ export const QuickGuideSheet: React.FC<QuickGuideSheetProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label="How ApnaNil Works"
-        className="ui-sheet-panel w-full max-w-[460px] max-h-[88dvh] flex flex-col bg-white dark:bg-[#12121A] rounded-t-[28px] md:rounded-[28px] border border-black/[0.06] dark:border-white/[0.08] shadow-2xl overflow-hidden"
+        className="ui-sheet-panel w-full max-w-[460px] max-h-[88dvh] flex flex-col glass-sheet rounded-t-[28px] md:rounded-[28px] border border-black/[0.06] dark:border-white/[0.10] shadow-2xl overflow-hidden"
       >
         {/* Header */}
-        <div className="shrink-0 flex items-center justify-between gap-3 px-5 py-4 border-b border-black/[0.05] dark:border-white/[0.08] bg-white dark:bg-[#12121A]">
+        <div className="shrink-0 flex items-center justify-between gap-3 px-5 py-4 border-b border-black/[0.05] dark:border-white/[0.08]">
           <div className="min-w-0">
-            <h2 className="text-[16px] font-bold tracking-tight text-[#0E0E12] dark:text-[#F4F5FA]">
+            <h2 className="text-[16px] font-bold tracking-tight text-[#0E0E12] dark:text-[#F5F5F7]">
               How ApnaNil Works
             </h2>
-            <p className="text-[12px] text-[#84889C] dark:text-[#A1A6BE]">
+            <p className="text-[12px] text-[#7C849E] dark:text-[#A1A1A6]">
               Tap any tab or tool below to jump right in.
             </p>
           </div>
@@ -241,7 +241,7 @@ export const QuickGuideSheet: React.FC<QuickGuideSheetProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close guide"
-            className="w-8 h-8 rounded-full bg-[#F4F5FA] dark:bg-white/[0.08] flex items-center justify-center text-[#52566B] dark:text-[#A1A6BE] shrink-0 ui-press"
+            className="w-8 h-8 rounded-full glass-inset flex items-center justify-center text-[#4E5468] dark:text-[#A1A1A6] shrink-0 ui-press"
           >
             <X className="w-4 h-4" />
           </button>
@@ -251,7 +251,7 @@ export const QuickGuideSheet: React.FC<QuickGuideSheetProps> = ({
         <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-5">
           {/* Section 1: 5 Tabs */}
           <section className="space-y-2.5">
-            <h3 className="text-[11px] font-extrabold uppercase tracking-wider text-[#84889C] dark:text-[#A1A6BE] px-1">
+            <h3 className="text-[11px] font-extrabold uppercase tracking-wider text-[#7C849E] dark:text-[#A1A1A6] px-1">
               1. Five Main Tabs
             </h3>
             <div className="space-y-2">
@@ -260,7 +260,7 @@ export const QuickGuideSheet: React.FC<QuickGuideSheetProps> = ({
                 return (
                   <div
                     key={item.tab}
-                    className="rounded-[18px] bg-[#FAF9FC] dark:bg-[#1A1A26] border border-black/[0.04] dark:border-white/[0.08] p-3 flex items-start gap-3"
+                    className="rounded-[18px] glass-inset p-3 flex items-start gap-3"
                   >
                     <div
                       className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${item.tintClass}`}
@@ -268,10 +268,10 @@ export const QuickGuideSheet: React.FC<QuickGuideSheetProps> = ({
                       <Icon className="w-4 h-4" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
+                      <p className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F5F5F7]">
                         {item.title}
                       </p>
-                      <p className="text-[11.5px] leading-snug text-[#52566B] dark:text-[#A1A6BE] mt-0.5">
+                      <p className="text-[11.5px] leading-snug text-[#4E5468] dark:text-[#A1A1A6] mt-0.5">
                         {item.desc}
                       </p>
                     </div>
@@ -281,7 +281,7 @@ export const QuickGuideSheet: React.FC<QuickGuideSheetProps> = ({
                         onTryFeature({ tab: item.tab });
                         onClose();
                       }}
-                      className="shrink-0 h-7 px-2.5 rounded-full bg-white dark:bg-[#12121A] border border-black/[0.08] dark:border-white/[0.12] text-[11px] font-bold text-[#0E0E12] dark:text-[#F4F5FA] inline-flex items-center gap-1 ui-press"
+                      className="shrink-0 h-7 px-2.5 rounded-full glass-pill text-[11px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] inline-flex items-center gap-1 ui-press"
                     >
                       Open
                       <ArrowRight className="w-3 h-3" />
@@ -294,7 +294,7 @@ export const QuickGuideSheet: React.FC<QuickGuideSheetProps> = ({
 
           {/* Section 2: Practice Drills & AI Power Tools */}
           <section className="space-y-2.5 pb-2">
-            <h3 className="text-[11px] font-extrabold uppercase tracking-wider text-[#84889C] dark:text-[#A1A6BE] px-1">
+            <h3 className="text-[11px] font-extrabold uppercase tracking-wider text-[#7C849E] dark:text-[#A1A1A6] px-1">
               2. Drills & AI Study Tools
             </h3>
             <div className="space-y-2">
@@ -303,14 +303,14 @@ export const QuickGuideSheet: React.FC<QuickGuideSheetProps> = ({
                 return (
                   <div
                     key={tool.id}
-                    className="rounded-[20px] bg-white dark:bg-[#1A1A26] border border-black/[0.06] dark:border-white/[0.08] p-3.5 space-y-2"
+                    className="rounded-[20px] glass-inset p-3.5 space-y-2"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="w-7 h-7 rounded-xl bg-[#ECECFD] dark:bg-indigo-500/15 text-[#3A42F8] dark:text-indigo-300 flex items-center justify-center shrink-0">
+                        <span className="w-7 h-7 rounded-xl bg-blue-500/12 dark:bg-[#2997FF]/18 text-[#2563EB] dark:text-[#2997FF] flex items-center justify-center shrink-0">
                           <Icon className="w-3.5 h-3.5" />
                         </span>
-                        <h4 className="text-[13.5px] font-bold text-[#0E0E12] dark:text-[#F4F5FA] truncate">
+                        <h4 className="text-[13.5px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] truncate">
                           {tool.title}
                         </h4>
                       </div>
@@ -320,17 +320,17 @@ export const QuickGuideSheet: React.FC<QuickGuideSheetProps> = ({
                           onTryFeature(tool.target);
                           onClose();
                         }}
-                        className="shrink-0 h-7 px-2.5 rounded-full bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[11px] font-bold inline-flex items-center gap-1 ui-press"
+                        className="shrink-0 h-7 px-2.5 rounded-full bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[11px] font-bold inline-flex items-center gap-1 ui-press"
                       >
                         {tool.ctaLabel || 'Try'}
                         <ArrowRight className="w-3 h-3" />
                       </button>
                     </div>
-                    <p className="text-[12px] leading-relaxed text-[#2B2D38] dark:text-[#CBD0E3]">
+                    <p className="text-[12px] leading-relaxed text-[#4E5468] dark:text-[#A1A1A6]">
                       {tool.whatItDoes}
                     </p>
-                    <p className="text-[11px] text-[#84889C] dark:text-[#A1A6BE] bg-[#F5F6FC] dark:bg-white/[0.04] rounded-xl px-2.5 py-1.5">
-                      <span className="font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
+                    <p className="text-[11px] text-[#7C849E] dark:text-[#A1A1A6] glass-card !rounded-xl px-2.5 py-1.5">
+                      <span className="font-bold text-[#0E0E12] dark:text-[#F5F5F7]">
                         When to use:{' '}
                       </span>
                       {tool.whenToUse}

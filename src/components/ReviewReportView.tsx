@@ -264,15 +264,15 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
             type="button"
             onClick={onBack}
             aria-label="Back"
-            className="w-10 h-10 rounded-full bg-white border border-black/[0.06] shadow-pill flex items-center justify-center text-[#0E0E12] shrink-0"
+            className="w-10 h-10 rounded-full glass-pill flex items-center justify-center text-[#0E0E12] dark:text-[#F5F5F7] shrink-0 ui-press"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
           <div className="min-w-0">
-            <h1 className="text-[20px] font-extrabold tracking-tight text-[#0E0E12] truncate">
+            <h1 className="text-[20px] font-extrabold tracking-tight text-[#0E0E12] dark:text-[#F5F5F7] truncate">
               Test Analysis &amp; Review
             </h1>
-            <p className="text-[12px] text-[#84889C] truncate">{attempt.title}</p>
+            <p className="text-[12px] text-[#7C849E] dark:text-[#A1A1A6] truncate">{attempt.title}</p>
           </div>
         </div>
       </header>
@@ -333,13 +333,13 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
       </motion.div>
 
       {/* Negative-Marking Risk Audit Card (Instant Deterministic Telemetry) */}
-      <div className="bg-white dark:bg-[#12121A] rounded-[24px] border border-black/[0.05] dark:border-white/[0.08] shadow-sm p-4.5 p-5 space-y-3 min-w-0">
+      <div className="glass-card !rounded-[24px] p-5 space-y-3 min-w-0">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 rounded-full bg-[#ECECFD] dark:bg-indigo-500/15 flex items-center justify-center text-[#3A42F8] dark:text-indigo-300 shrink-0">
+            <div className="w-8 h-8 rounded-full bg-blue-500/12 dark:bg-[#2997FF]/18 flex items-center justify-center text-[#2563EB] dark:text-[#2997FF] shrink-0">
               <Scale className="w-4 h-4" />
             </div>
-            <h2 className="text-[14.5px] font-bold text-[#0E0E12] dark:text-[#F4F5FA] truncate">
+            <h2 className="text-[14.5px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] truncate">
               Negative-Marking Risk Audit
             </h2>
             <InfoPopoverButton
@@ -678,7 +678,7 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
                         })
                       }
                       title="See the trap behind each wrong choice"
-                      className="h-8 px-3 rounded-xl bg-[#F4F5FA] dark:bg-white/[0.06] hover:bg-[#ECECFD] dark:hover:bg-white/[0.12] text-[#2B2D38] dark:text-[#CBD0E3] hover:text-[#3A42F8] text-[11.5px] font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ui-press"
+                      className="h-8 px-3 rounded-xl glass-inset text-[#0E0E12] dark:text-[#F5F5F7] hover:text-[#2563EB] dark:hover:text-[#2997FF] text-[11.5px] font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ui-press"
                     >
                       <GitCompareArrows className="w-3.5 h-3.5" />
                       Why Options Fail
@@ -688,7 +688,7 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onAskApnaNil(currentQ, userAns, qIdx)}
-                  className="h-8 px-3 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[11.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap ui-press"
+                  className="h-8 px-3 rounded-xl bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[11.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap ui-press"
                 >
                   <MessageSquare className="w-3.5 h-3.5" />
                   Ask AI
@@ -706,7 +706,7 @@ export const ReviewReportView: React.FC<ReviewReportViewProps> = ({
                         label: `Q${qIdx + 1} · ${currentQ.subject}`,
                       })
                     }
-                    className="h-8 px-3 rounded-xl bg-[#EBF4FF] dark:bg-sky-500/15 hover:bg-[#3A42F8] hover:text-white text-[#2648B8] dark:text-sky-300 text-[11.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ui-press"
+                    className="h-8 px-3 rounded-xl bg-sky-500/12 dark:bg-[#2997FF]/18 hover:bg-[#2563EB] hover:text-white text-[#2563EB] dark:text-[#2997FF] text-[11.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ui-press"
                   >
                     <Terminal className="w-3.5 h-3.5" />
                     Trace Code

@@ -13,8 +13,8 @@ export type ThemePreference = 'light' | 'dark' | 'system';
 export type ResolvedTheme = 'light' | 'dark';
 
 const STORAGE_KEY = 'apnanil_theme';
-const LIGHT_META_COLOR = '#FAF3F8';
-const DARK_META_COLOR = '#08080C';
+const LIGHT_META_COLOR = '#EEF5FF';
+const DARK_META_COLOR = '#000000';
 
 interface ThemeContextValue {
   theme: ThemePreference;
@@ -141,7 +141,7 @@ export const ThemeToggleButton: React.FC<{ className?: string }> = ({
       onClick={toggleTheme}
       aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
       title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-      className={`w-9 h-9 rounded-full bg-white border border-black/[0.06] shadow-pill flex items-center justify-center text-[#0E0E12] dark:bg-[#1A1A26] dark:border-white/[0.10] dark:text-[#F4F5FA] ui-press shrink-0 ${className}`}
+      className={`w-9 h-9 rounded-full glass-pill flex items-center justify-center text-[#0E0E12] dark:text-[#F5F5F7] ui-press shrink-0 ${className}`}
     >
       {isDark ? (
         <Sun className="w-4 h-4 text-amber-300" strokeWidth={2} />

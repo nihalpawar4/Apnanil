@@ -12,7 +12,6 @@ import {
   History,
   BookMarked,
   Zap,
-  RefreshCw,
   Check,
   Sparkles,
   ChevronLeft,
@@ -25,6 +24,10 @@ import {
   Lightbulb,
   AudioLines,
   Square,
+  Copy,
+  RotateCcw,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { hasCodeSnippet } from '@/lib/codeDetect';
 import { TraceCodeSheet, TraceCodeTarget } from './TraceCodeSheet';
@@ -32,12 +35,14 @@ import { BlueParticleOrb } from './BlueParticleOrb';
 import { ApnaNilMascot } from './ApnaNilMascot';
 import {
   AISkill,
+  AiChatMode,
   AiReturnTarget,
   ChatMessage,
   ChatThread,
   PendingAiQuestion,
   ReasoningLevel,
   SavedNote,
+  SubqReasoningEffort,
   UserProfile,
 } from '@/types';
 import {
@@ -50,6 +55,7 @@ import {
   stripUnwantedBracketMarkers,
 } from '@/lib/aiTags';
 import { useKeyboardOpen } from '@/hooks/useKeyboardOpen';
+import { useReadAloud, useVoiceInput } from '@/hooks/useVoiceInput';
 import { setActiveAiChatMeta } from '@/lib/aiMemoryClient';
 import { useBackgroundJobs } from '@/context/BackgroundJobsContext';
 import { useToast } from '@/context/ToastContext';
@@ -71,29 +77,33 @@ interface AiWorkspaceViewProps {
   onOpenAvatarPicker: () => void;
 }
 
-interface BrowserSpeechRec {
-  lang: string;
-  interimResults: boolean;
-  maxAlternatives: number;
-  onresult:
-    | ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void)
-    | null;
-  onerror: (() => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
+const CHAT_MODE_OPTIONS: Array<{
+  id: AiChatMode;
+  label: string;
+  desc: string;
+}> = [
+  { id: 'air10', label: 'AIR 10', desc: 'Complete mentor, traps & calc rules' },
+  { id: 'shortcuts', label: 'Shortcut', desc: '30s trick, formula & 1 trap only' },
+  { id: 'socratic', label: 'Socratic', desc: 'Guided 1-hint coaching (no spoiler)' },
+  { id: 'debugger', label: 'Debugger', desc: 'Step-by-step code & pointer trace' },
+];
 
 interface ChatMessageBubbleProps {
   msg: ChatMessage;
   focusSubject: string;
   diagramMode: UserProfile['diagramMode'];
+  isLastAssistant: boolean;
   isLatestBotWithAuto: boolean;
   isThinkingExpanded: boolean;
   isStreaming?: boolean;
+  isSpeaking?: boolean;
+  isCopied?: boolean;
   thoughtDurationSec?: number;
   sending: boolean;
   onToggleThinking: (msgId: string) => void;
+  onCopy: (msgId: string, content: string) => void;
+  onRegenerate: (msgId: string) => void;
+  onToggleSpeak: (msgId: string, content: string) => void;
   onSaveNote: (note: SavedNote) => void;
   onGenerateTopicTest: (topicHint: string) => void;
   onSendPrompt: (text: string) => void;
@@ -106,12 +116,18 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
     msg,
     focusSubject,
     diagramMode,
+    isLastAssistant,
     isLatestBotWithAuto,
     isThinkingExpanded,
     isStreaming = false,
+    isSpeaking = false,
+    isCopied = false,
     thoughtDurationSec,
     sending,
     onToggleThinking,
+    onCopy,
+    onRegenerate,
+    onToggleSpeak,
     onSaveNote,
     onGenerateTopicTest,
     onSendPrompt,
@@ -127,7 +143,7 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
             : [];
       return (
         <div className="flex justify-end min-w-0 max-w-full">
-          <div className="max-w-[90%] rounded-[22px] bg-[#0B0B0F] dark:bg-[#1E1E2E] text-white dark:text-[#F4F5FA] border border-transparent dark:border-white/[0.10] px-4 py-3 text-[13.5px] leading-relaxed shadow-sm space-y-2 min-w-0 overflow-x-hidden">
+          <div className="max-w-[90%] rounded-[22px] bg-[#0B0B0F] dark:bg-[#1C1C1F] text-white dark:text-[#F5F5F7] border border-transparent dark:border-white/[0.12] px-4 py-3 text-[13.5px] leading-relaxed shadow-sm space-y-2 min-w-0 overflow-x-hidden">
             {msg.sourceLabel && (
               <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#ECECFD] dark:bg-indigo-500/20 text-[#3A42F8] dark:text-indigo-300 text-[10.5px] font-bold">
                 {msg.sourceLabel}
@@ -180,18 +196,21 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
           </div>
         )}
 
-        <div className="swiss-card p-4 sm:p-5 space-y-3 min-w-0">
-          {(msg.thinkingTrace || (thoughtDurationSec !== undefined && thoughtDurationSec > 0)) && (
-            <div className="rounded-[16px] bg-[#F2F5FF] dark:bg-[#171928] border border-[#1E7BFF]/12 dark:border-white/[0.08] overflow-hidden">
+        <div className="glass-card p-4 sm:p-5 space-y-3 min-w-0">
+          {(msg.thinkingTrace ||
+            (msg.thoughtDurationSec ?? thoughtDurationSec ?? 0) > 0) && (
+            <div className="rounded-[16px] glass-inset overflow-hidden">
               <button
                 type="button"
                 onClick={() => onToggleThinking(msg.id)}
-                className="w-full px-3 py-1.5 flex items-center justify-between text-[11.5px] font-bold text-[#2648B8] dark:text-[#7EC4FF]"
+                className="w-full px-3 py-1.5 flex items-center justify-between text-[11.5px] font-bold text-[#2563EB] dark:text-[#2997FF]"
               >
                 <span className="inline-flex items-center gap-1.5">
-                  <Brain className="w-3.5 h-3.5 text-[#1E7BFF] dark:text-[#5BB4FF]" />
-                  {thoughtDurationSec && thoughtDurationSec > 0
-                    ? `Thought for ${thoughtDurationSec}s`
+                  <Brain className="w-3.5 h-3.5 shrink-0" />
+                  {(msg.thoughtDurationSec ?? thoughtDurationSec ?? 0) > 0
+                    ? `Thought for ${msg.thoughtDurationSec ?? thoughtDurationSec}s${
+                        msg.thoughtDepthLabel ? ` (${msg.thoughtDepthLabel})` : ''
+                      }`
                     : 'Thinking process'}
                 </span>
                 <ChevronDown
@@ -201,7 +220,7 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
                 />
               </button>
               {isThinkingExpanded && (
-                <div className="px-3 pb-3 max-h-48 overflow-y-auto text-[11.5px] leading-relaxed text-[#52566B] dark:text-[#A1A6BE] font-mono whitespace-pre-wrap border-t border-black/[0.04] dark:border-white/[0.06] pt-2">
+                <div className="px-3 pb-3 max-h-48 overflow-y-auto text-[11.5px] leading-relaxed text-[#4E5468] dark:text-[#A1A1A6] font-mono whitespace-pre-wrap border-t border-black/[0.05] dark:border-white/[0.08] pt-2">
                   {msg.thinkingTrace ||
                     'Applied IIT Madras 2027 rigor, TCS calculator precision checks, and GATE syllabus invariants.'}
                 </div>
@@ -210,7 +229,7 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
           )}
 
           {msg.formulaBlock && (
-            <div className="rounded-[18px] bg-[#FAF9FE] dark:bg-[#1A1A26] border border-black/[0.04] dark:border-white/[0.08] p-3.5 min-w-0">
+            <div className="rounded-[18px] glass-inset p-3.5 min-w-0">
               <MathMarkdown content={msg.formulaBlock} isStreaming={isStreaming} />
             </div>
           )}
@@ -234,19 +253,19 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
 
           {(msg.shortcutLabel || msg.syllabusTag) && (
             <div className="grid grid-cols-2 gap-2.5">
-              <div className="rounded-[16px] bg-[#F4F5FA] dark:bg-[#1A1A26] p-3 min-w-0">
-                <p className="text-[11px] text-[#84889C] dark:text-[#A1A6BE] font-medium">
+              <div className="rounded-[16px] glass-inset p-3 min-w-0">
+                <p className="text-[11px] text-[#7C849E] dark:text-[#6E6E73] font-medium">
                   Shortcut
                 </p>
-                <p className="text-[12.5px] font-bold text-[#0E0E12] dark:text-[#F4F5FA] mt-0.5 truncate">
+                <p className="text-[12.5px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] mt-0.5 truncate">
                   {stripUnwantedBracketMarkers(msg.shortcutLabel || 'Verify Bounds')}
                 </p>
               </div>
-              <div className="rounded-[16px] bg-[#F4F5FA] dark:bg-[#1A1A26] p-3 min-w-0">
-                <p className="text-[11px] text-[#84889C] dark:text-[#A1A6BE] font-medium">
+              <div className="rounded-[16px] glass-inset p-3 min-w-0">
+                <p className="text-[11px] text-[#7C849E] dark:text-[#6E6E73] font-medium">
                   Syllabus
                 </p>
-                <p className="text-[12.5px] font-bold text-[#0E0E12] dark:text-[#F4F5FA] mt-0.5 truncate">
+                <p className="text-[12.5px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] mt-0.5 truncate">
                   {stripUnwantedBracketMarkers(msg.syllabusTag || focusSubject)}
                 </p>
               </div>
@@ -254,8 +273,8 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
           )}
 
           {msg.revisionNote && (
-            <div className="rounded-[16px] bg-[#EBF4FF] dark:bg-sky-500/15 p-3 min-w-0">
-              <p className="text-[11px] font-bold text-[#1E7BFF] dark:text-[#5BB4FF]">
+            <div className="rounded-[16px] bg-blue-500/[0.08] dark:bg-[#2997FF]/[0.12] border border-blue-500/15 dark:border-[#2997FF]/25 p-3 min-w-0">
+              <p className="text-[11px] font-bold text-[#2563EB] dark:text-[#2997FF]">
                 Short Revision
               </p>
               <MathMarkdown
@@ -266,7 +285,58 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
             </div>
           )}
 
-          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-black/[0.05] dark:border-white/[0.08] min-h-[46px]">
+          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-black/[0.05] dark:border-white/[0.08] min-h-[42px]">
+            <button
+              type="button"
+              onClick={() => onCopy(msg.id, msg.content)}
+              className="h-8 px-2.5 rounded-full glass-inset text-[11px] font-semibold text-[#0E0E12] dark:text-[#F5F5F7] inline-flex items-center gap-1 whitespace-nowrap ui-press"
+            >
+              {isCopied ? (
+                <>
+                  <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                  Copied
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3 h-3 text-[#4E5468] dark:text-[#A1A1A6]" />
+                  Copy
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              disabled={sending}
+              onClick={() => onRegenerate(msg.id)}
+              className="h-8 px-2.5 rounded-full glass-inset text-[11px] font-semibold text-[#0E0E12] dark:text-[#F5F5F7] inline-flex items-center gap-1 whitespace-nowrap disabled:opacity-40 ui-press"
+            >
+              <RotateCcw className="w-3 h-3 text-[#4E5468] dark:text-[#A1A1A6]" />
+              Regenerate
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onToggleSpeak(msg.id, msg.content)}
+              aria-label={isSpeaking ? 'Stop read aloud' : 'Read aloud'}
+              className={`h-8 px-2.5 rounded-full glass-inset text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap ui-press ${
+                isSpeaking
+                  ? 'text-[#2563EB] dark:text-[#2997FF] border-blue-500/30 dark:border-[#2997FF]/35'
+                  : 'text-[#0E0E12] dark:text-[#F5F5F7]'
+              }`}
+            >
+              {isSpeaking ? (
+                <>
+                  <VolumeX className="w-3 h-3" />
+                  Stop
+                </>
+              ) : (
+                <>
+                  <Volume2 className="w-3 h-3 text-[#4E5468] dark:text-[#A1A1A6]" />
+                  Read
+                </>
+              )}
+            </button>
+
             <button
               type="button"
               onClick={() => {
@@ -285,12 +355,12 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
                   createdAt: new Date().toISOString(),
                   updatedAt: new Date().toISOString(),
                 });
-                onToast('Note Saved');
+                onToast('Saved to Vault');
               }}
-              className="h-9 px-3 rounded-full bg-[#F4F5FA] dark:bg-white/[0.08] hover:bg-[#EBF4FF] dark:hover:bg-white/[0.14] text-[11.5px] font-semibold text-[#0E0E12] dark:text-[#F4F5FA] inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="h-8 px-2.5 rounded-full glass-inset text-[11px] font-semibold text-[#0E0E12] dark:text-[#F5F5F7] inline-flex items-center gap-1 whitespace-nowrap ui-press"
             >
-              <BookMarked className="w-3.5 h-3.5 text-[#1E7BFF] dark:text-[#5BB4FF]" />
-              Save Note
+              <BookMarked className="w-3 h-3 text-[#2563EB] dark:text-[#2997FF]" />
+              Vault
             </button>
 
             {msg.trapAlert && (
@@ -310,9 +380,9 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
                   });
                   onToast('Trap Saved');
                 }}
-                className="h-9 px-3 rounded-full bg-[#FCECF4] dark:bg-rose-500/15 text-[11.5px] font-semibold text-[#9F1764] dark:text-rose-300 inline-flex items-center gap-1.5 whitespace-nowrap"
+                className="h-8 px-2.5 rounded-full bg-rose-500/10 dark:bg-rose-500/15 text-[11px] font-semibold text-rose-700 dark:text-rose-300 inline-flex items-center gap-1 whitespace-nowrap ui-press"
               >
-                <AlertTriangle className="w-3.5 h-3.5" />
+                <AlertTriangle className="w-3 h-3" />
                 Save Trap
               </button>
             )}
@@ -330,23 +400,10 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
                 onGenerateTopicTest(msg.syllabusTag || focusSubject);
                 onToast('Starting 5-Q topic test...');
               }}
-              className="h-9 px-3 rounded-full bg-[#ECECFD] dark:bg-indigo-500/15 text-[11.5px] font-semibold text-[#3A42F8] dark:text-indigo-300 inline-flex items-center gap-1.5 whitespace-nowrap ui-press"
+              className="h-8 px-2.5 rounded-full bg-blue-500/10 dark:bg-[#2997FF]/15 text-[11px] font-semibold text-[#2563EB] dark:text-[#2997FF] inline-flex items-center gap-1 whitespace-nowrap ui-press"
             >
-              <Zap className="w-3.5 h-3.5" />
-              Make 5-Q Test
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                onSendPrompt(
-                  `I didn't fully grasp that explanation. Please re-explain "${msg.syllabusTag || 'this concept'}" with a completely different everyday analogy and simpler first-principles steps.`
-                )
-              }
-              className="h-9 px-3 rounded-full bg-[#F4F5FA] dark:bg-white/[0.08] text-[11.5px] font-semibold text-[#2B2D38] dark:text-[#CBD0E3] inline-flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              Different Analogy
+              <Zap className="w-3 h-3" />
+              Make Test
             </button>
 
             {!isStreaming &&
@@ -360,44 +417,39 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
                       msg.syllabusTag || focusSubject
                     )
                   }
-                  className="h-9 px-3 rounded-full bg-[#EBF4FF] dark:bg-sky-500/15 hover:bg-[#3A42F8] hover:text-white text-[#2648B8] dark:text-sky-300 text-[11.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ui-press"
+                  className="h-8 px-2.5 rounded-full bg-sky-500/12 dark:bg-[#2997FF]/20 hover:bg-[#2563EB] hover:text-white text-[#2563EB] dark:text-[#2997FF] text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap transition-colors ui-press"
                 >
-                  <Terminal className="w-3.5 h-3.5" />
+                  <Terminal className="w-3 h-3" />
                   Trace Code
                 </button>
               )}
           </div>
 
-          {isLatestBotWithAuto && (
-            <div className="flex flex-wrap items-center gap-2 pt-1.5 min-h-[44px]">
-              {[
-                {
-                  label: 'Explain Simpler',
-                  tone: 'bg-[#EBF4FF] dark:bg-sky-500/15 text-[#2648B8] dark:text-sky-300',
-                  prompt:
-                    'Explain this exact question much more simply from fundamentals using an everyday analogy and zero skipped steps.',
-                },
-                {
-                  label: 'Shortcut / Formula Only',
-                  tone: 'bg-[#ECECFD] dark:bg-indigo-500/15 text-[#3A42F8] dark:text-indigo-300',
-                  prompt:
-                    'Give ONLY the fastest exam-hall shortcut, core KaTeX formula, and edge-case check for this question.',
-                },
-                {
-                  label: 'Give 1 Similar Practice Q',
-                  tone: 'bg-[#FCECF4] dark:bg-rose-500/15 text-[#9F1764] dark:text-rose-300',
-                  prompt:
-                    'Create 1 similar GATE-level practice question testing this exact concept and trap (wait for my answer before showing the solution).',
-                },
-              ].map((chip) => (
+          {!isStreaming && !sending && isLastAssistant && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              {(isLatestBotWithAuto
+                ? [
+                    'Explain this exact question much more simply from fundamentals',
+                    'Give ONLY the fastest exam-hall shortcut and core formula',
+                  ]
+                : hasCodeSnippet(msg.content)
+                  ? [
+                      'Trace edge cases & C undefined behavior on this code',
+                      'Summarize in a shorter 2-line exam shortcut',
+                    ]
+                  : [
+                      'Give me a 2-mark trap question on this',
+                      'Explain with a shorter shortcut',
+                    ]
+              ).map((followUp) => (
                 <button
-                  key={chip.label}
+                  key={followUp}
                   type="button"
                   disabled={sending}
-                  onClick={() => onSendPrompt(chip.prompt)}
-                  className={`h-9 px-3 rounded-full text-[11.5px] font-bold whitespace-nowrap ${chip.tone}`}
+                  onClick={() => onSendPrompt(followUp)}
+                  className="h-8 px-3 rounded-full glass-pill text-[11.5px] font-semibold text-[#0E0E12] dark:text-[#F5F5F7] whitespace-nowrap ui-press"
                 >
-                  {chip.label}
+                  {followUp}
                 </button>
               ))}
             </div>
@@ -436,15 +488,18 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
     saveAndUpdateNote: onSaveNote,
     removeSkill,
     sendAiChatMessage,
+    stopAiChatStream,
   } = useBackgroundJobs();
 
   const [input, setInput] = useState('');
   const [activeSkillId, setActiveSkillId] = useState<string>(
     pendingSkillId || skills[0]?.id || 'air10-academy'
   );
+  const [chatMode, setChatMode] = useState<AiChatMode>('air10');
+  const [modePopoverOpen, setModePopoverOpen] = useState(false);
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [imageDataUrls, setImageDataUrls] = useState<string[]>([]);
   const [compressingImages, setCompressingImages] = useState(false);
-  const [listening, setListening] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [modeSheetOpen, setModeSheetOpen] = useState(false);
   const [localErrorMsg, setLocalErrorMsg] = useState<string | null>(null);
@@ -474,14 +529,25 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
   const streamingThinking = threadStream?.streamingThinking || '';
   const errorMsg = localErrorMsg || threadStream?.errorMsg || null;
   const activeReasoning: ReasoningLevel = profile.reasoningLevel || 'low';
+  const mappedReasoningEffort: SubqReasoningEffort =
+    activeReasoning === 'max'
+      ? 'high'
+      : activeReasoning === 'high'
+        ? 'medium'
+        : 'low';
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const isNearBottomRef = useRef<boolean>(true);
-  const recRef = useRef<BrowserSpeechRec | null>(null);
   const processedRequestIdRef = useRef<string | null>(null);
   const keyboardOpen = useKeyboardOpen();
+  const { speakingId, toggleSpeak, stopSpeaking } = useReadAloud(
+    useCallback(
+      (msg: string) => pushGlobalToast(msg, 'error'),
+      [pushGlobalToast]
+    )
+  );
 
   useEffect(() => {
     const activeThread = threads.find((t) => t.id === activeThreadId);
@@ -533,6 +599,8 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
       subjectOverride: pendingQuestion.subject,
       isAutoQuestion: true,
       activateThread: true,
+      reasoningEffort: mappedReasoningEffort,
+      chatMode,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingQuestion]);
@@ -604,53 +672,18 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
     }
   };
 
-  const toggleVoice = () => {
-    if (listening) {
-      recRef.current?.stop();
-      setListening(false);
-      return;
-    }
-
-    const win = window as unknown as {
-      SpeechRecognition?: new () => BrowserSpeechRec;
-      webkitSpeechRecognition?: new () => BrowserSpeechRec;
-    };
-    const SR = win.SpeechRecognition || win.webkitSpeechRecognition;
-    if (!SR) {
-      setLocalErrorMsg('Voice input is not supported in this browser.');
-      return;
-    }
-    const rec = new SR();
-    rec.lang = profile.language === 'Hinglish' ? 'en-IN' : 'en-US';
-    rec.interimResults = false;
-    rec.maxAlternatives = 1;
-    rec.onresult = (evt) => {
-      const text = evt.results?.[0]?.[0]?.transcript || '';
-      if (text) setInput((prev) => (prev ? `${prev} ${text}` : text));
-    };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
-    recRef.current = rec;
-    setListening(true);
-    rec.start();
-  };
-
-  const cancelVoice = useCallback(() => {
-    try {
-      recRef.current?.stop();
-    } catch {
-      // ignore
-    }
-    setListening(false);
-  }, []);
-
   const cycleReasoningDepth = useCallback(() => {
     const order: ReasoningLevel[] = ['low', 'high', 'max'];
     const idx = order.indexOf(activeReasoning);
     const next = order[(idx + 1) % order.length];
     onUpdateProfile({ ...profile, reasoningLevel: next });
-    const label = next === 'low' ? 'Fast' : next === 'high' ? 'Deep' : 'Max';
-    pushGlobalToast(`AI Depth: ${label}`, 'info');
+    const msg =
+      next === 'high'
+        ? 'Deep Think enabled — step-by-step reasoning'
+        : next === 'max'
+          ? 'Max Proof enabled — exhaustive IIT verification'
+          : 'Fast mode enabled — quick direct answers';
+    pushGlobalToast(msg, 'info');
   }, [activeReasoning, onUpdateProfile, profile, pushGlobalToast]);
 
   const sendMessage = useCallback(
@@ -659,6 +692,8 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
       if (!text && imageDataUrls.length === 0) return;
       if (sending || compressingImages) return;
 
+      stopSpeaking();
+      setModePopoverOpen(false);
       isNearBottomRef.current = true;
       setLocalErrorMsg(null);
       const attached = overrideText ? [] : [...imageDataUrls];
@@ -673,19 +708,124 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
         activeSkill,
         threadId: activeThreadId,
         baseMessages: messages,
+        reasoningEffort: mappedReasoningEffort,
+        chatMode,
       });
     },
     [
       activeSkill,
       activeThreadId,
+      chatMode,
       compressingImages,
       imageDataUrls,
       input,
+      mappedReasoningEffort,
       messages,
       sendAiChatMessage,
       sending,
+      stopSpeaking,
     ]
   );
+
+  const handleCopyMessage = useCallback(
+    async (msgId: string, content: string) => {
+      try {
+        await navigator.clipboard.writeText(
+          stripUnwantedBracketMarkers(content)
+        );
+        setCopiedMsgId(msgId);
+        pushGlobalToast('Copied to clipboard', 'success');
+        window.setTimeout(() => {
+          setCopiedMsgId((prev) => (prev === msgId ? null : prev));
+        }, 1600);
+      } catch {
+        pushGlobalToast('Could not copy automatically', 'error');
+      }
+    },
+    [pushGlobalToast]
+  );
+
+  const handleRegenerate = useCallback(
+    async (assistantMsgId: string) => {
+      if (sending) return;
+      const idx = messages.findIndex((m) => m.id === assistantMsgId);
+      if (idx < 0) return;
+      let userIdx = -1;
+      for (let i = idx - 1; i >= 0; i--) {
+        if (messages[i]?.role === 'user') {
+          userIdx = i;
+          break;
+        }
+      }
+      if (userIdx < 0) return;
+      const userTurn = messages[userIdx];
+      const baseSlice = messages.slice(0, idx);
+      const imgs =
+        userTurn.imageDataUrls && userTurn.imageDataUrls.length > 0
+          ? userTurn.imageDataUrls
+          : userTurn.imageDataUrl
+            ? [userTurn.imageDataUrl]
+            : [];
+
+      stopSpeaking();
+      isNearBottomRef.current = true;
+      await sendAiChatMessage({
+        userText: userTurn.content,
+        images: imgs,
+        activeSkill,
+        threadId: activeThreadId,
+        baseMessages: baseSlice,
+        sourceLabel: userTurn.sourceLabel,
+        isAutoQuestion: userTurn.isAutoQuestion,
+        skipUserMessage: true,
+        replaceAssistantId: assistantMsgId,
+        reasoningEffort: mappedReasoningEffort,
+        chatMode,
+      });
+    },
+    [
+      activeSkill,
+      activeThreadId,
+      chatMode,
+      mappedReasoningEffort,
+      messages,
+      sendAiChatMessage,
+      sending,
+      stopSpeaking,
+    ]
+  );
+
+  const {
+    listening,
+    speechActive,
+    liveTranscript,
+    startListening,
+    cancelListening,
+    stopAndKeep,
+    stopAndSend,
+  } = useVoiceInput({
+    lang: 'en-IN',
+    onKeepTranscript: useCallback((captured: string) => {
+      setInput((prev) =>
+        prev.trim() ? `${prev.trim()} ${captured}` : captured
+      );
+      window.setTimeout(() => {
+        textareaRef.current?.focus();
+      }, 40);
+    }, []),
+    onSendTranscript: useCallback(
+      (captured: string) => {
+        void sendMessage(captured);
+      },
+      [sendMessage]
+    ),
+    onError: useCallback(
+      (errText: string) => {
+        pushGlobalToast(errText, 'error');
+      },
+      [pushGlobalToast]
+    ),
+  });
 
   const activeStreamingId = sending ? `streaming-${activeThreadId}` : null;
   const formattedStreamingMarkdown = useMemo(
@@ -778,11 +918,15 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
         ? 'Deep'
         : 'Fast';
 
-  const air10ShortLabel = (() => {
-    const raw = activeSkill?.name || 'AIR 10';
-    if (raw.includes('AIR 10')) return 'AIR 10';
-    return raw.length > 13 ? `${raw.slice(0, 11)}…` : raw;
-  })();
+  const air10ModeLabel =
+    CHAT_MODE_OPTIONS.find((m) => m.id === chatMode)?.label || 'AIR 10';
+
+  const lastAssistantIdx = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i]?.role === 'assistant') return i;
+    }
+    return -1;
+  }, [messages]);
 
   const handleStarterTestClick = () => {
     try {
@@ -799,13 +943,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
   };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col relative max-w-full min-w-0 bg-gradient-to-b from-[#F4F7FF] via-[#F7F6FF] to-[#FAF3F8] dark:bg-none dark:bg-[#08080C]">
-      {/* Subtle Cobalt Ambient Glow */}
-      <div
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_14%,rgba(59,130,246,0.10),transparent_60%)] dark:bg-[radial-gradient(ellipse_at_50%_14%,rgba(30,123,255,0.16),transparent_60%)]"
-        aria-hidden="true"
-      />
-
+    <div className="flex-1 min-h-0 flex flex-col relative max-w-full min-w-0 bg-transparent">
       {/* Floating Minimal Top Bar */}
       <header className="relative z-10 px-4 pt-2 pb-2 space-y-2 shrink-0 min-w-0">
         <div className="flex items-center justify-between gap-2">
@@ -814,7 +952,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
             type="button"
             onClick={() => setHistoryOpen(true)}
             aria-label="Chat history"
-            className="w-10 h-10 rounded-full bg-white/85 dark:bg-[#14141F]/90 backdrop-blur-md border border-black/[0.06] dark:border-white/[0.10] shadow-sm flex items-center justify-center text-[#0E0E12] dark:text-[#F4F5FA] shrink-0 ui-press"
+            className="w-10 h-10 rounded-full glass-pill flex items-center justify-center text-[#0E0E12] dark:text-[#F5F5F7] shrink-0 ui-press"
           >
             <History className="w-4 h-4" />
           </button>
@@ -823,31 +961,35 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
           <button
             type="button"
             onClick={() => setModeSheetOpen(true)}
-            className="h-10 px-3 rounded-full bg-white/88 dark:bg-[#14141F]/92 backdrop-blur-md border border-black/[0.06] dark:border-white/[0.10] shadow-sm inline-flex items-center gap-2 min-w-0 max-w-[60%] ui-press"
+            className="h-10 px-3 rounded-full glass-pill inline-flex items-center gap-2 min-w-0 max-w-[60%] ui-press"
           >
             <BlueParticleOrb
               size={18}
               state={sending ? 'thinking' : listening ? 'listening' : 'idle'}
             />
-            <span className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F4F5FA] truncate">
+            <span className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] truncate">
               ApnaNil AI
             </span>
-            <span className="text-[11px] text-[#84889C] dark:text-[#6E738D]">
+            <span className="text-[11px] text-[#7C849E] dark:text-[#6E6E73]">
               •
             </span>
-            <span className="text-[12px] font-semibold text-[#5C6075] dark:text-[#A1A6BE] shrink-0">
+            <span className="text-[12px] font-semibold text-[#4E5468] dark:text-[#A1A1A6] shrink-0">
               {depthLabel}
             </span>
-            <ChevronDown className="w-3.5 h-3.5 text-[#84889C] dark:text-[#A1A6BE] shrink-0" />
+            <ChevronDown className="w-3.5 h-3.5 text-[#7C849E] dark:text-[#A1A1A6] shrink-0" />
           </button>
 
           {/* Right: Circular Glass New Chat (+) & Settings Buttons */}
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={onNewThread}
+              onClick={() => {
+                cancelListening();
+                stopSpeaking();
+                onNewThread();
+              }}
               aria-label="New chat thread"
-              className="w-10 h-10 rounded-full bg-white/85 dark:bg-[#14141F]/90 backdrop-blur-md border border-black/[0.06] dark:border-white/[0.10] shadow-sm flex items-center justify-center text-[#0E0E12] dark:text-[#F4F5FA] ui-press"
+              className="w-10 h-10 rounded-full glass-pill flex items-center justify-center text-[#0E0E12] dark:text-[#F5F5F7] ui-press"
             >
               <Plus className="w-4 h-4" />
             </button>
@@ -856,7 +998,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
               type="button"
               onClick={onOpenPersonalization}
               aria-label="Personalization settings"
-              className="w-10 h-10 rounded-full bg-white/85 dark:bg-[#14141F]/90 backdrop-blur-md border border-black/[0.06] dark:border-white/[0.10] shadow-sm flex items-center justify-center text-[#0E0E12] dark:text-[#F4F5FA] ui-press"
+              className="w-10 h-10 rounded-full glass-pill flex items-center justify-center text-[#0E0E12] dark:text-[#F5F5F7] ui-press"
             >
               <Settings className="w-4 h-4" />
             </button>
@@ -868,7 +1010,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
             <button
               type="button"
               onClick={() => onReturnFromAi(activeReturnTarget)}
-              className="h-8 px-3 rounded-full bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[11.5px] font-semibold inline-flex items-center gap-1 shadow-sm ui-press"
+              className="h-8 px-3 rounded-full bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[11.5px] font-semibold inline-flex items-center gap-1 shadow-sm ui-press"
             >
               <ChevronLeft className="w-3.5 h-3.5" />
               {activeReturnTarget.reviewTestId
@@ -896,13 +1038,13 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
               floating
               fallbackState="idle"
             />
-            <h2 className="text-[24px] font-extrabold tracking-tight text-[#0E0E12] dark:text-[#F4F5FA] leading-tight mt-4">
+            <h2 className="text-[24px] font-extrabold tracking-tight text-[#0E0E12] dark:text-[#F5F5F7] leading-tight mt-4">
               Hello!
             </h2>
-            <p className="text-[20px] sm:text-[22px] font-extrabold tracking-tight text-[#0E0E12] dark:text-[#F4F5FA] leading-snug mt-0.5">
+            <p className="text-[20px] sm:text-[22px] font-extrabold tracking-tight text-[#0E0E12] dark:text-[#F5F5F7] leading-snug mt-0.5">
               Let&apos;s crack GATE 2027 today!
             </p>
-            <p className="text-[13px] font-medium text-[#5C6075] dark:text-[#A1A6BE] mt-1.5 max-w-[280px]">
+            <p className="text-[13px] font-medium text-[#4E5468] dark:text-[#A1A1A6] mt-1.5 max-w-[280px]">
               How can ApnaNil help you right now?
             </p>
           </div>
@@ -919,12 +1061,18 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                 msg={msg}
                 focusSubject={profile.focusSubject}
                 diagramMode={profile.diagramMode}
+                isLastAssistant={msgIdx === lastAssistantIdx}
                 isLatestBotWithAuto={isLatestBotWithAuto}
                 isThinkingExpanded={Boolean(expandedThinkingIds[msg.id])}
                 isStreaming={msg.id === activeStreamingId}
+                isSpeaking={speakingId === msg.id}
+                isCopied={copiedMsgId === msg.id}
                 thoughtDurationSec={thoughtDurationByMsgId[msg.id]}
                 sending={sending}
                 onToggleThinking={handleToggleThinking}
+                onCopy={handleCopyMessage}
+                onRegenerate={handleRegenerate}
+                onToggleSpeak={toggleSpeak}
                 onSaveNote={onSaveNote}
                 onGenerateTopicTest={onGenerateTopicTest}
                 onSendPrompt={sendMessage}
@@ -950,31 +1098,37 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                 <div className="w-full max-w-[400px] space-y-2.5">
                   <div className="flex items-center gap-2 px-1">
                     <BlueParticleOrb size={20} state="thinking" />
-                    <span className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F4F5FA] tabular-nums">
-                      ApnaNil Savant • Thinking for {thinkingSeconds}s
+                    <span className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] tabular-nums">
+                      ApnaNil Savant •{' '}
+                      {depthLabel === 'Deep'
+                        ? 'Deep Thinking'
+                        : depthLabel === 'Max'
+                          ? 'Max Proof'
+                          : 'Thinking'}{' '}
+                      · {thinkingSeconds}s
                     </span>
                   </div>
 
-                  {/* Frosted Blue-Lavender Reasoning Step Card */}
-                  <div className="rounded-[20px] bg-[#EBF2FF]/85 dark:bg-[#12162A]/92 backdrop-blur-md border border-[#1E7BFF]/15 dark:border-[#5BB4FF]/20 p-3.5 space-y-2 shadow-[0_6px_22px_rgba(37,99,235,0.08)] dark:shadow-none">
-                    <div className="flex items-center gap-2 text-[12.5px] font-medium text-[#2B2D38] dark:text-[#D9DEF0]">
-                      <Check className="w-3.5 h-3.5 text-[#1E7BFF] dark:text-[#5BB4FF] shrink-0" />
+                  {/* Frosted Watery Liquid-Glass Step Card */}
+                  <div className="glass-card !rounded-[20px] p-3.5 space-y-2">
+                    <div className="flex items-center gap-2 text-[12.5px] font-medium text-[#0E0E12] dark:text-[#F5F5F7]">
+                      <Check className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#2997FF] shrink-0" />
                       <span>Loaded weak subjects &amp; memory</span>
                     </div>
-                    <div className="flex items-center gap-2 text-[12.5px] font-medium text-[#2B2D38] dark:text-[#D9DEF0]">
+                    <div className="flex items-center gap-2 text-[12.5px] font-medium text-[#0E0E12] dark:text-[#F5F5F7]">
                       {thinkingSeconds >= 1 || Boolean(streamingThinking) ? (
-                        <Check className="w-3.5 h-3.5 text-[#1E7BFF] dark:text-[#5BB4FF] shrink-0" />
+                        <Check className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#2997FF] shrink-0" />
                       ) : (
                         <span
-                          className="w-3.5 h-3.5 rounded-full border-2 border-[#1E7BFF]/30 border-t-[#1E7BFF] dark:border-[#5BB4FF]/30 dark:border-t-[#5BB4FF] animate-spin shrink-0"
+                          className="w-3.5 h-3.5 rounded-full border-2 border-[#2563EB]/30 border-t-[#2563EB] dark:border-[#2997FF]/30 dark:border-t-[#2997FF] animate-spin shrink-0"
                           aria-hidden="true"
                         />
                       )}
                       <span>Applying IITM 2027 &amp; calculator rules</span>
                     </div>
-                    <div className="flex items-center gap-2 text-[12.5px] font-semibold text-[#0E0E12] dark:text-[#F4F5FA]">
+                    <div className="flex items-center gap-2 text-[12.5px] font-semibold text-[#0E0E12] dark:text-[#F5F5F7]">
                       <span
-                        className="w-3.5 h-3.5 rounded-full border-2 border-[#1E7BFF]/30 border-t-[#1E7BFF] dark:border-[#5BB4FF]/30 dark:border-t-[#5BB4FF] animate-spin shrink-0"
+                        className="w-3.5 h-3.5 rounded-full border-2 border-[#2563EB]/30 border-t-[#2563EB] dark:border-[#2997FF]/30 dark:border-t-[#2997FF] animate-spin shrink-0"
                         aria-hidden="true"
                       />
                       <span>
@@ -983,20 +1137,26 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                           : 'Reasoning through GATE logic...'}
                       </span>
                     </div>
+
+                    {streamingThinking.trim().length > 0 && (
+                      <p className="text-[11px] font-mono leading-relaxed text-[#4E5468] dark:text-[#A1A1A6] line-clamp-2 pt-1.5 border-t border-black/[0.06] dark:border-white/[0.08]">
+                        {streamingThinking.trim().slice(-200)}
+                      </p>
+                    )}
                   </div>
                 </div>
               </motion.div>
             ) : (
-              <div className="swiss-card p-4 sm:p-5 space-y-2.5 min-w-0">
-                <div className="rounded-[16px] bg-[#F2F5FF] dark:bg-[#171928] border border-[#1E7BFF]/12 dark:border-white/[0.08] overflow-hidden">
+              <div className="glass-card p-4 sm:p-5 space-y-2.5 min-w-0">
+                <div className="rounded-[16px] glass-inset overflow-hidden">
                   <button
                     type="button"
                     onClick={() => setStreamingThoughtOpen((v) => !v)}
-                    className="w-full px-3 py-1.5 flex items-center justify-between text-[11.5px] font-bold text-[#2648B8] dark:text-[#7EC4FF]"
+                    className="w-full px-3 py-1.5 flex items-center justify-between text-[11.5px] font-bold text-[#2563EB] dark:text-[#2997FF]"
                   >
                     <span className="inline-flex items-center gap-1.5 tabular-nums">
                       <BlueParticleOrb size={16} state="thinking" />
-                      Thought for {lockedThoughtSec || 1}s
+                      Thought for {lockedThoughtSec || 1}s ({depthLabel})
                     </span>
                     <ChevronDown
                       className={`w-3.5 h-3.5 transition-transform ${
@@ -1005,7 +1165,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                     />
                   </button>
                   {streamingThoughtOpen && (
-                    <div className="px-3 pb-3 max-h-36 overflow-y-auto text-[11px] leading-relaxed text-[#52566B] dark:text-[#A1A6BE] font-mono whitespace-pre-wrap border-t border-black/[0.04] dark:border-white/[0.06] pt-2">
+                    <div className="px-3 pb-3 max-h-36 overflow-y-auto text-[11px] leading-relaxed text-[#4E5468] dark:text-[#A1A1A6] font-mono whitespace-pre-wrap border-t border-black/[0.05] dark:border-white/[0.08] pt-2">
                       {streamingThinking ||
                         'Applied IIT Madras 2027 rigor and GATE virtual calculator checks.'}
                     </div>
@@ -1021,18 +1181,18 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
         )}
 
         {errorMsg && (
-          <div className="rounded-[18px] bg-[#FCECF4] dark:bg-rose-500/15 border border-[#EA36A5]/25 dark:border-rose-400/25 px-4 py-2.5 text-[12.5px] font-medium text-[#9F1764] dark:text-rose-300">
+          <div className="rounded-[18px] bg-rose-500/10 dark:bg-rose-500/15 border border-rose-500/25 px-4 py-2.5 text-[12.5px] font-medium text-rose-700 dark:text-rose-300">
             {errorMsg}
           </div>
         )}
       </div>
 
-      {/* Bottom Floating Dock: Starter Chips (empty chat) + Floating Glass Composer */}
+      {/* Bottom Floating Dock: Starter Chips + Mode Popover + Floating Glass Composer */}
       <div
-        className={`relative z-20 shrink-0 bg-gradient-to-t from-[#FAF3F8]/95 via-[#FAF3F8]/80 to-transparent dark:from-[#08080C]/95 dark:via-[#08080C]/80 dark:to-transparent px-3 pt-1 ${
+        className={`relative z-20 shrink-0 px-3 pt-1 ${
           keyboardOpen
             ? 'pb-2'
-            : 'pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-3'
+            : 'pb-[calc(5.6rem+env(safe-area-inset-bottom))] md:pb-3'
         } min-w-0 space-y-2`}
       >
         {/* Horizontal Starter Chips (only when chat empty & not listening) */}
@@ -1045,9 +1205,9 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                   "Start Today's Session: check my weak subjects, set today's objective, and teach the highest-priority concept step-by-step."
                 )
               }
-              className="h-9 px-3.5 rounded-full bg-white/90 dark:bg-[#14141F]/92 backdrop-blur-md border border-black/[0.06] dark:border-white/[0.10] shadow-sm text-[12px] font-semibold text-[#0E0E12] dark:text-[#F4F5FA] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ui-press"
+              className="h-9 px-3.5 rounded-full glass-pill text-[12px] font-semibold text-[#0E0E12] dark:text-[#F5F5F7] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ui-press"
             >
-              <Sparkles className="w-3.5 h-3.5 text-[#1E7BFF] dark:text-[#5BB4FF]" />
+              <Sparkles className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#2997FF]" />
               Start Today&apos;s Session
             </button>
             <button
@@ -1057,7 +1217,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                   'Quiz me with 1 GATE 2-mark question from my weakest subject right now and wait for my answer.'
                 )
               }
-              className="h-9 px-3.5 rounded-full bg-white/90 dark:bg-[#14141F]/92 backdrop-blur-md border border-black/[0.06] dark:border-white/[0.10] shadow-sm text-[12px] font-semibold text-[#0E0E12] dark:text-[#F4F5FA] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ui-press"
+              className="h-9 px-3.5 rounded-full glass-pill text-[12px] font-semibold text-[#0E0E12] dark:text-[#F5F5F7] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ui-press"
             >
               <Target className="w-3.5 h-3.5 text-[#EA36A5]" />
               Drill Weak Subjects
@@ -1069,7 +1229,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                   'Help me fix my recent wrong answers and GATE traps step-by-step using my stored history and Vault mistakes.'
                 )
               }
-              className="h-9 px-3.5 rounded-full bg-white/90 dark:bg-[#14141F]/92 backdrop-blur-md border border-black/[0.06] dark:border-white/[0.10] shadow-sm text-[12px] font-semibold text-[#0E0E12] dark:text-[#F4F5FA] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ui-press"
+              className="h-9 px-3.5 rounded-full glass-pill text-[12px] font-semibold text-[#0E0E12] dark:text-[#F5F5F7] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ui-press"
             >
               <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
               Fix My Mistakes
@@ -1077,7 +1237,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
             <button
               type="button"
               onClick={handleStarterTestClick}
-              className="h-9 px-3.5 rounded-full bg-white/90 dark:bg-[#14141F]/92 backdrop-blur-md border border-black/[0.06] dark:border-white/[0.10] shadow-sm text-[12px] font-semibold text-[#0E0E12] dark:text-[#F4F5FA] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ui-press"
+              className="h-9 px-3.5 rounded-full glass-pill text-[12px] font-semibold text-[#0E0E12] dark:text-[#F5F5F7] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ui-press"
             >
               <FileCheck2 className="w-3.5 h-3.5 text-emerald-500" />
               Create 5-Q Test
@@ -1085,12 +1245,72 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
           </div>
         )}
 
-        {/* Floating Glass Composer Card */}
-        <div className="rounded-[26px] bg-white/92 dark:bg-[#14141F]/92 backdrop-blur-xl border border-white/90 dark:border-white/[0.10] shadow-[0_8px_30px_rgba(37,99,235,0.10)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.5)] px-3.5 pt-2.5 pb-2.5 min-w-0">
+        {/* Compact AIR 10 Study Modes Popover */}
+        <AnimatePresence>
+          {modePopoverOpen && !listening && (
+            <>
+              <div
+                className="fixed inset-0 z-20"
+                onClick={() => setModePopoverOpen(false)}
+                aria-hidden="true"
+              />
+              <motion.div
+                initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 4, scale: 0.97 }}
+                transition={{ duration: 0.14 }}
+                className="relative z-30 w-full max-w-[290px] rounded-[22px] glass-pill p-2 space-y-1 shadow-lg"
+              >
+                {CHAT_MODE_OPTIONS.map((m) => {
+                  const active = chatMode === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        setChatMode(m.id);
+                        setModePopoverOpen(false);
+                        pushGlobalToast(`${m.label} mode enabled`, 'info');
+                      }}
+                      className={`w-full px-3 py-2 rounded-[14px] text-left flex items-center justify-between gap-2 transition-colors ${
+                        active
+                          ? 'bg-blue-500/12 dark:bg-[#2997FF]/20 text-[#2563EB] dark:text-[#2997FF]'
+                          : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-[#0E0E12] dark:text-[#F5F5F7]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-[12.5px] font-bold leading-tight">
+                          {m.label}
+                        </p>
+                        <p className="text-[11px] text-[#4E5468] dark:text-[#A1A1A6] truncate">
+                          {m.desc}
+                        </p>
+                      </div>
+                      {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModePopoverOpen(false);
+                    setModeSheetOpen(true);
+                  }}
+                  className="w-full px-3 py-1.5 rounded-[12px] text-[11.5px] font-semibold text-[#4E5468] dark:text-[#A1A1A6] hover:text-[#0E0E12] dark:hover:text-[#F5F5F7] text-left border-t border-black/[0.05] dark:border-white/[0.08] mt-1 pt-2"
+                >
+                  Custom Skills &amp; Language...
+                </button>
+              </motion.div>
+            </>
+          )}
+        </AnimatePresence>
+
+        {/* Floating Watery Liquid-Glass Composer Card */}
+        <div className="glass-card !rounded-[26px] px-3.5 pt-2.5 pb-2.5 min-w-0">
           {(imageDataUrls.length > 0 || compressingImages) && !listening && (
             <div className="mb-2 space-y-1.5">
               <div className="flex items-center justify-between text-[11px] font-bold">
-                <span className="px-2.5 py-0.5 rounded-full bg-[#ECECFD] dark:bg-indigo-500/20 text-[#3A42F8] dark:text-indigo-300 tabular-nums">
+                <span className="px-2.5 py-0.5 rounded-full bg-blue-500/12 dark:bg-[#2997FF]/18 text-[#2563EB] dark:text-[#2997FF] tabular-nums">
                   {compressingImages
                     ? 'Compressing images...'
                     : `${imageDataUrls.length} / ${MAX_CHAT_IMAGES} images`}
@@ -1099,7 +1319,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setImageDataUrls([])}
-                    className="text-[#84889C] hover:text-[#9F1764] dark:text-[#A1A6BE]"
+                    className="text-[#4E5468] hover:text-rose-600 dark:text-[#A1A1A6]"
                   >
                     Clear all
                   </button>
@@ -1123,7 +1343,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                           )
                         }
                         aria-label={`Remove image ${idx + 1}`}
-                        className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] flex items-center justify-center shadow"
+                        className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] flex items-center justify-center shadow"
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -1144,57 +1364,78 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
           />
 
           {listening ? (
-            /* Active Voice Listening Bar */
-            <div className="flex items-center justify-between gap-3 py-1.5">
-              <button
-                type="button"
-                onClick={cancelVoice}
-                aria-label="Cancel voice input"
-                className="shrink-0 w-9 h-9 rounded-full bg-[#F4F5FA] dark:bg-white/[0.08] text-[#0E0E12] dark:text-[#F4F5FA] flex items-center justify-center ui-press"
-              >
-                <X className="w-4 h-4" />
-              </button>
-
-              <div className="flex-1 min-w-0 flex items-center justify-center gap-2.5">
+            /* Live Interactive Voice Listening Bar */
+            <div className="space-y-2 py-0.5">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <BlueParticleOrb size={22} state="listening" />
-                <span className="text-[13px] font-semibold text-[#0E0E12] dark:text-[#F4F5FA] truncate">
-                  ApnaNil is listening...
-                </span>
-                <span className="flex items-center gap-0.5 h-5 shrink-0" aria-hidden="true">
+                <div className="flex-1 min-w-0">
+                  <p className="text-[13.5px] font-medium text-[#0E0E12] dark:text-[#F5F5F7] leading-snug line-clamp-2 break-words">
+                    {liveTranscript || 'ApnaNil is listening...'}
+                  </p>
+                </div>
+                <span
+                  className="flex items-center gap-0.5 h-5 shrink-0"
+                  aria-hidden="true"
+                >
                   {[0.5, 0.9, 0.65, 1.0, 0.55].map((scale, idx) => (
                     <motion.span
                       key={idx}
                       animate={{
-                        height: [
-                          `${Math.round(6 * scale)}px`,
-                          `${Math.round(18 * scale)}px`,
-                          `${Math.round(7 * scale)}px`,
-                        ],
+                        height: speechActive
+                          ? [
+                              `${Math.round(6 * scale)}px`,
+                              `${Math.round(20 * scale)}px`,
+                              `${Math.round(8 * scale)}px`,
+                            ]
+                          : [
+                              `${Math.round(4 * scale)}px`,
+                              `${Math.round(11 * scale)}px`,
+                              `${Math.round(5 * scale)}px`,
+                            ],
                       }}
                       transition={{
-                        duration: 0.52,
+                        duration: speechActive ? 0.42 : 0.72,
                         repeat: Infinity,
-                        delay: idx * 0.09,
+                        delay: idx * 0.08,
                       }}
-                      className="w-[3px] rounded-full bg-gradient-to-t from-[#1E7BFF] to-[#5BB4FF]"
+                      className="w-[3px] rounded-full bg-gradient-to-t from-[#2563EB] to-[#60A5FA] dark:from-[#2997FF] dark:to-[#93C5FD]"
                     />
                   ))}
                 </span>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  cancelVoice();
-                  if (input.trim()) {
-                    void sendMessage();
-                  }
-                }}
-                aria-label="Finish voice input"
-                className="shrink-0 w-9 h-9 rounded-full bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] flex items-center justify-center ui-press"
-              >
-                <ArrowUp className="w-4 h-4" />
-              </button>
+              <div className="flex items-center justify-between pt-1">
+                <button
+                  type="button"
+                  onClick={cancelListening}
+                  aria-label="Cancel voice input"
+                  className="h-8 px-3 rounded-full glass-inset text-[#4E5468] dark:text-[#A1A1A6] hover:text-[#0E0E12] dark:hover:text-[#F5F5F7] text-[12px] font-semibold inline-flex items-center gap-1 ui-press"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  Cancel
+                </button>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={stopAndKeep}
+                    aria-label="Stop and edit transcript"
+                    className="h-8 px-3 rounded-full glass-inset text-[#0E0E12] dark:text-[#F5F5F7] text-[12px] font-semibold inline-flex items-center gap-1.5 ui-press"
+                  >
+                    <Square className="w-3 h-3 fill-current" />
+                    Edit
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={stopAndSend}
+                    aria-label="Send spoken prompt"
+                    className="w-9 h-9 rounded-full bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] flex items-center justify-center shadow-sm ui-press"
+                  >
+                    <ArrowUp className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
             </div>
           ) : (
             <>
@@ -1206,26 +1447,26 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
-                    sendMessage();
+                    void sendMessage();
                   }
                 }}
                 placeholder="Ask ApnaNil, paste a PYQ, or attach rough work..."
-                className="w-full min-h-[38px] max-h-28 overflow-y-auto resize-none bg-transparent text-[14px] leading-snug text-[#0E0E12] dark:text-[#F4F5FA] placeholder:text-[#84889C] dark:placeholder:text-[#6E738D] outline-none py-1 px-0.5"
+                className="w-full min-h-[38px] max-h-28 overflow-y-auto resize-none bg-transparent text-[14px] leading-snug text-[#0E0E12] dark:text-[#F5F5F7] placeholder:text-[#7C849E] dark:placeholder:text-[#6E6E73] outline-none py-1 px-0.5"
               />
 
               {/* Compact Bottom Toolbar inside Glass Composer */}
               <div className="flex items-center justify-between gap-2 pt-1.5">
-                {/* Left: + Image Upload & AIR 10 Mode Pill */}
+                {/* Left: + Image Upload & AIR 10 Mode Popover Trigger */}
                 <div className="flex items-center gap-1.5 min-w-0">
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
                     aria-label="Attach images"
-                    className="relative shrink-0 w-8 h-8 rounded-full bg-[#F4F6FB] dark:bg-white/[0.08] hover:bg-[#E8EEFF] dark:hover:bg-white/[0.14] flex items-center justify-center text-[#0E0E12] dark:text-[#F4F5FA] transition-colors ui-press"
+                    className="relative shrink-0 w-8 h-8 rounded-full glass-inset flex items-center justify-center text-[#0E0E12] dark:text-[#F5F5F7] ui-press"
                   >
                     <Plus className="w-4 h-4" />
                     {imageDataUrls.length > 0 && (
-                      <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#1E7BFF] text-white text-[9.5px] font-extrabold flex items-center justify-center tabular-nums shadow-sm">
+                      <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#2563EB] dark:bg-[#2997FF] text-white dark:text-[#000000] text-[9.5px] font-extrabold flex items-center justify-center tabular-nums shadow-sm">
                         {imageDataUrls.length}
                       </span>
                     )}
@@ -1233,12 +1474,17 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => setModeSheetOpen(true)}
-                    title={activeSkill?.name || 'AIR 10 Mode'}
-                    className="h-8 px-3 rounded-full bg-[#F4F6FB] dark:bg-white/[0.08] hover:bg-[#E8EEFF] dark:hover:bg-white/[0.14] border border-black/[0.04] dark:border-white/[0.08] text-[12px] font-bold text-[#0E0E12] dark:text-[#F4F5FA] inline-flex items-center gap-1 truncate max-w-[130px] ui-press"
+                    onClick={() => setModePopoverOpen((v) => !v)}
+                    title={`Study mode: ${air10ModeLabel}`}
+                    className={`h-8 px-3 rounded-full glass-inset text-[12px] font-bold inline-flex items-center gap-1 truncate max-w-[140px] ui-press ${
+                      chatMode !== 'air10'
+                        ? 'text-[#2563EB] dark:text-[#2997FF] border-blue-500/30 dark:border-[#2997FF]/35'
+                        : 'text-[#0E0E12] dark:text-[#F5F5F7]'
+                    }`}
                   >
-                    <SlidersHorizontal className="w-3 h-3 text-[#1E7BFF] dark:text-[#5BB4FF] shrink-0" />
-                    <span className="truncate">{air10ShortLabel}</span>
+                    <SlidersHorizontal className="w-3 h-3 text-[#2563EB] dark:text-[#2997FF] shrink-0" />
+                    <span className="truncate">{air10ModeLabel}</span>
+                    <ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
                   </button>
                 </div>
 
@@ -1251,8 +1497,8 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                     title={`Depth: ${depthLabel} (tap to switch)`}
                     className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ui-press ${
                       activeReasoning !== 'low'
-                        ? 'bg-[#EBF4FF] dark:bg-sky-500/20 text-[#1E7BFF] dark:text-[#5BB4FF] ring-1 ring-[#1E7BFF]/30 dark:ring-[#5BB4FF]/35'
-                        : 'text-[#84889C] dark:text-[#A1A6BE] hover:bg-[#F4F6FB] dark:hover:bg-white/[0.08] hover:text-[#0E0E12] dark:hover:text-[#F4F5FA]'
+                        ? 'bg-blue-500/15 dark:bg-[#2997FF]/20 text-[#2563EB] dark:text-[#2997FF] ring-1 ring-blue-500/30 dark:ring-[#2997FF]/40'
+                        : 'text-[#4E5468] dark:text-[#A1A1A6] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] hover:text-[#0E0E12] dark:hover:text-[#F5F5F7]'
                     }`}
                   >
                     <Lightbulb className="w-4 h-4" />
@@ -1260,9 +1506,9 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
 
                   <button
                     type="button"
-                    onClick={toggleVoice}
+                    onClick={startListening}
                     aria-label="Voice input"
-                    className="w-8 h-8 rounded-full flex items-center justify-center text-[#84889C] dark:text-[#A1A6BE] hover:bg-[#F4F6FB] dark:hover:bg-white/[0.08] hover:text-[#0E0E12] dark:hover:text-[#F4F5FA] transition-colors ui-press"
+                    className="w-8 h-8 rounded-full flex items-center justify-center text-[#4E5468] dark:text-[#A1A1A6] hover:bg-black/[0.04] dark:hover:bg-white/[0.08] hover:text-[#0E0E12] dark:hover:text-[#F5F5F7] transition-colors ui-press"
                   >
                     <AudioLines className="w-4 h-4" />
                   </button>
@@ -1270,13 +1516,19 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                   <button
                     type="button"
                     disabled={
-                      sending ||
-                      compressingImages ||
-                      (!input.trim() && imageDataUrls.length === 0)
+                      !sending &&
+                      (compressingImages ||
+                        (!input.trim() && imageDataUrls.length === 0))
                     }
-                    onClick={() => sendMessage()}
-                    aria-label={sending ? 'Generating reply' : 'Send prompt'}
-                    className="shrink-0 w-9 h-9 rounded-full bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] flex items-center justify-center disabled:opacity-35 shadow-sm ui-press"
+                    onClick={() => {
+                      if (sending) {
+                        stopAiChatStream(activeThreadId);
+                      } else {
+                        void sendMessage();
+                      }
+                    }}
+                    aria-label={sending ? 'Stop generating' : 'Send prompt'}
+                    className="shrink-0 w-9 h-9 rounded-full bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] flex items-center justify-center disabled:opacity-35 shadow-sm ui-press"
                   >
                     {sending ? (
                       <Square className="w-3.5 h-3.5 fill-current" />
@@ -1307,7 +1559,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
               exit={{ x: '100%' }}
               transition={{ type: 'spring', damping: 28, stiffness: 320 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[340px] bg-white dark:bg-[#12121A] border-l border-black/[0.05] dark:border-white/[0.08] h-full p-5 flex flex-col shadow-floating"
+              className="w-full max-w-[340px] glass-sheet border-l border-black/[0.05] dark:border-white/[0.10] h-full p-5 flex flex-col shadow-floating"
             >
               <div className="flex items-center justify-between mb-4">
                 <div className="flex items-center gap-2.5">
@@ -1321,14 +1573,14 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                       onOpenAvatarPicker();
                     }}
                   />
-                  <h3 className="text-[18px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
+                  <h3 className="text-[18px] font-bold text-[#0E0E12] dark:text-[#F5F5F7]">
                     Chat History
                   </h3>
                 </div>
                 <button
                   type="button"
                   onClick={() => setHistoryOpen(false)}
-                  className="w-8 h-8 rounded-full bg-[#F4F5FA] dark:bg-white/[0.08] text-[#0E0E12] dark:text-[#F4F5FA] flex items-center justify-center"
+                  className="w-8 h-8 rounded-full glass-pill text-[#0E0E12] dark:text-[#F5F5F7] flex items-center justify-center"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1340,7 +1592,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                   onNewThread();
                   setHistoryOpen(false);
                 }}
-                className="w-full h-10 rounded-full bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[13px] font-semibold flex items-center justify-center gap-1.5 mb-3 ui-press"
+                className="w-full h-10 rounded-full bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[13px] font-semibold flex items-center justify-center gap-1.5 mb-3 ui-press"
               >
                 <Plus className="w-4 h-4" />
                 New Doubt Thread
@@ -1348,7 +1600,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
 
               <div className="flex-1 overflow-y-auto space-y-2">
                 {threads.length === 0 ? (
-                  <p className="text-[12.5px] text-[#84889C] dark:text-[#A1A6BE] text-center py-8">
+                  <p className="text-[12.5px] text-[#84889C] dark:text-[#A1A1A6] text-center py-8">
                     No saved chats yet. Ask your first question to persist it automatically.
                   </p>
                 ) : (
@@ -1362,14 +1614,14 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                       }}
                       className={`w-full p-3 rounded-[18px] text-left border transition-colors ${
                         t.id === activeThreadId
-                          ? 'bg-[#ECECFD] dark:bg-indigo-500/20 border-[#3A42F8]/25 dark:border-indigo-400/35'
-                          : 'bg-[#F4F5FA] dark:bg-[#1A1A26] border-transparent hover:bg-[#ECECFD]/60 dark:hover:bg-white/[0.08]'
+                          ? 'bg-[#2563EB]/12 dark:bg-[#2997FF]/18 border-[#2563EB]/30 dark:border-[#2997FF]/35'
+                          : 'glass-inset hover:bg-black/[0.04] dark:hover:bg-white/[0.08]'
                       }`}
                     >
-                      <p className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F4F5FA] truncate">
+                      <p className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] truncate">
                         {t.title}
                       </p>
-                      <p className="text-[11px] text-[#84889C] dark:text-[#A1A6BE] truncate mt-0.5">
+                      <p className="text-[11px] text-[#84889C] dark:text-[#A1A1A6] truncate mt-0.5">
                         {t.lastMessagePreview}
                       </p>
                     </button>
@@ -1396,21 +1648,21 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 40, opacity: 0 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[430px] bg-white dark:bg-[#12121A] border border-black/[0.05] dark:border-white/[0.08] rounded-t-[28px] sm:rounded-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] shadow-floating space-y-4 max-h-[85dvh] overflow-y-auto"
+              className="w-full max-w-[430px] glass-sheet rounded-t-[28px] sm:rounded-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] shadow-floating space-y-4 max-h-[85dvh] overflow-y-auto"
             >
               <div className="flex items-center justify-between">
                 <div>
-                  <h3 className="text-[17px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
+                  <h3 className="text-[17px] font-bold text-[#0E0E12] dark:text-[#F5F5F7]">
                     Tutor Mode &amp; Skills
                   </h3>
-                  <p className="text-[11.5px] text-[#84889C] dark:text-[#A1A6BE]">
+                  <p className="text-[11.5px] text-[#84889C] dark:text-[#A1A1A6]">
                     Choose teaching style, diagrams &amp; active skill
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setModeSheetOpen(false)}
-                  className="w-8 h-8 rounded-full bg-[#F4F5FA] dark:bg-white/[0.08] text-[#0E0E12] dark:text-[#F4F5FA] flex items-center justify-center"
+                  className="w-8 h-8 rounded-full glass-pill text-[#0E0E12] dark:text-[#F5F5F7] flex items-center justify-center"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1418,7 +1670,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
 
               {/* Clean Segmented Preference Controls */}
               <div className="space-y-2.5">
-                <div className="grid grid-cols-2 gap-1.5 bg-[#F4F5FA] dark:bg-[#1A1A26] p-1 rounded-2xl">
+                <div className="grid grid-cols-2 gap-1.5 glass-inset p-1 rounded-2xl">
                   {(['AIR 10 Professor', 'Sprint Fast'] as const).map((rm) => (
                     <button
                       key={rm}
@@ -1428,8 +1680,8 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                       }
                       className={`h-9 rounded-xl text-[12px] font-semibold transition-all ${
                         profile.responseMode === rm
-                          ? 'bg-[#0E0E12] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] shadow-sm'
-                          : 'text-[#62667A] dark:text-[#A1A6BE]'
+                          ? 'bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] shadow-sm'
+                          : 'text-[#62667A] dark:text-[#A1A1A6]'
                       }`}
                     >
                       {rm === 'AIR 10 Professor' ? 'Professor Depth' : 'Sprint Fast'}
@@ -1439,7 +1691,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
 
                 <div className="space-y-1">
                   <div className="flex items-center gap-1.5">
-                    <p className="text-[11px] font-bold text-[#84889C] dark:text-[#A1A6BE]">
+                    <p className="text-[11px] font-bold text-[#84889C] dark:text-[#A1A1A6]">
                       AI Mode (Fast · Deep · Max)
                     </p>
                     <InfoPopoverButton
@@ -1448,7 +1700,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                       body="Fast gives instant replies for daily doubts. Deep thinks longer for 2-mark derivations. Max uses maximum reasoning for tricky IIT edge cases."
                     />
                   </div>
-                  <div className="grid grid-cols-3 gap-1.5 bg-[#F4F5FA] dark:bg-[#1A1A26] p-1 rounded-2xl">
+                  <div className="grid grid-cols-3 gap-1.5 glass-inset p-1 rounded-2xl">
                     {(
                       [
                         { id: 'low', label: 'Fast' },
@@ -1467,8 +1719,8 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                         }
                         className={`h-9 rounded-xl text-[12px] font-semibold transition-all inline-flex items-center justify-center gap-1 ui-press ${
                           activeReasoning === lvl.id
-                            ? 'bg-[#0E0E12] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] shadow-sm'
-                            : 'text-[#62667A] dark:text-[#A1A6BE]'
+                            ? 'bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] shadow-sm'
+                            : 'text-[#62667A] dark:text-[#A1A1A6]'
                         }`}
                       >
                         {lvl.label}
@@ -1491,8 +1743,8 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                     }
                     className={`h-9 px-3 rounded-xl text-[12px] font-semibold border ${
                       profile.diagramMode === 'Visual Diagrams ON'
-                        ? 'bg-[#EBF4FF] dark:bg-sky-500/15 border-[#3A42F8]/20 dark:border-sky-400/25 text-[#2648B8] dark:text-sky-300'
-                        : 'bg-[#F4F5FA] dark:bg-[#1A1A26] border-transparent text-[#62667A] dark:text-[#A1A6BE]'
+                        ? 'bg-[#2563EB]/12 dark:bg-[#2997FF]/18 border-[#2563EB]/25 dark:border-[#2997FF]/35 text-[#2563EB] dark:text-[#2997FF]'
+                        : 'glass-inset text-[#62667A] dark:text-[#A1A1A6]'
                     }`}
                   >
                     {profile.diagramMode === 'Visual Diagrams ON'
@@ -1509,7 +1761,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                           profile.language === 'English' ? 'Hinglish' : 'English',
                       })
                     }
-                    className="h-9 px-3 rounded-xl bg-[#F4F5FA] dark:bg-[#1A1A26] text-[12px] font-semibold text-[#0E0E12] dark:text-[#F4F5FA]"
+                    className="h-9 px-3 rounded-xl glass-inset text-[12px] font-semibold text-[#0E0E12] dark:text-[#F5F5F7]"
                   >
                     Lang: {profile.language}
                   </button>
@@ -1519,7 +1771,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
               {/* Skills Picker & Management */}
               <div className="space-y-2 pt-1 border-t border-black/[0.05] dark:border-white/[0.08]">
                 <div className="flex items-center justify-between">
-                  <p className="text-[12px] font-bold text-[#84889C] dark:text-[#A1A6BE]">
+                  <p className="text-[12px] font-bold text-[#84889C] dark:text-[#A1A1A6]">
                     Active Skill ({skills.length})
                   </p>
                   <button
@@ -1528,7 +1780,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                       setModeSheetOpen(false);
                       onOpenAddSkill();
                     }}
-                    className="text-[12px] font-semibold text-[#1E7BFF] dark:text-[#5BB4FF] inline-flex items-center gap-1"
+                    className="text-[12px] font-semibold text-[#2563EB] dark:text-[#2997FF] inline-flex items-center gap-1"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Add Custom Skill
@@ -1543,8 +1795,8 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                         key={sk.id}
                         className={`rounded-2xl p-3 flex items-start justify-between gap-2 border transition-colors ${
                           active
-                            ? 'bg-[#ECECFD]/60 dark:bg-indigo-500/20 border-[#3A42F8]/25 dark:border-indigo-400/35'
-                            : 'bg-[#F7F8FC] dark:bg-[#1A1A26] border-transparent'
+                            ? 'bg-[#2563EB]/12 dark:bg-[#2997FF]/18 border-[#2563EB]/30 dark:border-[#2997FF]/35'
+                            : 'glass-inset'
                         }`}
                       >
                         <button
@@ -1555,10 +1807,10 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                           }}
                           className="text-left min-w-0 flex-1"
                         >
-                          <p className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F4F5FA] truncate">
+                          <p className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] truncate">
                             {sk.name}
                           </p>
-                          <p className="text-[11.5px] text-[#84889C] dark:text-[#A1A6BE] mt-0.5 line-clamp-2">
+                          <p className="text-[11.5px] text-[#84889C] dark:text-[#A1A1A6] mt-0.5 line-clamp-2">
                             {sk.description}
                           </p>
                         </button>
@@ -1575,7 +1827,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                             </button>
                           )}
                           {active && (
-                            <span className="w-6 h-6 rounded-full bg-[#0E0E12] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] flex items-center justify-center">
+                            <span className="w-6 h-6 rounded-full bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] flex items-center justify-center">
                               <Check className="w-3.5 h-3.5" />
                             </span>
                           )}

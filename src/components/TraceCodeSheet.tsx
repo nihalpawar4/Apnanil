@@ -387,26 +387,26 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label="Trace Code Debugger"
-        className="ui-sheet-panel w-full max-w-[500px] max-h-[90dvh] flex flex-col overflow-hidden bg-white dark:bg-[#12121A] rounded-t-[28px] md:rounded-[28px] border border-black/[0.06] dark:border-white/[0.08] shadow-2xl"
+        className="ui-sheet-panel glass-sheet w-full max-w-[500px] max-h-[90dvh] flex flex-col overflow-hidden rounded-t-[28px] md:rounded-[28px] shadow-2xl"
       >
         {/* Header */}
         <div className="shrink-0 flex items-center justify-between gap-2 px-4 sm:px-5 pt-4 pb-3 border-b border-black/[0.05] dark:border-white/[0.08]">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[#ECECFD] dark:bg-indigo-500/15 text-[#3A42F8] dark:text-indigo-300 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-[#2563EB]/12 dark:bg-[#2997FF]/18 text-[#2563EB] dark:text-[#2997FF] flex items-center justify-center shrink-0">
               <Terminal className="w-4 h-4" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 min-w-0">
-                <h2 className="text-[16px] font-extrabold text-[#0E0E12] dark:text-[#F4F5FA] truncate">
+                <h2 className="text-[16px] font-extrabold text-[#0E0E12] dark:text-[#F5F5F7] truncate">
                   Trace Code
                 </h2>
                 {trace && (
-                  <span className="px-2 py-0.5 rounded-full bg-[#F4F5FA] dark:bg-white/[0.08] text-[10px] font-bold uppercase text-[#3A42F8] dark:text-indigo-300 shrink-0">
+                  <span className="px-2 py-0.5 rounded-full bg-[#2563EB]/10 dark:bg-[#2997FF]/15 text-[10px] font-bold uppercase text-[#2563EB] dark:text-[#2997FF] shrink-0">
                     {trace.language}
                   </span>
                 )}
               </div>
-              <p className="text-[11.5px] text-[#84889C] dark:text-[#A1A6BE] truncate">
+              <p className="text-[11.5px] text-[#84889C] dark:text-[#A1A1A6] truncate">
                 {target.label || target.subject || 'Step-by-step execution & What-If lab'}
               </p>
             </div>
@@ -419,7 +419,7 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                 onClick={() => void runTrace(target, true)}
                 title="Re-trace code in Deep Mode"
                 aria-label="Re-trace code"
-                className="w-8 h-8 rounded-full bg-[#F4F5FA] dark:bg-white/[0.08] hover:bg-[#ECECFD] dark:hover:bg-white/[0.14] text-[#3A42F8] dark:text-indigo-300 flex items-center justify-center ui-press"
+                className="w-8 h-8 rounded-full glass-pill hover:bg-[#2563EB]/12 dark:hover:bg-white/[0.14] text-[#2563EB] dark:text-[#2997FF] flex items-center justify-center ui-press"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
               </button>
@@ -428,7 +428,7 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
               type="button"
               onClick={handleClose}
               aria-label="Close Trace Code"
-              className="w-8 h-8 rounded-full bg-[#F4F5FA] dark:bg-white/[0.08] text-[#0E0E12] dark:text-[#F4F5FA] flex items-center justify-center ui-press"
+              className="w-8 h-8 rounded-full glass-pill text-[#0E0E12] dark:text-[#F5F5F7] flex items-center justify-center ui-press"
             >
               <X className="w-4 h-4" />
             </button>
@@ -437,7 +437,7 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
 
         {/* 3-Tab Full-Width Segmented Control */}
         <div className="shrink-0 px-4 sm:px-5 pt-3 pb-2">
-          <div className="bg-[#F4F5FA] dark:bg-[#1A1A26] p-1 rounded-2xl grid grid-cols-3 gap-1">
+          <div className="glass-inset p-1 rounded-2xl grid grid-cols-3 gap-1">
             {(
               [
                 { id: 'trace', label: 'Trace' },
@@ -456,8 +456,8 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                   }}
                   className={`h-8 rounded-xl text-[12px] font-bold transition-all ui-press ${
                     active
-                      ? 'bg-[#0E0E12] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] shadow-sm'
-                      : 'text-[#52566B] dark:text-[#A1A6BE]'
+                      ? 'bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] shadow-sm'
+                      : 'text-[#52566B] dark:text-[#A1A1A6]'
                   }`}
                 >
                   {tab.label}
@@ -471,14 +471,14 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
         <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-1 space-y-3">
           {loading && !trace && (
             <div className="space-y-3 pt-1">
-              <div className="rounded-[20px] bg-[#F5F6FC] dark:bg-[#1A1A26] border border-black/[0.05] dark:border-white/[0.08] p-4 space-y-3">
+              <div className="rounded-[20px] glass-inset p-4 space-y-3">
                 <div className="flex items-center gap-2.5">
-                  <Loader2 className="w-4 h-4 animate-spin text-[#3A42F8] dark:text-indigo-400 shrink-0" />
+                  <Loader2 className="w-4 h-4 animate-spin text-[#2563EB] dark:text-[#2997FF] shrink-0" />
                   <div className="min-w-0">
-                    <p className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F4F5FA] truncate">
+                    <p className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] truncate">
                       Tracing code step-by-step in Deep Mode...
                     </p>
-                    <p className="text-[11px] text-[#84889C] dark:text-[#A1A6BE]">
+                    <p className="text-[11px] text-[#84889C] dark:text-[#A1A1A6]">
                       Verifying pointers, stack frames, stdout &amp; complexity
                     </p>
                   </div>
@@ -486,15 +486,15 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                 <div className="space-y-2 animate-pulse">
                   <div className="h-3.5 rounded-full bg-[#E8EAF4] dark:bg-white/[0.1] w-11/12" />
                   <div className="h-3.5 rounded-full bg-[#E8EAF4] dark:bg-white/[0.1] w-4/5" />
-                  <div className="h-3.5 rounded-full bg-[#ECECFD] dark:bg-indigo-500/20 w-2/3" />
+                  <div className="h-3.5 rounded-full bg-[#2563EB]/15 dark:bg-[#2997FF]/20 w-2/3" />
                 </div>
               </div>
 
               {/* Clean fallback plain-text preview while tracing */}
-              <div className="rounded-2xl border border-black/[0.06] dark:border-white/[0.08] bg-[#F5F6FC] dark:bg-[#161622] p-3 overflow-x-auto max-h-[26dvh] overflow-y-auto font-mono text-[12px] leading-relaxed text-[#2B2D38] dark:text-[#CBD0E3]">
+              <div className="rounded-2xl glass-inset p-3 overflow-x-auto max-h-[26dvh] overflow-y-auto font-mono text-[12px] leading-relaxed text-[#2B2D38] dark:text-[#A1A1A6]">
                 {fallbackCodeLines.map((line, i) => (
                   <div key={i} className="flex items-start gap-2.5 whitespace-pre">
-                    <span className="w-6 text-right select-none text-[#84889C] dark:text-[#6E738D] shrink-0 tabular-nums">
+                    <span className="w-6 text-right select-none text-[#84889C] dark:text-[#6E6E73] shrink-0 tabular-nums">
                       {i + 1}
                     </span>
                     <code>{line || ' '}</code>
@@ -515,7 +515,7 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
               <button
                 type="button"
                 onClick={() => void runTrace(target, true)}
-                className="h-9 px-3.5 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[12px] font-bold inline-flex items-center gap-1.5 ui-press"
+                className="h-9 px-3.5 rounded-xl bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[12px] font-bold inline-flex items-center gap-1.5 ui-press"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 Retry Trace
@@ -527,7 +527,7 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
           {trace && activeStep && activeTab === 'trace' && (
             <div key="trace-tab" className="ui-tab-enter space-y-3">
               {/* Scrollable Literal Code Viewer (Never passed to MathContent) */}
-              <div className="rounded-2xl border border-black/[0.06] dark:border-white/[0.08] bg-[#F5F6FC] dark:bg-[#161622] py-2 overflow-x-auto max-h-[28dvh] overflow-y-auto font-mono text-[12px] leading-[1.6]">
+              <div className="rounded-2xl glass-inset py-2 overflow-x-auto max-h-[28dvh] overflow-y-auto font-mono text-[12px] leading-[1.6]">
                 {trace.codeLines.map((line, idx) => {
                   const lineNo = idx + 1;
                   const isActive = lineNo === activeStep.lineNumber;
@@ -537,21 +537,21 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                       ref={isActive ? activeLineRef : undefined}
                       className={`relative flex items-start gap-2.5 px-3 py-0.5 min-w-max transition-colors ${
                         isActive
-                          ? 'bg-[#ECECFD] dark:bg-indigo-500/20 text-[#0E0E12] dark:text-[#F4F5FA] font-semibold'
-                          : 'text-[#2B2D38] dark:text-[#CBD0E3]'
+                          ? 'bg-[#2563EB]/12 dark:bg-[#2997FF]/20 text-[#0E0E12] dark:text-[#F5F5F7] font-semibold'
+                          : 'text-[#2B2D38] dark:text-[#A1A1A6]'
                       }`}
                     >
                       {isActive && (
                         <span
                           aria-hidden="true"
-                          className="absolute left-0 top-0 bottom-0 w-1 bg-[#3A42F8] dark:bg-indigo-400"
+                          className="absolute left-0 top-0 bottom-0 w-1 bg-[#2563EB] dark:bg-[#2997FF]"
                         />
                       )}
                       <span
                         className={`w-6 text-right select-none shrink-0 tabular-nums ${
                           isActive
-                            ? 'text-[#3A42F8] dark:text-indigo-300 font-bold'
-                            : 'text-[#84889C] dark:text-[#6E738D]'
+                            ? 'text-[#2563EB] dark:text-[#2997FF] font-bold'
+                            : 'text-[#84889C] dark:text-[#6E6E73]'
                         }`}
                       >
                         {lineNo}
@@ -563,7 +563,7 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
               </div>
 
               {/* Compact Step Controls Bar */}
-              <div className="flex items-center justify-between gap-1.5 bg-[#FAF9FC] dark:bg-[#171722] border border-black/[0.05] dark:border-white/[0.08] rounded-2xl p-2 flex-wrap">
+              <div className="flex items-center justify-between gap-1.5 glass-inset rounded-2xl p-2 flex-wrap">
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
@@ -573,7 +573,7 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                       setStepIdx((p) => Math.max(0, p - 1));
                     }}
                     aria-label="Previous step"
-                    className="h-8 px-2.5 rounded-xl bg-white dark:bg-[#1E1E2E] border border-black/[0.06] dark:border-white/[0.1] text-[#0E0E12] dark:text-[#F4F5FA] text-[11.5px] font-bold inline-flex items-center gap-1 disabled:opacity-40 ui-press"
+                    className="h-8 px-2.5 rounded-xl glass-pill text-[#0E0E12] dark:text-[#F5F5F7] text-[11.5px] font-bold inline-flex items-center gap-1 disabled:opacity-40 ui-press"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
                     Prev
@@ -589,7 +589,7 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                       setIsPlaying((p) => !p);
                     }}
                     aria-label={isPlaying ? 'Pause' : 'Play'}
-                    className="h-8 px-2.5 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[11.5px] font-bold inline-flex items-center gap-1 disabled:opacity-40 ui-press"
+                    className="h-8 px-2.5 rounded-xl bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[11.5px] font-bold inline-flex items-center gap-1 disabled:opacity-40 ui-press"
                   >
                     {isPlaying ? (
                       <>
@@ -614,7 +614,7 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                       );
                     }}
                     aria-label="Next step"
-                    className="h-8 px-2.5 rounded-xl bg-white dark:bg-[#1E1E2E] border border-black/[0.06] dark:border-white/[0.1] text-[#0E0E12] dark:text-[#F4F5FA] text-[11.5px] font-bold inline-flex items-center gap-1 disabled:opacity-40 ui-press"
+                    className="h-8 px-2.5 rounded-xl glass-pill text-[#0E0E12] dark:text-[#F5F5F7] text-[11.5px] font-bold inline-flex items-center gap-1 disabled:opacity-40 ui-press"
                   >
                     Next
                     <ChevronRight className="w-3.5 h-3.5" />
@@ -622,7 +622,7 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2 ml-auto">
-                  <span className="text-[11px] font-extrabold text-[#52566B] dark:text-[#A1A6BE] tabular-nums whitespace-nowrap">
+                  <span className="text-[11px] font-extrabold text-[#52566B] dark:text-[#A1A1A6] tabular-nums whitespace-nowrap">
                     Step {stepIdx + 1} / {trace.steps.length}
                   </span>
 
@@ -635,8 +635,8 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                     aria-pressed={testMeMode}
                     className={`h-8 px-2.5 rounded-xl text-[11px] font-bold border transition-colors ui-press ${
                       testMeMode
-                        ? 'bg-[#ECECFD] dark:bg-indigo-500/20 text-[#3A42F8] dark:text-indigo-300 border-[#3A42F8]/30 dark:border-indigo-400/30'
-                        : 'bg-white dark:bg-[#1E1E2E] text-[#52566B] dark:text-[#A1A6BE] border-black/[0.06] dark:border-white/[0.1]'
+                        ? 'bg-[#2563EB]/12 dark:bg-[#2997FF]/20 text-[#2563EB] dark:text-[#2997FF] border-[#2563EB]/30 dark:border-[#2997FF]/35'
+                        : 'glass-pill text-[#52566B] dark:text-[#A1A1A6]'
                     }`}
                   >
                     Test Me {testMeMode ? 'ON' : 'OFF'}
@@ -646,9 +646,9 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
 
               {/* Test Me Mental Check Gate */}
               {isStepHiddenByTestMe ? (
-                <div className="rounded-[20px] bg-[#ECECFD]/70 dark:bg-indigo-500/15 border border-[#3A42F8]/20 dark:border-indigo-400/25 p-4 space-y-3">
+                <div className="rounded-[20px] bg-[#2563EB]/10 dark:bg-[#2997FF]/14 border border-[#2563EB]/20 dark:border-[#2997FF]/25 p-4 space-y-3">
                   <div className="space-y-1">
-                    <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#3A42F8] dark:text-indigo-300 inline-flex items-center gap-1">
+                    <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#2563EB] dark:text-[#2997FF] inline-flex items-center gap-1">
                       <Sparkles className="w-3 h-3" />
                       Predict Before Revealing (Line {activeStep.lineNumber})
                     </span>
@@ -657,12 +657,12 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                         activeStep.predictPrompt?.question ||
                         `Predict the updated variable values or stdout after executing line ${activeStep.lineNumber}.`
                       }
-                      className="text-[13px] font-semibold text-[#0E0E12] dark:text-[#F4F5FA]"
+                      className="text-[13px] font-semibold text-[#0E0E12] dark:text-[#F5F5F7]"
                     />
                   </div>
 
                   {hintOpen && activeStep.predictPrompt?.hint && (
-                    <div className="rounded-xl bg-white/80 dark:bg-[#12121A]/80 border border-black/[0.05] dark:border-white/[0.08] px-3 py-2 text-[12px] text-[#2B2D38] dark:text-[#CBD0E3]">
+                    <div className="rounded-xl glass-inset px-3 py-2 text-[12px] text-[#2B2D38] dark:text-[#A1A1A6]">
                       <MathContent
                         content={activeStep.predictPrompt.hint}
                         className="text-[12px]"
@@ -679,7 +679,7 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                           [stepIdx]: true,
                         }))
                       }
-                      className="h-9 px-4 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[12px] font-bold inline-flex items-center gap-1.5 ui-press"
+                      className="h-9 px-4 rounded-xl bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[12px] font-bold inline-flex items-center gap-1.5 ui-press"
                     >
                       <Eye className="w-3.5 h-3.5" />
                       Reveal Step
@@ -689,7 +689,7 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                       <button
                         type="button"
                         onClick={() => setHintOpen((h) => !h)}
-                        className="h-9 px-3 rounded-xl bg-white dark:bg-[#1E1E2E] text-[#3A42F8] dark:text-indigo-300 text-[12px] font-semibold inline-flex items-center gap-1 ui-press"
+                        className="h-9 px-3 rounded-xl glass-pill text-[#2563EB] dark:text-[#2997FF] text-[12px] font-semibold inline-flex items-center gap-1 ui-press"
                       >
                         <Lightbulb className="w-3.5 h-3.5" />
                         {hintOpen ? 'Hide Hint' : 'Hint'}
@@ -701,8 +701,8 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                 <div className="space-y-2.5">
                   {/* Variables Strip */}
                   {activeStep.variables.length > 0 && (
-                    <div className="rounded-[18px] bg-[#FAF9FC] dark:bg-[#171722] border border-black/[0.05] dark:border-white/[0.08] p-3 space-y-2">
-                      <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#84889C] dark:text-[#A1A6BE]">
+                    <div className="rounded-[18px] glass-inset p-3 space-y-2">
+                      <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#84889C] dark:text-[#A1A1A6]">
                         Variables
                       </p>
                       <div className="flex flex-wrap gap-1.5">
@@ -711,15 +711,15 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                             key={`${v.name}-${i}`}
                             className={`px-2.5 py-1.5 rounded-xl border text-[12px] font-mono inline-flex items-center gap-1.5 transition-colors ${
                               v.changed
-                                ? 'bg-[#ECECFD]/80 dark:bg-indigo-500/20 border-[#3A42F8]/35 dark:border-indigo-400/35 text-[#0E0E12] dark:text-[#F4F5FA] font-bold'
-                                : 'bg-white dark:bg-[#12121A] border-black/[0.05] dark:border-white/[0.08] text-[#2B2D38] dark:text-[#CBD0E3]'
+                                ? 'bg-[#2563EB]/12 dark:bg-[#2997FF]/20 border-[#2563EB]/35 dark:border-[#2997FF]/35 text-[#0E0E12] dark:text-[#F5F5F7] font-bold'
+                                : 'glass-pill text-[#2B2D38] dark:text-[#A1A1A6]'
                             }`}
                           >
                             <span>{v.name} =</span>
                             {v.changed &&
                             v.prevValue &&
                             v.prevValue !== v.value ? (
-                              <span className="text-[#3A42F8] dark:text-indigo-300">
+                              <span className="text-[#2563EB] dark:text-[#2997FF]">
                                 {v.prevValue} → {v.value}
                               </span>
                             ) : (
@@ -744,8 +744,8 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                               key={`${sv.name}-${i}`}
                               className={`px-2.5 py-1.5 rounded-xl border text-[12px] font-mono inline-flex items-center gap-1.5 ${
                                 sv.changed
-                                  ? 'bg-white dark:bg-[#1E1E2E] border-[#EA36A5]/45 dark:border-rose-400/45 text-[#0E0E12] dark:text-[#F4F5FA] font-bold'
-                                  : 'bg-white/80 dark:bg-[#12121A] border-black/[0.05] dark:border-white/[0.08] text-[#2B2D38] dark:text-[#CBD0E3]'
+                                  ? 'glass-pill border-[#EA36A5]/45 dark:border-rose-400/45 text-[#0E0E12] dark:text-[#F5F5F7] font-bold'
+                                  : 'glass-inset text-[#2B2D38] dark:text-[#A1A1A6]'
                               }`}
                             >
                               <span>static {sv.name} =</span>
@@ -767,8 +767,8 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                   {/* Pointer / Array Memory Cells */}
                   {activeStep.pointerCells &&
                     activeStep.pointerCells.length > 0 && (
-                      <div className="rounded-[18px] bg-[#EBF4FF]/70 dark:bg-sky-500/10 border border-[#3A42F8]/15 dark:border-sky-400/20 p-3 space-y-2">
-                        <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#2648B8] dark:text-sky-300 flex items-center gap-1">
+                      <div className="rounded-[18px] bg-[#2563EB]/10 dark:bg-[#2997FF]/12 border border-[#2563EB]/20 dark:border-[#2997FF]/25 p-3 space-y-2">
+                        <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#2563EB] dark:text-[#2997FF] flex items-center gap-1">
                           <Cpu className="w-3 h-3" />
                           Memory &amp; Pointers ({trace.visualMode})
                         </p>
@@ -778,14 +778,14 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                               key={`${cell.addr}-${ci}`}
                               className={`min-w-[74px] shrink-0 rounded-xl border p-2 text-center space-y-1 ${
                                 cell.changed
-                                  ? 'bg-white dark:bg-[#1E1E2E] border-[#3A42F8]/45 dark:border-sky-400/45 shadow-sm'
-                                  : 'bg-white/90 dark:bg-[#12121A] border-black/[0.06] dark:border-white/[0.08]'
+                                  ? 'glass-pill border-[#2563EB]/45 dark:border-[#2997FF]/45 shadow-sm'
+                                  : 'glass-inset'
                               }`}
                             >
-                              <p className="text-[10px] font-mono text-[#84889C] dark:text-[#6E738D]">
+                              <p className="text-[10px] font-mono text-[#84889C] dark:text-[#6E6E73]">
                                 {cell.addr} [{cell.index}]
                               </p>
-                              <p className="text-[13px] font-mono font-extrabold text-[#0E0E12] dark:text-[#F4F5FA]">
+                              <p className="text-[13px] font-mono font-extrabold text-[#0E0E12] dark:text-[#F5F5F7]">
                                 {cell.value}
                               </p>
                               {cell.pointers.length > 0 && (
@@ -793,7 +793,7 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                                   {cell.pointers.map((ptr) => (
                                     <span
                                       key={ptr}
-                                      className="px-1.5 py-0.5 rounded-md bg-[#3A42F8] dark:bg-sky-500 text-white text-[10px] font-mono font-bold"
+                                      className="px-1.5 py-0.5 rounded-md bg-[#2563EB] dark:bg-[#2997FF] text-white text-[10px] font-mono font-bold"
                                     >
                                       {ptr}
                                     </span>
@@ -808,8 +808,8 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
 
                   {/* Call Stack */}
                   {activeStep.callStack && activeStep.callStack.length > 0 && (
-                    <div className="rounded-[18px] bg-[#FAF9FC] dark:bg-[#171722] border border-black/[0.05] dark:border-white/[0.08] p-3 space-y-1.5">
-                      <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#84889C] dark:text-[#A1A6BE] flex items-center gap-1">
+                    <div className="rounded-[18px] glass-inset p-3 space-y-1.5">
+                      <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#84889C] dark:text-[#A1A1A6] flex items-center gap-1">
                         <Layers className="w-3 h-3" />
                         Call Stack (Active Frame Top)
                       </p>
@@ -821,15 +821,15 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                               key={`${frame.fn}-${fi}`}
                               className={`rounded-xl px-3 py-1.5 border text-[11.5px] font-mono flex items-center justify-between gap-2 ${
                                 isTop
-                                  ? 'bg-[#ECECFD]/80 dark:bg-indigo-500/20 border-[#3A42F8]/30 dark:border-indigo-400/35 text-[#0E0E12] dark:text-[#F4F5FA] font-bold'
-                                  : 'bg-white dark:bg-[#12121A] border-black/[0.05] dark:border-white/[0.08] text-[#52566B] dark:text-[#A1A6BE]'
+                                  ? 'bg-[#2563EB]/12 dark:bg-[#2997FF]/20 border-[#2563EB]/30 dark:border-[#2997FF]/35 text-[#0E0E12] dark:text-[#F5F5F7] font-bold'
+                                  : 'glass-pill text-[#52566B] dark:text-[#A1A1A6]'
                               }`}
                             >
                               <span className="truncate">
                                 {frame.fn}({frame.args})
                               </span>
                               {frame.localVars && (
-                                <span className="text-[11px] text-[#3A42F8] dark:text-indigo-300 shrink-0 truncate max-w-[48%]">
+                                <span className="text-[11px] text-[#2563EB] dark:text-[#2997FF] shrink-0 truncate max-w-[48%]">
                                   {frame.localVars}
                                 </span>
                               )}
@@ -841,13 +841,13 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                   )}
 
                   {/* Step Explanation & Live Console */}
-                  <div className="rounded-[18px] bg-[#F5F6FC] dark:bg-[#1A1A26] border border-black/[0.05] dark:border-white/[0.08] p-3.5 space-y-2">
+                  <div className="rounded-[18px] glass-inset p-3.5 space-y-2">
                     <MathContent
                       content={activeStep.explanation}
-                      className="text-[13px] text-[#0E0E12] dark:text-[#F4F5FA]"
+                      className="text-[13px] text-[#0E0E12] dark:text-[#F5F5F7]"
                     />
 
-                    <div className="rounded-xl bg-[#0B0B0F] dark:bg-[#08080C] border border-transparent dark:border-white/[0.1] px-3 py-2 font-mono text-[11.5px] text-[#E7F8EE] space-y-0.5">
+                    <div className="rounded-xl bg-[#0E0E12] dark:bg-black/80 border border-transparent dark:border-white/[0.1] px-3 py-2 font-mono text-[11.5px] text-[#E7F8EE] space-y-0.5">
                       <span className="text-[10px] uppercase tracking-wider text-white/55 block">
                         Console (stdout)
                       </span>
@@ -868,7 +868,7 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                 <span className="text-[11.5px] font-extrabold text-[#177A48] dark:text-emerald-300 shrink-0">
                   Final Output
                 </span>
-                <code className="font-mono text-[12.5px] font-bold text-[#0E0E12] dark:text-[#F4F5FA] break-all text-right">
+                <code className="font-mono text-[12.5px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] break-all text-right">
                   {trace.finalOutput}
                 </code>
               </div>
@@ -879,7 +879,7 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
           {trace && activeTab === 'what_if' && (
             <div key="what-if-tab" className="ui-tab-enter space-y-3">
               <div className="space-y-1.5">
-                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#84889C] dark:text-[#A1A6BE]">
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#84889C] dark:text-[#A1A1A6]">
                   Tap a Twist to Compare Divergence
                 </p>
                 <div className="space-y-1.5">
@@ -893,16 +893,16 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                         onClick={() => void handleRunWhatIf(preset)}
                         className={`w-full px-3.5 py-2.5 rounded-2xl border text-left flex items-center justify-between gap-2 transition-colors ui-press ${
                           active
-                            ? 'bg-[#0E0E12] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] border-[#0E0E12] dark:border-[#F4F5FA]'
-                            : 'bg-[#F5F6FC] dark:bg-[#1A1A26] text-[#0E0E12] dark:text-[#F4F5FA] border-black/[0.04] dark:border-white/[0.08] hover:bg-[#ECECFD]/60 dark:hover:bg-white/[0.08]'
+                            ? 'bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] border-[#0E0E12] dark:border-[#F5F5F7]'
+                            : 'glass-inset text-[#0E0E12] dark:text-[#F5F5F7] hover:bg-[#2563EB]/10 dark:hover:bg-white/[0.08]'
                         }`}
                       >
                         <span className="text-[12.5px] font-semibold flex items-center gap-2 min-w-0">
                           <GitBranch
                             className={`w-3.5 h-3.5 shrink-0 ${
                               active
-                                ? 'text-[#FCECF4] dark:text-[#3A42F8]'
-                                : 'text-[#3A42F8] dark:text-indigo-300'
+                                ? 'text-[#93C5FD] dark:text-[#2563EB]'
+                                : 'text-[#2563EB] dark:text-[#2997FF]'
                             }`}
                           />
                           <span className="truncate">{preset}</span>
@@ -910,8 +910,8 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                         <span
                           className={`text-[11px] font-bold shrink-0 ${
                             active
-                              ? 'text-white/80 dark:text-[#08080C]/80'
-                              : 'text-[#3A42F8] dark:text-indigo-300'
+                              ? 'text-white/80 dark:text-[#000000]/80'
+                              : 'text-[#2563EB] dark:text-[#2997FF]'
                           }`}
                         >
                           {whatIfResults[preset] ? 'View' : 'Run →'}
@@ -935,12 +935,12 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                   value={customTwist}
                   onChange={(e) => setCustomTwist(e.target.value)}
                   placeholder='Custom twist (e.g., "Change i++ to ++i")'
-                  className="flex-1 min-w-0 h-10 px-3.5 rounded-xl bg-[#F5F6FC] dark:bg-[#1A1A26] border border-black/[0.06] dark:border-white/[0.1] text-[12.5px] text-[#0E0E12] dark:text-[#F4F5FA] placeholder:text-[#84889C] dark:placeholder:text-[#6E738D] outline-none"
+                  className="flex-1 min-w-0 h-10 px-3.5 rounded-xl glass-inset text-[12.5px] text-[#0E0E12] dark:text-[#F5F5F7] placeholder:text-[#84889C] dark:placeholder:text-[#6E6E73] outline-none"
                 />
                 <button
                   type="submit"
                   disabled={whatIfLoading || !customTwist.trim()}
-                  className="h-10 px-4 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[12px] font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-40 ui-press"
+                  className="h-10 px-4 rounded-xl bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[12px] font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-40 ui-press"
                 >
                   {whatIfLoading ? (
                     <>
@@ -954,9 +954,9 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
               </form>
 
               {whatIfLoading && (
-                <div className="rounded-[20px] bg-[#F5F6FC] dark:bg-[#1A1A26] p-4 flex items-center gap-2.5">
-                  <Loader2 className="w-4 h-4 animate-spin text-[#3A42F8] dark:text-indigo-400 shrink-0" />
-                  <p className="text-[12.5px] font-semibold text-[#0E0E12] dark:text-[#F4F5FA]">
+                <div className="rounded-[20px] glass-inset p-4 flex items-center gap-2.5">
+                  <Loader2 className="w-4 h-4 animate-spin text-[#2563EB] dark:text-[#2997FF] shrink-0" />
+                  <p className="text-[12.5px] font-semibold text-[#0E0E12] dark:text-[#F5F5F7]">
                     Tracing mutated behavior in Deep Mode...
                   </p>
                 </div>
@@ -969,7 +969,7 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
               )}
 
               {activeWhatIf && !whatIfLoading && (
-                <div className="rounded-[22px] bg-[#FAF9FC] dark:bg-[#171722] border border-black/[0.06] dark:border-white/[0.08] p-3.5 space-y-3">
+                <div className="rounded-[22px] glass-inset p-3.5 space-y-3">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span
                       className={`px-2.5 py-1 rounded-full border text-[11px] font-extrabold ${getKillerTagStyle(
@@ -978,18 +978,18 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                     >
                       {activeWhatIf.gateKillerTag}
                     </span>
-                    <span className="text-[11px] font-semibold text-[#84889C] dark:text-[#A1A6BE]">
+                    <span className="text-[11px] font-semibold text-[#84889C] dark:text-[#A1A1A6]">
                       First Split: Line {activeWhatIf.divergenceLine}
                     </span>
                   </div>
 
                   {/* Side-by-side Original vs New Output */}
                   <div className="grid grid-cols-2 gap-2">
-                    <div className="rounded-xl bg-white dark:bg-[#12121A] border border-black/[0.05] dark:border-white/[0.08] p-2.5 min-w-0">
-                      <p className="text-[10px] font-bold uppercase text-[#84889C] dark:text-[#A1A6BE]">
+                    <div className="rounded-xl glass-card p-2.5 min-w-0">
+                      <p className="text-[10px] font-bold uppercase text-[#84889C] dark:text-[#A1A1A6]">
                         Original Output
                       </p>
-                      <code className="block font-mono text-[12px] font-bold text-[#0E0E12] dark:text-[#F4F5FA] mt-0.5 break-all">
+                      <code className="block font-mono text-[12px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] mt-0.5 break-all">
                         {activeWhatIf.originalOutput}
                       </code>
                     </div>
@@ -1009,14 +1009,14 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                       >
                         New Output
                       </p>
-                      <code className="block font-mono text-[12px] font-bold text-[#0E0E12] dark:text-[#F4F5FA] mt-0.5 break-all">
+                      <code className="block font-mono text-[12px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] mt-0.5 break-all">
                         {activeWhatIf.newOutput}
                       </code>
                     </div>
                   </div>
 
                   {/* Compact Mutated Code Highlighting Changed & Divergence Lines */}
-                  <div className="rounded-xl border border-black/[0.06] dark:border-white/[0.08] bg-[#F5F6FC] dark:bg-[#12121A] py-2 overflow-x-auto max-h-[26dvh] overflow-y-auto font-mono text-[11.5px] leading-[1.6]">
+                  <div className="rounded-xl glass-inset py-2 overflow-x-auto max-h-[26dvh] overflow-y-auto font-mono text-[11.5px] leading-[1.6]">
                     {activeWhatIf.mutatedCodeLines.map((line, i) => {
                       const ln = i + 1;
                       const isChanged = activeWhatIf.changedLines.includes(ln);
@@ -1026,13 +1026,13 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                           key={ln}
                           className={`relative flex items-start gap-2 px-3 py-0.5 min-w-max ${
                             isChanged
-                              ? 'bg-[#FCECF4]/80 dark:bg-rose-500/20 text-[#0E0E12] dark:text-[#F4F5FA] font-semibold'
+                              ? 'bg-[#FCECF4]/80 dark:bg-rose-500/20 text-[#0E0E12] dark:text-[#F5F5F7] font-semibold'
                               : isDiv
-                                ? 'bg-[#FEF3C7]/70 dark:bg-amber-500/15 text-[#0E0E12] dark:text-[#F4F5FA]'
-                                : 'text-[#2B2D38] dark:text-[#CBD0E3]'
+                                ? 'bg-[#FEF3C7]/70 dark:bg-amber-500/15 text-[#0E0E12] dark:text-[#F5F5F7]'
+                                : 'text-[#2B2D38] dark:text-[#A1A1A6]'
                           }`}
                         >
-                          <span className="w-5 text-right select-none text-[#84889C] dark:text-[#6E738D] shrink-0 tabular-nums">
+                          <span className="w-5 text-right select-none text-[#84889C] dark:text-[#6E6E73] shrink-0 tabular-nums">
                             {ln}
                           </span>
                           <code className="whitespace-pre pr-2">
@@ -1050,7 +1050,7 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
 
                   <MathContent
                     content={activeWhatIf.divergenceExplanation}
-                    className="text-[12.5px] text-[#2B2D38] dark:text-[#CBD0E3]"
+                    className="text-[12.5px] text-[#2B2D38] dark:text-[#A1A1A6]"
                   />
                 </div>
               )}
@@ -1062,55 +1062,55 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
             <div key="xray-tab" className="ui-tab-enter space-y-3">
               {/* Time / Space / Recurrence Summary */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div className="rounded-[18px] bg-[#ECECFD]/70 dark:bg-indigo-500/15 border border-[#3A42F8]/15 dark:border-indigo-400/20 p-3.5 space-y-1">
-                  <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#3A42F8] dark:text-indigo-300">
+                <div className="rounded-[18px] bg-[#2563EB]/10 dark:bg-[#2997FF]/12 border border-[#2563EB]/20 dark:border-[#2997FF]/25 p-3.5 space-y-1">
+                  <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#2563EB] dark:text-[#2997FF]">
                     Time Complexity
                   </p>
                   <MathContent
                     content={trace.xray.timeComplexity}
-                    className="text-[13px] text-[#0E0E12] dark:text-[#F4F5FA]"
+                    className="text-[13px] text-[#0E0E12] dark:text-[#F5F5F7]"
                   />
                 </div>
 
-                <div className="rounded-[18px] bg-[#EBF4FF]/80 dark:bg-sky-500/15 border border-[#3A42F8]/15 dark:border-sky-400/20 p-3.5 space-y-1">
-                  <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#2648B8] dark:text-sky-300">
+                <div className="rounded-[18px] glass-inset p-3.5 space-y-1">
+                  <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#2563EB] dark:text-[#2997FF]">
                     Space &amp; Stack Depth
                   </p>
                   <MathContent
                     content={trace.xray.spaceComplexity}
-                    className="text-[13px] text-[#0E0E12] dark:text-[#F4F5FA]"
+                    className="text-[13px] text-[#0E0E12] dark:text-[#F5F5F7]"
                   />
                 </div>
               </div>
 
-              <div className="rounded-[18px] bg-[#F5F6FC] dark:bg-[#171722] border border-black/[0.05] dark:border-white/[0.08] p-3.5 space-y-1">
-                <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#84889C] dark:text-[#A1A6BE]">
+              <div className="rounded-[18px] glass-inset p-3.5 space-y-1">
+                <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#84889C] dark:text-[#A1A1A6]">
                   Recurrence / Loop Structure
                 </p>
                 <MathContent
                   content={trace.xray.recurrence}
-                  className="text-[13px] text-[#0E0E12] dark:text-[#F4F5FA]"
+                  className="text-[13px] text-[#0E0E12] dark:text-[#F5F5F7]"
                 />
               </div>
 
               {/* 2-Column Input Sensitivity Grid */}
               {trace.xray.inputSensitivity.length > 0 && (
                 <div className="space-y-1.5">
-                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#84889C] dark:text-[#A1A6BE] px-0.5">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#84889C] dark:text-[#A1A1A6] px-0.5">
                     Input Sensitivity
                   </p>
                   <div className="grid grid-cols-2 gap-2">
                     {trace.xray.inputSensitivity.map((item, idx) => (
                       <div
                         key={`${item.caseName}-${idx}`}
-                        className="rounded-[16px] bg-[#FAF9FC] dark:bg-[#1A1A26] border border-black/[0.05] dark:border-white/[0.08] p-3 space-y-1 min-w-0"
+                        className="rounded-[16px] glass-inset p-3 space-y-1 min-w-0"
                       >
-                        <p className="text-[11.5px] font-extrabold text-[#0E0E12] dark:text-[#F4F5FA] truncate">
+                        <p className="text-[11.5px] font-extrabold text-[#0E0E12] dark:text-[#F5F5F7] truncate">
                           {item.caseName}
                         </p>
                         <MathContent
                           content={item.behavior}
-                          className="text-[11.5px] text-[#52566B] dark:text-[#A1A6BE]"
+                          className="text-[11.5px] text-[#52566B] dark:text-[#A1A1A6]"
                         />
                       </div>
                     ))}
@@ -1129,7 +1129,7 @@ export const TraceCodeSheet: React.FC<TraceCodeSheetProps> = ({
                     {trace.xray.cTraps.map((trap, i) => (
                       <li
                         key={i}
-                        className="flex items-start gap-2 text-[12px] text-[#0E0E12] dark:text-[#F4F5FA]"
+                        className="flex items-start gap-2 text-[12px] text-[#0E0E12] dark:text-[#F5F5F7]"
                       >
                         <span className="w-1.5 h-1.5 rounded-full bg-[#EA36A5] dark:bg-rose-400 mt-1.5 shrink-0" />
                         <div className="min-w-0 flex-1">

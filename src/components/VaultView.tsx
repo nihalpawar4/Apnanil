@@ -217,18 +217,18 @@ export const VaultView: React.FC<VaultViewProps> = ({
         <button
           type="button"
           onClick={() => setSkillsSheetOpen(true)}
-          className="h-9 px-3 rounded-xl bg-white/90 border border-[#E6E8F2] text-[12px] font-semibold text-[#2B2D38] hover:bg-white inline-flex items-center gap-1.5 shrink-0"
+          className="h-9 px-3 rounded-xl glass-pill text-[12px] font-semibold text-[#0E0E12] dark:text-[#F5F5F7] inline-flex items-center gap-1.5 shrink-0 ui-press"
         >
-          <Sparkles className="w-3.5 h-3.5 text-[#3A42F8]" />
+          <Sparkles className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#2997FF]" />
           <span>Skills</span>
-          <span className="text-[11px] font-bold text-[#84889C] tabular-nums">
+          <span className="text-[11px] font-bold text-[#7C849E] dark:text-[#A1A1A6] tabular-nums">
             {skills.length}
           </span>
         </button>
       </header>
 
       {/* Row 1 — Full-Width 3-Tab Segmented Control */}
-      <div className="bg-white/80 dark:bg-[#171722] p-1 rounded-2xl border border-[#EAEBF4] dark:border-white/[0.08] grid grid-cols-3 gap-1">
+      <div className="glass-pill p-1 rounded-2xl grid grid-cols-3 gap-1">
         {(
           [
             { id: 'history', label: 'History', count: submittedTests.length },
@@ -247,14 +247,14 @@ export const VaultView: React.FC<VaultViewProps> = ({
               }}
               className={`h-9 px-2 rounded-xl text-[12.5px] font-semibold flex items-center justify-center gap-1.5 transition-all ui-press ${
                 active
-                  ? 'bg-[#0E0E12] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] shadow-sm'
-                  : 'text-[#62667A] dark:text-[#A1A6BE] hover:text-[#0E0E12] dark:hover:text-[#F4F5FA]'
+                  ? 'bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] shadow-sm'
+                  : 'text-[#4E5468] dark:text-[#A1A1A6] hover:text-[#0E0E12] dark:hover:text-[#F5F5F7]'
               }`}
             >
               <span>{tab.label}</span>
               <span
                 className={`text-[11px] font-bold tabular-nums ${
-                  active ? 'text-white/75 dark:text-[#08080C]/70' : 'text-[#84889C] dark:text-[#6E738D]'
+                  active ? 'text-white/75 dark:text-[#000000]/70' : 'text-[#7C849E] dark:text-[#6E6E73]'
                 }`}
               >
                 {tab.count}
@@ -268,11 +268,11 @@ export const VaultView: React.FC<VaultViewProps> = ({
       {section === 'history' && (
         <div key="history" className="ui-tab-enter space-y-3 min-w-0">
           {submittedTests.length === 0 ? (
-            <div className="bg-white dark:bg-[#12121A] rounded-[24px] border border-black/[0.04] dark:border-white/[0.08] p-6 text-center space-y-1">
-              <p className="text-[14px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
+            <div className="glass-card !rounded-[24px] p-6 text-center space-y-1">
+              <p className="text-[14px] font-bold text-[#0E0E12] dark:text-[#F5F5F7]">
                 No completed tests yet
               </p>
-              <p className="text-[12.5px] text-[#84889C] dark:text-[#A1A6BE]">
+              <p className="text-[12.5px] text-[#7C849E] dark:text-[#A1A1A6]">
                 Submit a custom test in the Tests tab or a timed PYQ drill to view full reports here.
               </p>
             </div>
@@ -291,7 +291,7 @@ export const VaultView: React.FC<VaultViewProps> = ({
               return (
                 <div
                   key={attempt.id}
-                  className="bg-white rounded-[24px] border border-black/[0.05] shadow-sm p-4 space-y-2.5 min-w-0"
+                  className="glass-card !rounded-[24px] p-4 space-y-2.5 min-w-0"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <button
@@ -367,17 +367,17 @@ export const VaultView: React.FC<VaultViewProps> = ({
 
       {/* Fix My Mistakes Card at Top of Bank & Notes */}
       {(section === 'bank' || section === 'notes') && (
-        <div className="bg-white dark:bg-[#12121A] rounded-[24px] border border-black/[0.05] dark:border-white/[0.08] shadow-sm p-4 space-y-2.5 min-w-0">
+        <div className="glass-card !rounded-[24px] p-4 space-y-2.5 min-w-0">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2 min-w-0">
-              <div className="w-8 h-8 rounded-full bg-[#FCECF4] dark:bg-rose-500/15 text-[#EA36A5] dark:text-rose-300 flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-full bg-rose-500/12 dark:bg-rose-500/15 text-[#EA36A5] dark:text-rose-300 flex items-center justify-center shrink-0">
                 <Flame className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <p className="text-[14px] font-extrabold text-[#0E0E12] dark:text-[#F4F5FA] truncate">
+                <p className="text-[14px] font-extrabold text-[#0E0E12] dark:text-[#F5F5F7] truncate">
                   Fix My Mistakes
                 </p>
-                <p className="text-[11.5px] font-semibold text-[#84889C] dark:text-[#A1A6BE] tabular-nums truncate">
+                <p className="text-[11.5px] font-semibold text-[#7C849E] dark:text-[#A1A1A6] tabular-nums truncate">
                   {activeTraps.length} Active Mistakes · {curedTraps.length} Fixed
                 </p>
               </div>
@@ -385,7 +385,7 @@ export const VaultView: React.FC<VaultViewProps> = ({
 
             {activeTraps.length > 0 && (
               <div className="flex items-center gap-2 shrink-0">
-                <div className="bg-[#F4F5FA] dark:bg-[#1A1A26] p-0.5 rounded-xl grid grid-cols-2 gap-0.5">
+                <div className="glass-inset p-0.5 rounded-xl grid grid-cols-2 gap-0.5">
                   {([5, 10] as const).map((cnt) => (
                     <button
                       key={cnt}
@@ -393,8 +393,8 @@ export const VaultView: React.FC<VaultViewProps> = ({
                       onClick={() => setCureCount(cnt)}
                       className={`h-7 px-2 rounded-lg text-[11px] font-bold transition-colors ui-press ${
                         cureCount === cnt
-                          ? 'bg-white dark:bg-[#2A2A3B] text-[#0E0E12] dark:text-[#F4F5FA] shadow-sm'
-                          : 'text-[#84889C] dark:text-[#A1A6BE]'
+                          ? 'bg-white dark:bg-white/[0.14] text-[#0E0E12] dark:text-[#F5F5F7] shadow-sm'
+                          : 'text-[#7C849E] dark:text-[#A1A1A6]'
                       }`}
                     >
                       {cnt}Q
@@ -405,7 +405,7 @@ export const VaultView: React.FC<VaultViewProps> = ({
                   type="button"
                   disabled={launchingCure}
                   onClick={handleStartCureRetest}
-                  className="h-8 px-3 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[11.5px] font-bold inline-flex items-center gap-1.5 disabled:opacity-65 ui-press"
+                  className="h-8 px-3 rounded-xl bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[11.5px] font-bold inline-flex items-center gap-1.5 disabled:opacity-65 ui-press"
                 >
                   {launchingCure ? (
                     <>
@@ -424,11 +424,11 @@ export const VaultView: React.FC<VaultViewProps> = ({
           </div>
 
           {activeTraps.length === 0 ? (
-            <p className="text-[12px] text-[#84889C] dark:text-[#A1A6BE]">
+            <p className="text-[12px] text-[#7C849E] dark:text-[#A1A1A6]">
               No active mistakes queued yet — solve PYQs or a test first. Wrong attempts and saved Trap notes appear here automatically.
             </p>
           ) : (
-            <p className="text-[11.5px] text-[#2B2D38] dark:text-[#CBD0E3]">
+            <p className="text-[11.5px] text-[#4E5468] dark:text-[#A1A1A6]">
               Fresh questions built only from your wrong answers — solve each correctly across 2 separate days to mark it Fixed.
             </p>
           )}
@@ -438,7 +438,7 @@ export const VaultView: React.FC<VaultViewProps> = ({
       {/* 2. Question Bank Section (Row 2 slim Filter + Overflow Menu + Lighter Editorial Cards) */}
       {section === 'bank' && (
         <div key="bank" className="ui-tab-enter space-y-3 min-w-0">
-          {/* Row 2 — Single Slim Filter + ⋮ Overflow Menu */}
+          {/* Row 2 — Single Slim Filter + Overflow Menu */}
           <div className="flex items-center justify-between gap-2 relative">
             <button
               type="button"
@@ -446,12 +446,12 @@ export const VaultView: React.FC<VaultViewProps> = ({
                 setMenuOpen(false);
                 setFilterSheetOpen(true);
               }}
-              className="h-9 px-3 rounded-xl bg-white border border-[#E6E8F2] text-[12.5px] font-semibold text-[#0E0E12] inline-flex items-center gap-1.5 shadow-sm"
+              className="h-9 px-3 rounded-xl glass-pill text-[12.5px] font-semibold text-[#0E0E12] dark:text-[#F5F5F7] inline-flex items-center gap-1.5 ui-press"
             >
               <span>
                 {activeFilterLabel} ({filteredBank.length})
               </span>
-              <ChevronDown className="w-3.5 h-3.5 text-[#84889C]" />
+              <ChevronDown className="w-3.5 h-3.5 text-[#7C849E] dark:text-[#A1A1A6]" />
             </button>
 
             <div className="relative">
@@ -460,10 +460,10 @@ export const VaultView: React.FC<VaultViewProps> = ({
                 disabled={questionBank.length === 0 && !menuOpen}
                 onClick={() => setMenuOpen((v) => !v)}
                 aria-label="Question bank actions"
-                className="w-9 h-9 rounded-xl bg-white border border-[#E6E8F2] flex items-center justify-center text-[#2B2D38] shadow-sm disabled:opacity-40"
+                className="w-9 h-9 rounded-xl glass-pill flex items-center justify-center text-[#0E0E12] dark:text-[#F5F5F7] disabled:opacity-40 ui-press"
               >
                 {cleaningAction === 'dedupe' ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-[#3A42F8]" />
+                  <Loader2 className="w-4 h-4 animate-spin text-[#2563EB] dark:text-[#2997FF]" />
                 ) : (
                   <MoreVertical className="w-4 h-4" />
                 )}
@@ -475,13 +475,13 @@ export const VaultView: React.FC<VaultViewProps> = ({
                     className="fixed inset-0 z-30"
                     onClick={() => setMenuOpen(false)}
                   />
-                  <div className="absolute right-0 mt-1.5 w-52 bg-white rounded-2xl border border-[#EAEBF4] shadow-floating p-1.5 z-40 space-y-1">
+                  <div className="absolute right-0 mt-1.5 w-52 glass-pill rounded-2xl shadow-floating p-1.5 z-40 space-y-1">
                     <button
                       type="button"
                       onClick={handleRemoveDuplicates}
-                      className="w-full px-3 py-2 rounded-xl text-left text-[12.5px] font-semibold text-[#0E0E12] hover:bg-[#F4F5FA] flex items-center gap-2"
+                      className="w-full px-3 py-2 rounded-xl text-left text-[12.5px] font-semibold text-[#0E0E12] dark:text-[#F5F5F7] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2"
                     >
-                      <CopyX className="w-4 h-4 text-[#3A42F8]" />
+                      <CopyX className="w-4 h-4 text-[#2563EB] dark:text-[#2997FF]" />
                       <span>Remove Duplicates</span>
                     </button>
 
@@ -492,7 +492,7 @@ export const VaultView: React.FC<VaultViewProps> = ({
                         setMenuOpen(false);
                         setClearConfirmOpen(true);
                       }}
-                      className="w-full px-3 py-2 rounded-xl text-left text-[12.5px] font-semibold text-[#C81E4B] hover:bg-[#FCECF4]/70 flex items-center gap-2 disabled:opacity-40"
+                      className="w-full px-3 py-2 rounded-xl text-left text-[12.5px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 flex items-center gap-2 disabled:opacity-40"
                     >
                       <Trash2 className="w-4 h-4" />
                       <span>Clear All ({activeFilterLabel})</span>
@@ -506,11 +506,11 @@ export const VaultView: React.FC<VaultViewProps> = ({
           {/* Question Cards */}
           <div className="space-y-3 min-w-0">
             {filteredBank.length === 0 ? (
-              <div className="bg-white dark:bg-[#12121A] rounded-[24px] border border-black/[0.04] dark:border-white/[0.08] p-6 text-center space-y-1">
-                <p className="text-[14px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
+              <div className="glass-card !rounded-[24px] p-6 text-center space-y-1">
+                <p className="text-[14px] font-bold text-[#0E0E12] dark:text-[#F5F5F7]">
                   No saved questions in {activeFilterLabel}
                 </p>
-                <p className="text-[12.5px] text-[#84889C] dark:text-[#A1A6BE]">
+                <p className="text-[12.5px] text-[#7C849E] dark:text-[#A1A1A6]">
                   Bookmark tricky questions from PYQs or Test Review to build your revision deck.
                 </p>
               </div>
@@ -527,7 +527,7 @@ export const VaultView: React.FC<VaultViewProps> = ({
                 return (
                   <div
                     key={q.id}
-                    className="bg-white rounded-[24px] border border-black/[0.05] shadow-sm p-4 space-y-2.5 min-w-0"
+                    className="glass-card !rounded-[24px] p-4 space-y-2.5 min-w-0"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
@@ -591,11 +591,11 @@ export const VaultView: React.FC<VaultViewProps> = ({
       {section === 'notes' && (
         <div key="notes" className="ui-tab-enter space-y-3 min-w-0">
           {notes.length === 0 ? (
-            <div className="bg-white dark:bg-[#12121A] rounded-[24px] border border-black/[0.04] dark:border-white/[0.08] p-6 text-center space-y-1">
-              <p className="text-[14px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
+            <div className="glass-card !rounded-[24px] p-6 text-center space-y-1">
+              <p className="text-[14px] font-bold text-[#0E0E12] dark:text-[#F5F5F7]">
                 No saved notes or trap cards yet
               </p>
-              <p className="text-[12.5px] text-[#84889C] dark:text-[#A1A6BE]">
+              <p className="text-[12.5px] text-[#7C849E] dark:text-[#A1A1A6]">
                 Tap Save to Notes in ApnaNil AI Chat or inside any solved PYQ explanation.
               </p>
             </div>
@@ -603,7 +603,7 @@ export const VaultView: React.FC<VaultViewProps> = ({
             notes.map((n) => (
               <div
                 key={n.id}
-                className="bg-white rounded-[24px] border border-black/[0.05] shadow-sm p-4 space-y-2 min-w-0"
+                className="glass-card !rounded-[24px] p-4 space-y-2 min-w-0"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
@@ -661,7 +661,7 @@ export const VaultView: React.FC<VaultViewProps> = ({
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 40, opacity: 0 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[420px] bg-white rounded-t-[28px] sm:rounded-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] shadow-floating space-y-3"
+              className="w-full max-w-[420px] glass-sheet rounded-t-[28px] sm:rounded-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] shadow-floating space-y-3"
             >
               <div className="flex items-center justify-between">
                 <h3 className="text-[16px] font-bold text-[#0E0E12]">
@@ -725,7 +725,7 @@ export const VaultView: React.FC<VaultViewProps> = ({
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 40, opacity: 0 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[430px] bg-white rounded-t-[28px] sm:rounded-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] shadow-floating space-y-3 max-h-[85dvh] overflow-y-auto"
+              className="w-full max-w-[430px] glass-sheet rounded-t-[28px] sm:rounded-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] shadow-floating space-y-3 max-h-[85dvh] overflow-y-auto"
             >
               <div className="flex items-center justify-between">
                 <h3 className="text-[17px] font-bold text-[#0E0E12]">
@@ -816,7 +816,7 @@ export const VaultView: React.FC<VaultViewProps> = ({
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[380px] bg-white rounded-[28px] p-5 shadow-floating space-y-4"
+              className="w-full max-w-[380px] glass-sheet rounded-[28px] p-5 shadow-floating space-y-4"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-[#9F1764]">

@@ -409,8 +409,8 @@ export const InstinctDrillView: React.FC<InstinctDrillViewProps> = ({
 
         {/* FIXED SAFE-AREA 3 DECISION BUTTONS */}
         {phase === 'ticking' && currentCard && (
-          <div className="fixed bottom-0 left-0 right-0 z-30 bg-[#FAF3F8]/95 dark:bg-[#0C0C12]/88 backdrop-blur-xl border-t border-black/[0.06] dark:border-white/[0.08] px-3 pt-3 pb-[max(0.9rem,env(safe-area-inset-bottom))]">
-            <div className="max-w-[520px] mx-auto space-y-1.5">
+          <div className="fixed bottom-0 left-0 right-0 z-30 px-3 pb-[max(0.85rem,env(safe-area-inset-bottom))]">
+            <div className="max-w-[520px] mx-auto glass-pill rounded-[26px] p-3 space-y-1.5">
               <p className="text-[11px] font-semibold text-[#84889C] dark:text-[#A1A6BE] text-center">
                 Judge marks-to-time ratio in 25 seconds — do not compute blindly
               </p>

@@ -172,18 +172,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 40, opacity: 0 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[430px] bg-white dark:bg-[#12121A] border border-black/[0.05] dark:border-white/[0.08] rounded-t-[30px] sm:rounded-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] shadow-floating space-y-4 max-h-[85dvh] overflow-y-auto"
+            className="w-full max-w-[430px] glass-sheet rounded-t-[30px] sm:rounded-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] shadow-floating space-y-4 max-h-[85dvh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-full bg-[#ECECFD] dark:bg-indigo-500/15 text-[#3A42F8] dark:text-indigo-300 flex items-center justify-center">
+                <div className="w-9 h-9 rounded-full bg-blue-500/12 dark:bg-[#2997FF]/18 text-[#2563EB] dark:text-[#2997FF] flex items-center justify-center">
                   <Settings className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-[17px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
+                  <h3 className="text-[17px] font-bold text-[#0E0E12] dark:text-[#F5F5F7]">
                     App Settings
                   </h3>
-                  <p className="text-[11.5px] text-[#84889C] dark:text-[#A1A6BE]">
+                  <p className="text-[11.5px] text-[#7C849E] dark:text-[#A1A1A6]">
                     SubQ AIR 10 Engine &amp; Account Preferences
                   </p>
                 </div>
@@ -191,14 +191,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="w-8 h-8 rounded-full bg-[#F4F5FA] dark:bg-white/[0.08] text-[#0E0E12] dark:text-[#F4F5FA] flex items-center justify-center shrink-0 ui-press"
+                className="w-8 h-8 rounded-full glass-inset text-[#0E0E12] dark:text-[#F5F5F7] flex items-center justify-center shrink-0 ui-press"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* System Status & SubQ Speed Check */}
-            <div className="rounded-[18px] bg-[#FAF9FE] border border-black/[0.04] p-3.5 space-y-2.5">
+            <div className="rounded-[18px] glass-inset p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11.5px] font-semibold text-[#84889C]">
                   System Status • apna-nil
@@ -273,21 +273,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <div className="space-y-2.5">
               {/* Appearance Theme Picker */}
-              <div className="rounded-[18px] bg-[#F4F5FA] dark:bg-[#1A1A26] p-3.5 space-y-2.5">
+              <div className="rounded-[18px] glass-inset p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <p className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
+                    <p className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F5F5F7]">
                       Appearance
                     </p>
-                    <p className="text-[11px] text-[#84889C] dark:text-[#A1A6BE]">
-                      Light pastel, pitch-black Dark, or Auto
+                    <p className="text-[11px] text-[#7C849E] dark:text-[#A1A1A6]">
+                      Watery Light Glass, Pitch-Black Dark, or Auto
                     </p>
                   </div>
-                  <span className="text-[11px] font-bold text-[#3A42F8] dark:text-indigo-300 capitalize">
+                  <span className="text-[11px] font-bold text-[#2563EB] dark:text-[#2997FF] capitalize">
                     {theme === 'system' ? 'Auto' : theme}
                   </span>
                 </div>
-                <div className="grid grid-cols-3 gap-1.5 bg-white dark:bg-[#12121A] p-1 rounded-xl border border-black/[0.05] dark:border-white/[0.08]">
+                <div className="grid grid-cols-3 gap-1.5 glass-card !rounded-xl p-1">
                   {(
                     [
                       { id: 'light', label: 'Light', icon: Sun },
@@ -304,8 +304,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         onClick={() => setTheme(opt.id as ThemePreference)}
                         className={`h-8 rounded-lg text-[11.5px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors ui-press ${
                           active
-                            ? 'bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C]'
-                            : 'text-[#52566B] dark:text-[#A1A6BE]'
+                            ? 'bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000]'
+                            : 'text-[#4E5468] dark:text-[#A1A1A6]'
                         }`}
                       >
                         <Icon className="w-3.5 h-3.5" />
@@ -601,7 +601,7 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 40, opacity: 0 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[430px] bg-white rounded-t-[30px] sm:rounded-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] shadow-floating space-y-4 max-h-[85dvh] overflow-y-auto"
+            className="w-full max-w-[430px] glass-sheet rounded-t-[30px] sm:rounded-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] shadow-floating space-y-4 max-h-[85dvh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -781,7 +781,7 @@ export const AddSkillModal: React.FC<AddSkillModalProps> = ({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 40, opacity: 0 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[430px] bg-white rounded-t-[30px] sm:rounded-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] shadow-floating max-h-[85dvh] overflow-y-auto"
+            className="w-full max-w-[430px] glass-sheet rounded-t-[30px] sm:rounded-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] shadow-floating max-h-[85dvh] overflow-y-auto"
           >
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">

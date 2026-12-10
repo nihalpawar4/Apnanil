@@ -11,6 +11,7 @@ import React, {
 import { User } from 'firebase/auth';
 import {
   AISkill,
+  AiChatMode,
   AppTab,
   BackgroundJob,
   ChatMessage,
@@ -24,6 +25,7 @@ import {
   Question,
   SavedNote,
   SlotSpec,
+  SubqReasoningEffort,
   TestAttempt,
   TestConfig,
   UserProfile,
@@ -235,7 +237,12 @@ interface BackgroundJobsContextValue {
     subjectOverride?: string;
     isAutoQuestion?: boolean;
     activateThread?: boolean;
+    reasoningEffort?: SubqReasoningEffort;
+    chatMode?: AiChatMode;
+    skipUserMessage?: boolean;
+    replaceAssistantId?: string;
   }) => Promise<void>;
+  stopAiChatStream: (threadId?: string) => void;
   resetAllProgress: () => Promise<void>;
   clearPendingQuestionRef?: PendingAiQuestion | null;
 }
@@ -300,6 +307,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
   const activeEvalIdsRef = useRef<Set<string>>(new Set());
   const activeGenIdsRef = useRef<Set<string>>(new Set());
   const jobAbortControllersRef = useRef<Map<string, AbortController>>(new Map());
+  const chatAbortControllersRef = useRef<Map<string, AbortController>>(new Map());
   const jobsRef = useRef<BackgroundJob[]>(jobs);
   const examConfigRef = useRef<TestConfig | null>(examConfig);
   const examTestIdRef = useRef<string | null>(examTestId);
@@ -1044,6 +1052,14 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
     [dismissJob, startTestGenerationJob]
   );
 
+  const stopAiChatStream = useCallback((threadId?: string) => {
+    const targetId = threadId || activeThreadIdRef.current;
+    const ctrl = chatAbortControllersRef.current.get(targetId);
+    if (ctrl) {
+      ctrl.abort();
+    }
+  }, []);
+
   /* ---------------------------------------------------------------------- */
   /* Persistent Background Job 3: Streaming AI Chat                         */
   /* ---------------------------------------------------------------------- */
@@ -1058,6 +1074,10 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
       subjectOverride?: string;
       isAutoQuestion?: boolean;
       activateThread?: boolean;
+      reasoningEffort?: SubqReasoningEffort;
+      chatMode?: AiChatMode;
+      skipUserMessage?: boolean;
+      replaceAssistantId?: string;
     }) => {
       const targetThreadId = params.threadId || activeThreadIdRef.current;
       const baseMessages = params.baseMessages ?? chatMessagesRef.current;
@@ -1065,10 +1085,32 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
       const text = params.userText.trim();
       if (!text && attached.length === 0) return;
 
+      const prevChatCtrl = chatAbortControllersRef.current.get(targetThreadId);
+      if (prevChatCtrl) {
+        prevChatCtrl.abort();
+        chatAbortControllersRef.current.delete(targetThreadId);
+      }
+
       if (params.activateThread) {
         setActiveThreadId(targetThreadId);
         activeThreadIdRef.current = targetThreadId;
       }
+
+      const rawPrefLevel = profileRef.current.reasoningLevel || 'low';
+      const resolvedEffort: SubqReasoningEffort =
+        params.reasoningEffort ||
+        (rawPrefLevel === 'max'
+          ? 'high'
+          : rawPrefLevel === 'high'
+            ? 'medium'
+            : 'low');
+      const resolvedDepthLabel =
+        resolvedEffort === 'high'
+          ? 'Max'
+          : resolvedEffort === 'medium'
+            ? 'Deep'
+            : 'Fast';
+      const resolvedChatMode: AiChatMode = params.chatMode || 'air10';
 
       const userMsg: ChatMessage = {
         id: `u-${Date.now()}`,
@@ -1080,10 +1122,13 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
         imageDataUrls: attached.length > 0 ? attached : undefined,
         sourceLabel: params.sourceLabel,
         isAutoQuestion: params.isAutoQuestion,
+        chatMode: resolvedChatMode,
         createdAt: new Date().toISOString(),
       };
 
-      const nextAll = [...baseMessages, userMsg];
+      const nextAll = params.skipUserMessage
+        ? [...baseMessages]
+        : [...baseMessages, userMsg];
       if (activeThreadIdRef.current === targetThreadId || params.activateThread) {
         setChatMessages(nextAll);
       }
@@ -1104,13 +1149,15 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
         updatedAt: new Date().toISOString(),
       };
 
-      const updatedThreads1 = await persistChatTurn({
-        thread: currentThread,
-        newMessages: [userMsg],
-        allMessages: nextAll,
-        uid: uidRef.current,
-      });
-      setThreads(updatedThreads1);
+      if (!params.skipUserMessage) {
+        const updatedThreads1 = await persistChatTurn({
+          thread: currentThread,
+          newMessages: [userMsg],
+          allMessages: nextAll,
+          uid: uidRef.current,
+        });
+        setThreads(updatedThreads1);
+      }
 
       setStreamingByThread((prev) => ({
         ...prev,
@@ -1138,9 +1185,18 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
         updatedAt: jobCreated,
       });
 
+      const chatAbortCtrl = new AbortController();
+      chatAbortControllersRef.current.set(targetThreadId, chatAbortCtrl);
+      const thoughtStartMs = Date.now();
+      let thoughtEndMs: number | null = null;
+      let rawStream = '';
+      let rawThinking = '';
+      let flushTimer: number | null = null;
+
       try {
         const res = await fetchWithFirebaseAuth('/api/ai/chat', {
           method: 'POST',
+          signal: chatAbortCtrl.signal,
           body: JSON.stringify({
             uid: uidRef.current,
             history: nextAll,
@@ -1149,6 +1205,8 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
             activeSkill: params.activeSkill,
             profile: profileRef.current,
             reasoningLevel: profileRef.current.reasoningLevel || 'low',
+            reasoningEffort: resolvedEffort,
+            chatMode: resolvedChatMode,
           }),
         });
 
@@ -1161,9 +1219,6 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let sseBuf = '';
-        let rawStream = '';
-        let rawThinking = '';
-        let flushTimer: number | null = null;
         let finalParsed: {
           content?: string;
           trapAlert?: string;
@@ -1198,6 +1253,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
 
         try {
           while (true) {
+            if (chatAbortCtrl.signal.aborted) break;
             const { done, value } = await reader.read();
             if (done) break;
             sseBuf += decoder.decode(value, { stream: true });
@@ -1215,6 +1271,9 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
                   scheduleStreamFlush();
                 }
                 if (payload.delta) {
+                  if (thoughtEndMs === null) {
+                    thoughtEndMs = Date.now();
+                  }
                   rawStream += payload.delta;
                   scheduleStreamFlush();
                 }
@@ -1226,6 +1285,10 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
               }
             }
           }
+        } catch (readErr) {
+          if (!chatAbortCtrl.signal.aborted) {
+            throw readErr;
+          }
         } finally {
           if (flushTimer !== null && typeof window !== 'undefined') {
             window.clearTimeout(flushTimer);
@@ -1234,15 +1297,39 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
         }
         commitStreamFlush();
 
+        const wasAborted = chatAbortCtrl.signal.aborted;
+        const measuredThoughtSec = Math.max(
+          1,
+          Math.round(((thoughtEndMs ?? Date.now()) - thoughtStartMs) / 1000)
+        );
+
+        if (wasAborted && !rawStream.trim()) {
+          setStreamingByThread((prev) => ({
+            ...prev,
+            [targetThreadId]: {
+              sending: false,
+              streamingContent: '',
+              streamingThinking: '',
+              errorMsg: null,
+            },
+          }));
+          await deleteJob(jobId, uidRef.current);
+          setJobs((prev) => prev.filter((j) => j.id !== jobId));
+          return;
+        }
+
         const fallbackParsed = parseStructuredAiOutput(rawStream);
         const cleanedContent = stripUnwantedBracketMarkers(
           finalParsed?.content || fallbackParsed.content || rawStream || 'Response ready.'
         );
         const botMsg: ChatMessage = {
-          id: `a-${Date.now()}`,
+          id: params.replaceAssistantId || `a-${Date.now()}`,
           role: 'assistant',
           content: cleanedContent || 'Response ready.',
           thinkingTrace: rawThinking.trim() || undefined,
+          thoughtDurationSec: measuredThoughtSec,
+          thoughtDepthLabel: resolvedDepthLabel,
+          chatMode: resolvedChatMode,
           trapAlert: finalParsed?.trapAlert || fallbackParsed.trapAlert,
           formulaBlock: finalParsed?.formulaBlock || fallbackParsed.formulaBlock,
           shortcutLabel: finalParsed?.shortcutLabel || fallbackParsed.shortcutLabel,
@@ -1284,7 +1371,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
         await upsertJob({
           id: jobId,
           type: 'ai_chat',
-          title: 'ApnaNil AI Reply Ready',
+          title: wasAborted ? 'ApnaNil AI Stopped' : 'ApnaNil AI Reply Ready',
           status: 'completed',
           completedCount: 1,
           totalCount: 1,
@@ -1297,14 +1384,72 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
 
         await markActivity();
 
-        showCompletionToast({
-          jobId,
-          type: 'ai_chat',
-          title: 'AI Reply Ready!',
-          resultId: targetThreadId,
-          targetTab: 'ai',
-        });
+        if (!wasAborted) {
+          showCompletionToast({
+            jobId,
+            type: 'ai_chat',
+            title: 'AI Reply Ready!',
+            resultId: targetThreadId,
+            targetTab: 'ai',
+          });
+        }
       } catch (err) {
+        if (chatAbortCtrl.signal.aborted) {
+          if (rawStream.trim()) {
+            const partialParsed = parseStructuredAiOutput(rawStream);
+            const cleanedPartial = stripUnwantedBracketMarkers(
+              partialParsed.content || rawStream
+            );
+            const partialBotMsg: ChatMessage = {
+              id: params.replaceAssistantId || `a-${Date.now()}`,
+              role: 'assistant',
+              content: cleanedPartial,
+              thinkingTrace: rawThinking.trim() || undefined,
+              thoughtDurationSec: Math.max(
+                1,
+                Math.round(((thoughtEndMs ?? Date.now()) - thoughtStartMs) / 1000)
+              ),
+              thoughtDepthLabel: resolvedDepthLabel,
+              chatMode: resolvedChatMode,
+              trapAlert: partialParsed.trapAlert,
+              formulaBlock: partialParsed.formulaBlock,
+              shortcutLabel: partialParsed.shortcutLabel,
+              syllabusTag: partialParsed.syllabusTag,
+              revisionNote: partialParsed.revisionNote,
+              mermaidCode: partialParsed.mermaidCode,
+              skillName: params.activeSkill?.name,
+              createdAt: new Date().toISOString(),
+            };
+            const partialFinalAll = [...nextAll, partialBotMsg];
+            if (activeThreadIdRef.current === targetThreadId) {
+              setChatMessages(partialFinalAll);
+            }
+            const partialThreads = await persistChatTurn({
+              thread: {
+                ...currentThread,
+                messageCount: partialFinalAll.length,
+                lastMessagePreview: partialBotMsg.content.slice(0, 120),
+                updatedAt: new Date().toISOString(),
+              },
+              newMessages: [partialBotMsg],
+              allMessages: partialFinalAll,
+              uid: uidRef.current,
+            });
+            setThreads(partialThreads);
+          }
+          setStreamingByThread((prev) => ({
+            ...prev,
+            [targetThreadId]: {
+              sending: false,
+              streamingContent: '',
+              streamingThinking: '',
+              errorMsg: null,
+            },
+          }));
+          await deleteJob(jobId, uidRef.current);
+          setJobs((prev) => prev.filter((j) => j.id !== jobId));
+          return;
+        }
         const msg =
           err instanceof Error ? err.message : 'Unable to connect to SubQ route.';
         setStreamingByThread((prev) => ({
@@ -1325,6 +1470,10 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
           createdAt: jobCreated,
           updatedAt: new Date().toISOString(),
         });
+      } finally {
+        if (chatAbortControllersRef.current.get(targetThreadId) === chatAbortCtrl) {
+          chatAbortControllersRef.current.delete(targetThreadId);
+        }
       }
     },
     [markActivity, showCompletionToast, upsertJob]
@@ -1937,6 +2086,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
         tagTestMistake,
         updateTestAttempt,
         sendAiChatMessage,
+        stopAiChatStream,
         resetAllProgress,
       }}
     >

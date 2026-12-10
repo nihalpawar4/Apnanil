@@ -523,10 +523,10 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
           type="button"
           disabled={loadingPyqs}
           onClick={() => void fetchPyqBank(true)}
-          className="h-9 px-3 rounded-xl bg-white/90 dark:bg-[#1A1A26] border border-[#E6E8F2] dark:border-white/[0.1] text-[#2B2D38] dark:text-[#CBD0E3] text-[12px] font-semibold inline-flex items-center gap-1.5 shrink-0 ui-press"
+          className="h-9 px-3 rounded-xl glass-pill text-[#0E0E12] dark:text-[#F5F5F7] text-[12px] font-semibold inline-flex items-center gap-1.5 shrink-0 ui-press"
         >
           <RefreshCw
-            className={`w-3.5 h-3.5 text-[#3A42F8] dark:text-indigo-300 ${loadingPyqs ? 'animate-spin' : ''}`}
+            className={`w-3.5 h-3.5 text-[#2563EB] dark:text-[#2997FF] ${loadingPyqs ? 'animate-spin' : ''}`}
           />
           {loadingPyqs ? 'Syncing...' : 'Sync'}
         </button>
@@ -536,7 +536,7 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
       <div
         role="tablist"
         aria-label="PYQ completion status"
-        className="bg-white/80 p-1 rounded-2xl border border-[#EAEBF4] grid grid-cols-2 gap-1"
+        className="glass-pill p-1 rounded-2xl grid grid-cols-2 gap-1"
       >
         <button
           type="button"
@@ -548,14 +548,14 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
           }}
           className={`h-9 px-3 rounded-xl text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
             pyqStatusTab === 'unsolved'
-              ? 'bg-[#0E0E12] text-white shadow-sm'
-              : 'text-[#84889C] hover:text-[#0E0E12]'
+              ? 'bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] shadow-sm'
+              : 'text-[#4E5468] dark:text-[#A1A1A6] hover:text-[#0E0E12] dark:hover:text-[#F5F5F7]'
           }`}
         >
           <span>Unsolved</span>
           <span
             className={`text-[11px] font-semibold tabular-nums ${
-              pyqStatusTab === 'unsolved' ? 'text-white/75' : 'text-[#84889C]'
+              pyqStatusTab === 'unsolved' ? 'text-white/75 dark:text-[#000000]/70' : 'text-[#7C849E] dark:text-[#6E6E73]'
             }`}
           >
             {unsolvedTotalCount.toLocaleString()}
@@ -571,14 +571,14 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
           }}
           className={`h-9 px-3 rounded-xl text-[12.5px] font-bold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
             pyqStatusTab === 'completed'
-              ? 'bg-[#0E0E12] text-white shadow-sm'
-              : 'text-[#84889C] hover:text-[#0E0E12]'
+              ? 'bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] shadow-sm'
+              : 'text-[#4E5468] dark:text-[#A1A1A6] hover:text-[#0E0E12] dark:hover:text-[#F5F5F7]'
           }`}
         >
           <span>Completed</span>
           <span
             className={`text-[11px] font-semibold tabular-nums ${
-              pyqStatusTab === 'completed' ? 'text-white/75' : 'text-[#84889C]'
+              pyqStatusTab === 'completed' ? 'text-white/75 dark:text-[#000000]/70' : 'text-[#7C849E] dark:text-[#6E6E73]'
             }`}
           >
             {completedTotalCount.toLocaleString()}
@@ -587,16 +587,16 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
       </div>
 
       {/* Calm Search + Single Filters Button Card */}
-      <div className="bg-white rounded-[24px] border border-black/[0.05] shadow-sm p-3.5 space-y-2.5 min-w-0">
+      <div className="glass-card !rounded-[24px] p-3.5 space-y-2.5 min-w-0">
         <div className="flex items-center gap-2 min-w-0">
           <div className="relative flex-1 min-w-0">
-            <Search className="w-4 h-4 text-[#84889C] absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-[#7C849E] dark:text-[#A1A1A6] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search questions, year, formula..."
-              className="w-full h-10 pl-9 pr-3 rounded-xl bg-[#F4F5FA] text-[13px] text-[#0E0E12] placeholder:text-[#84889C] outline-none"
+              className="w-full h-10 pl-9 pr-3 rounded-xl glass-inset text-[13px] text-[#0E0E12] dark:text-[#F5F5F7] placeholder:text-[#7C849E] dark:placeholder:text-[#6E6E73] outline-none"
             />
           </div>
 
@@ -605,8 +605,8 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
             onClick={() => setFilterSheetOpen(true)}
             className={`h-10 px-3.5 rounded-xl border text-[12.5px] font-semibold inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
               activeFilterCount > 0
-                ? 'bg-[#ECECFD] border-[#3A42F8]/25 text-[#3A42F8]'
-                : 'bg-[#F4F5FA] border-transparent text-[#0E0E12]'
+                ? 'bg-blue-500/12 dark:bg-[#2997FF]/18 border-blue-500/25 dark:border-[#2997FF]/35 text-[#2563EB] dark:text-[#2997FF]'
+                : 'glass-inset text-[#0E0E12] dark:text-[#F5F5F7]'
             }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -671,23 +671,23 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
 
       {/* PYQ List */}
       {loadingPyqs ? (
-        <div className="bg-white rounded-[24px] border border-black/[0.04] p-8 flex flex-col items-center justify-center text-center">
-          <Loader2 className="w-6 h-6 animate-spin text-[#3A42F8] mb-2" />
-          <p className="text-[13px] font-semibold text-[#0E0E12]">
+        <div className="glass-card !rounded-[24px] p-8 flex flex-col items-center justify-center text-center">
+          <Loader2 className="w-6 h-6 animate-spin text-[#2563EB] dark:text-[#2997FF] mb-2" />
+          <p className="text-[13px] font-semibold text-[#0E0E12] dark:text-[#F5F5F7]">
             Loading GateR PYQ Archive...
           </p>
         </div>
       ) : pagedPyqs.length === 0 ? (
-        <div className="bg-white dark:bg-[#12121A] rounded-[24px] border border-black/[0.04] dark:border-white/[0.08] p-6 text-center space-y-3">
+        <div className="glass-card !rounded-[24px] p-6 text-center space-y-3">
           <div className="space-y-1">
-            <p className="text-[14px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
+            <p className="text-[14px] font-bold text-[#0E0E12] dark:text-[#F5F5F7]">
               {pyqStatusTab === 'completed'
                 ? completedTotalCount === 0
                   ? 'No completed PYQs yet'
                   : 'No completed PYQs match this filter'
                 : 'No unsolved PYQs match this filter'}
             </p>
-            <p className="text-[12.5px] text-[#84889C] dark:text-[#A1A6BE]">
+            <p className="text-[12.5px] text-[#7C849E] dark:text-[#A1A1A6]">
               {pyqStatusTab === 'completed'
                 ? completedTotalCount === 0
                   ? 'Check an answer or tap Done on any PYQ card to track your solved history here.'
@@ -699,7 +699,7 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
             <button
               type="button"
               onClick={() => setPyqStatusTab('unsolved')}
-              className="h-9 px-4 rounded-full bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[12px] font-bold ui-press"
+              className="h-9 px-4 rounded-full bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[12px] font-bold ui-press"
             >
               Browse Unsolved PYQs
             </button>
@@ -751,7 +751,7 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
             return (
               <article
                 key={pyq.id}
-                className="bg-white rounded-[24px] border border-black/[0.05] shadow-sm p-4 space-y-3 min-w-0"
+                className="glass-card !rounded-[24px] p-4 space-y-3 min-w-0"
               >
                 {/* Calm Editorial Header */}
                 <div className="flex items-start justify-between gap-2">
@@ -870,19 +870,19 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
                             isSelected
                               ? isCheckedCard
                                 ? checkedResult === true
-                                  ? 'bg-[#E7F8EE] border-[#177A48]/40'
+                                  ? 'bg-[#E7F8EE] dark:bg-emerald-500/15 border-[#177A48]/40 dark:border-emerald-400/35'
                                   : checkedResult === false
-                                    ? 'bg-[#FCECF4] border-[#EA36A5]/45'
-                                    : 'bg-[#ECECFD] border-[#3A42F8]/35'
-                                : 'bg-[#ECECFD] border-[#3A42F8]/40'
-                              : 'bg-[#F6F7FB] border-transparent hover:border-[#E2E4F0]'
+                                    ? 'bg-[#FCECF4] dark:bg-rose-500/15 border-[#EA36A5]/45 dark:border-rose-400/35'
+                                    : 'bg-blue-500/12 dark:bg-[#2997FF]/18 border-[#2563EB]/40 dark:border-[#2997FF]/45'
+                                : 'bg-blue-500/12 dark:bg-[#2997FF]/18 border-[#2563EB]/45 dark:border-[#2997FF]/45'
+                              : 'glass-inset hover:border-[#93C5FD]/60 dark:hover:border-white/[0.16]'
                           }`}
                         >
                           <span
                             className={`w-6 h-6 rounded-full text-[11.5px] font-bold flex items-center justify-center shrink-0 mt-0.5 border ${
                               isSelected
-                                ? 'bg-[#3A42F8] text-white border-[#3A42F8]'
-                                : 'bg-white text-[#0E0E12] border-black/[0.06]'
+                                ? 'bg-[#2563EB] dark:bg-[#2997FF] text-white dark:text-[#000000] border-[#2563EB] dark:border-[#2997FF]'
+                                : 'glass-pill text-[#0E0E12] dark:text-[#F5F5F7]'
                             }`}
                           >
                             {letter}
@@ -983,11 +983,11 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
                   <button
                     type="button"
                     onClick={() => toggleStudyTools(pyq.id)}
-                    className="w-full h-8 px-3 rounded-xl bg-[#F6F7FB] dark:bg-white/[0.05] border border-black/[0.04] dark:border-white/[0.08] flex items-center justify-between text-[11.5px] font-semibold text-[#52566B] dark:text-[#A1A6BE] hover:text-[#0E0E12] dark:hover:text-[#F4F5FA] ui-press"
+                    className="w-full h-8 px-3 rounded-xl glass-inset flex items-center justify-between text-[11.5px] font-semibold text-[#4E5468] dark:text-[#A1A1A6] hover:text-[#0E0E12] dark:hover:text-[#F5F5F7] ui-press"
                   >
                     <span>
                       Study Tools{' '}
-                      <span className="font-normal text-[#84889C] dark:text-[#6E738D]">
+                      <span className="font-normal text-[#7C849E] dark:text-[#6E6E73]">
                         {cardHasCode
                           ? '(Trace Code · AI Solution · Twist)'
                           : '(AI Solution · Twist · Ask AI)'}
@@ -1015,7 +1015,7 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
                             label: `GATE ${pyq.year} · ${pyq.subject}`,
                           })
                         }
-                        className="h-9 px-3.5 rounded-xl bg-[#EBF4FF] dark:bg-sky-500/15 hover:bg-[#3A42F8] hover:text-white text-[#2648B8] dark:text-sky-300 text-[12px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ui-press"
+                        className="h-9 px-3.5 rounded-xl bg-sky-500/12 dark:bg-[#2997FF]/18 hover:bg-[#2563EB] hover:text-white text-[#2563EB] dark:text-[#2997FF] text-[12px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ui-press"
                       >
                         <Terminal className="w-3.5 h-3.5" />
                         Trace Code
@@ -1026,12 +1026,12 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
                       type="button"
                       disabled={isSolving}
                       onClick={() => handleSolvePyqClick(pyq, false)}
-                      className="h-9 px-3.5 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap ui-press"
+                      className="h-9 px-3.5 rounded-xl bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap ui-press"
                     >
                       {isSolving ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       ) : (
-                        <Sparkles className="w-3.5 h-3.5 text-[#FCECF4] dark:text-[#3A42F8]" />
+                        <Sparkles className="w-3.5 h-3.5 text-[#93C5FD] dark:text-[#2563EB]" />
                       )}
                       {isSolving
                         ? 'Loading...'
@@ -1046,7 +1046,7 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
                       type="button"
                       onClick={() => setMutatingPyq(pyq)}
                       title="Flip 1 rule to see how IIT changes the answer"
-                      className="h-9 px-3.5 rounded-xl bg-[#ECECFD] dark:bg-indigo-500/15 hover:bg-[#3A42F8] hover:text-white text-[#3A42F8] dark:text-indigo-300 text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ui-press"
+                      className="h-9 px-3.5 rounded-xl bg-blue-500/12 dark:bg-[#2997FF]/18 hover:bg-[#2563EB] hover:text-white text-[#2563EB] dark:text-[#2997FF] text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ui-press"
                     >
                       <GitBranch className="w-3.5 h-3.5" />
                       Twist This PYQ
@@ -1068,7 +1068,7 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
                             })
                           }
                           title="See the trap behind each wrong choice"
-                          className="h-9 px-3 rounded-xl bg-[#F4F5FA] dark:bg-white/[0.06] hover:bg-[#ECECFD] dark:hover:bg-white/[0.12] text-[#2B2D38] dark:text-[#CBD0E3] hover:text-[#3A42F8] text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ui-press"
+                          className="h-9 px-3 rounded-xl glass-inset text-[#0E0E12] dark:text-[#F5F5F7] hover:text-[#2563EB] dark:hover:text-[#2997FF] text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ui-press"
                         >
                           <GitCompareArrows className="w-3.5 h-3.5" />
                           Why Options Fail
@@ -1079,7 +1079,7 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
                       href={pyq.link}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="h-9 px-3 rounded-xl bg-[#F4F5FA] dark:bg-white/[0.06] hover:bg-[#ECECFD] dark:hover:bg-white/[0.12] text-[#3A42F8] dark:text-indigo-300 text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ui-press"
+                      className="h-9 px-3 rounded-xl glass-inset text-[#2563EB] dark:text-[#2997FF] text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ui-press"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                       GateOverflow ↗
@@ -1091,7 +1091,7 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
                         markActivity(pyq.id);
                         onAskPyqInAi(pyq, cachedSolution?.finalAnswer);
                       }}
-                      className="h-9 px-3 rounded-xl bg-[#F4F5FA] dark:bg-white/[0.06] hover:bg-[#ECECFD] dark:hover:bg-white/[0.12] text-[#3A42F8] dark:text-indigo-300 text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ui-press"
+                      className="h-9 px-3 rounded-xl glass-inset text-[#2563EB] dark:text-[#2997FF] text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ui-press"
                     >
                       <MessageSquare className="w-3.5 h-3.5" />
                       Ask ApnaNil
@@ -1112,7 +1112,7 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
                       className={`h-9 px-3 rounded-xl text-[12px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap ml-auto ui-press ${
                         isSaved
                           ? 'bg-[#E7F8EE] dark:bg-emerald-500/15 text-[#177A48] dark:text-emerald-300'
-                          : 'bg-[#F4F5FA] dark:bg-white/[0.06] text-[#2B2D38] dark:text-[#CBD0E3]'
+                          : 'glass-inset text-[#0E0E12] dark:text-[#F5F5F7]'
                       }`}
                     >
                       <Bookmark className="w-3.5 h-3.5" />
@@ -1166,8 +1166,8 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
                           />
                         </div>
 
-                        <div className="rounded-2xl bg-[#F4F5FA] dark:bg-[#1A1A26] p-3.5 space-y-1.5">
-                          <p className="text-[11.5px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
+                        <div className="rounded-2xl glass-inset p-3.5 space-y-1.5">
+                          <p className="text-[11.5px] font-bold text-[#0E0E12] dark:text-[#F5F5F7]">
                             Why Options Fail
                           </p>
                           {typeof cachedSolution.wrongOptionReasons === 'object' &&
@@ -1321,7 +1321,7 @@ export const PyqsView: React.FC<PyqsViewProps> = ({
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 40, opacity: 0 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[430px] bg-white rounded-t-[28px] sm:rounded-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] shadow-floating space-y-4 max-h-[82dvh] overflow-y-auto"
+              className="w-full max-w-[430px] glass-sheet rounded-t-[28px] sm:rounded-[28px] p-5 pb-[calc(1.75rem+env(safe-area-inset-bottom))] shadow-floating space-y-4 max-h-[82dvh] overflow-y-auto"
             >
               <div className="flex items-center justify-between">
                 <div>

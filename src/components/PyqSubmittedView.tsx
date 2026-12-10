@@ -26,13 +26,13 @@ export const PyqSubmittedView: React.FC<PyqSubmittedViewProps> = ({
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
-        className="w-full max-w-[410px] swiss-card p-6 space-y-5 text-center"
+        className="w-full max-w-[410px] glass-card p-6 space-y-5 text-center"
       >
         <div
           className={`w-14 h-14 mx-auto rounded-full flex items-center justify-center ${
             isCompleted
-              ? 'bg-[#E7F8EE] text-[#177A48]'
-              : 'bg-[#ECECFD] text-[#3A42F8]'
+              ? 'bg-[#E7F8EE] dark:bg-emerald-500/15 text-[#177A48] dark:text-emerald-300'
+              : 'bg-[#2563EB]/12 dark:bg-[#2997FF]/18 text-[#2563EB] dark:text-[#2997FF]'
           }`}
         >
           {isCompleted ? (
@@ -43,26 +43,26 @@ export const PyqSubmittedView: React.FC<PyqSubmittedViewProps> = ({
         </div>
 
         <div className="space-y-1.5">
-          <h1 className="text-[20px] font-extrabold tracking-tight text-[#0E0E12]">
+          <h1 className="text-[20px] font-extrabold tracking-tight text-[#0E0E12] dark:text-[#F5F5F7]">
             {isCompleted
               ? 'Result Ready!'
               : 'Test Submitted — Checking Your Result'}
           </h1>
-          <p className="text-[13px] leading-relaxed text-[#2B2D38]">
+          <p className="text-[13px] leading-relaxed text-[#2B2D38] dark:text-[#A1A1A6]">
             {isCompleted
               ? `Your GATE score is ready (${attempt.score} / ${attempt.maxScore} Marks • ${attempt.accuracy}% Accuracy).`
               : 'Your result is being checked in the background. You can continue studying and check the Review section in a moment.'}
           </p>
         </div>
 
-        <div className="rounded-[20px] bg-[#FAF9FE] border border-black/[0.04] p-4 space-y-2.5 text-left">
+        <div className="rounded-[20px] glass-inset p-4 space-y-2.5 text-left">
           <div className="flex items-center justify-between text-[12px] font-bold">
-            <span className="text-[#0E0E12] truncate pr-2">{attempt.title}</span>
+            <span className="text-[#0E0E12] dark:text-[#F5F5F7] truncate pr-2">{attempt.title}</span>
             <span
               className={`shrink-0 px-2.5 py-0.5 rounded-full text-[11px] tabular-nums ${
                 isCompleted
-                  ? 'bg-[#E7F8EE] text-[#177A48]'
-                  : 'bg-[#EBF4FF] text-[#2648B8]'
+                  ? 'bg-[#E7F8EE] dark:bg-emerald-500/15 text-[#177A48] dark:text-emerald-300'
+                  : 'bg-[#2563EB]/12 dark:bg-[#2997FF]/18 text-[#2563EB] dark:text-[#2997FF]'
               }`}
             >
               {isCompleted
@@ -71,7 +71,7 @@ export const PyqSubmittedView: React.FC<PyqSubmittedViewProps> = ({
             </span>
           </div>
 
-          <div className="w-full h-2 rounded-full bg-[#ECECFD] dark:bg-white/[0.08] overflow-hidden">
+          <div className="w-full h-2 rounded-full bg-black/[0.06] dark:bg-white/[0.1] overflow-hidden">
             <div
               className="h-full rounded-full hero-gradient transition-[width] duration-300 ease-out"
               style={{ width: `${Math.max(8, pct)}%` }}
@@ -83,7 +83,7 @@ export const PyqSubmittedView: React.FC<PyqSubmittedViewProps> = ({
           <button
             type="button"
             onClick={onGoBack}
-            className="w-full h-11 rounded-full bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[13.5px] font-semibold flex items-center justify-center gap-2 ui-press"
+            className="w-full h-11 rounded-full bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[13.5px] font-semibold flex items-center justify-center gap-2 ui-press"
           >
             <ArrowLeft className="w-4 h-4" />
             Go Back
@@ -92,7 +92,7 @@ export const PyqSubmittedView: React.FC<PyqSubmittedViewProps> = ({
           <button
             type="button"
             onClick={onOpenReviewSection}
-            className="w-full h-11 rounded-full bg-[#ECECFD] dark:bg-indigo-500/20 text-[#3A42F8] dark:text-indigo-300 text-[13.5px] font-bold flex items-center justify-center gap-2 ui-press"
+            className="w-full h-11 rounded-full glass-pill text-[#2563EB] dark:text-[#2997FF] text-[13.5px] font-bold flex items-center justify-center gap-2 ui-press"
           >
             <ClipboardCheck className="w-4 h-4" />
             {isCompleted ? 'View Full Result & Review' : 'Open Review Section'}

@@ -39,14 +39,14 @@ export const ApnaNilAvatar: React.FC<ApnaNilAvatarProps> = ({
 
   const content = isMonogramIitm ? (
     <div
-      className={`w-full h-full bg-[#0B0B0F] dark:bg-[#1E1E2E] text-[#ECECFD] dark:text-[#A5B4FC] dark:border dark:border-white/[0.1] font-extrabold tracking-tight flex items-center justify-center select-none ${
+      className={`w-full h-full bg-[#0E0E12] dark:bg-[#1C1C1E] text-[#E0EEFF] dark:text-[#2997FF] dark:border dark:border-white/[0.12] font-extrabold tracking-tight flex items-center justify-center select-none ${
         size >= 72 ? 'text-[16px]' : 'text-[10px]'
       }`}
     >
       IITM
     </div>
   ) : useCustomEmblem ? (
-    <div className="w-full h-full flex items-center justify-center bg-[#FAF3F8] dark:bg-[#1A1A26]">
+    <div className="w-full h-full flex items-center justify-center glass-inset">
       <ApnaNilLogo size={size} />
     </div>
   ) : (

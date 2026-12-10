@@ -137,17 +137,17 @@ export const GateCalculatorModal: React.FC<GateCalculatorModalProps> = ({
             exit={{ y: 40, opacity: 0 }}
             transition={{ type: 'spring', damping: 28, stiffness: 320 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[390px] bg-white dark:bg-[#12121A] rounded-[28px] p-4 shadow-floating border border-black/[0.06] dark:border-white/[0.08]"
+            className="w-full max-w-[390px] glass-sheet rounded-[28px] p-4 shadow-floating border border-black/[0.06] dark:border-white/[0.10]"
           >
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
-                <span className="text-[14px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
+                <span className="text-[14px] font-bold text-[#0E0E12] dark:text-[#F5F5F7]">
                   GATE Scientific Calculator
                 </span>
                 <button
                   type="button"
                   onClick={() => setIsDeg(!isDeg)}
-                  className="px-2 py-0.5 rounded-full bg-[#ECECFD] dark:bg-indigo-500/20 text-[#3A42F8] dark:text-indigo-300 text-[11px] font-bold"
+                  className="px-2 py-0.5 rounded-full bg-blue-500/12 dark:bg-[#2997FF]/20 text-[#2563EB] dark:text-[#2997FF] text-[11px] font-bold"
                 >
                   {isDeg ? 'DEG' : 'RAD'}
                 </button>
@@ -156,14 +156,14 @@ export const GateCalculatorModal: React.FC<GateCalculatorModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Close calculator"
-                className="w-8 h-8 rounded-full bg-[#F4F5FA] dark:bg-white/[0.08] text-[#0E0E12] dark:text-[#F4F5FA] flex items-center justify-center ui-press"
+                className="w-8 h-8 rounded-full glass-inset text-[#0E0E12] dark:text-[#F5F5F7] flex items-center justify-center ui-press"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* Display */}
-            <div className="rounded-[18px] bg-[#F4F5FA] dark:bg-[#1A1A26] p-3 text-right mb-3 border border-black/[0.04] dark:border-white/[0.08]">
+            <div className="rounded-[18px] glass-inset p-3 text-right mb-3">
               <p className="text-[11px] text-[#84889C] dark:text-[#A1A6BE] h-4 truncate tabular-nums">
                 {expr}
               </p>

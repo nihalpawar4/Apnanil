@@ -820,7 +820,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
       )}
 
       {/* Clean 3-Tab Segmented Control (Create | In Progress | Past) */}
-      <div className="bg-white/80 dark:bg-[#171722] p-1 rounded-2xl border border-[#EAEBF4] dark:border-white/[0.08] grid grid-cols-3 gap-1">
+      <div className="glass-pill p-1 rounded-2xl grid grid-cols-3 gap-1">
         {(
           [
             { id: 'create', label: 'Create', count: null },
@@ -836,15 +836,15 @@ export const TestsView: React.FC<TestsViewProps> = ({
               onClick={() => setSubTab(t.id)}
               className={`h-9 px-2 rounded-xl text-[12px] sm:text-[12.5px] font-semibold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ui-press ${
                 active
-                  ? 'bg-[#0E0E12] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] shadow-sm'
-                  : 'text-[#62667A] dark:text-[#A1A6BE] hover:text-[#0E0E12] dark:hover:text-[#F4F5FA]'
+                  ? 'bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] shadow-sm'
+                  : 'text-[#4E5468] dark:text-[#A1A1A6] hover:text-[#0E0E12] dark:hover:text-[#F5F5F7]'
               }`}
             >
               <span>{t.label}</span>
               {t.count !== null && (
                 <span
                   className={`text-[11px] font-bold tabular-nums ${
-                    active ? 'text-white/75 dark:text-[#08080C]/70' : 'text-[#84889C] dark:text-[#6E738D]'
+                    active ? 'text-white/75 dark:text-[#000000]/70' : 'text-[#7C849E] dark:text-[#6E6E73]'
                   }`}
                 >
                   {t.count}
@@ -859,18 +859,18 @@ export const TestsView: React.FC<TestsViewProps> = ({
       {subTab === 'create' && (
         <div key="create" className="ui-tab-enter space-y-3 min-w-0">
           {/* Tier 1: One-Tap 65-Q Full Mock + Standard/Custom Test */}
-          <div className="bg-white dark:bg-[#12121A] rounded-[24px] border border-black/[0.05] dark:border-white/[0.08] shadow-sm p-4 flex items-center justify-between gap-3">
+          <div className="glass-card !rounded-[24px] p-4 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-[#3A42F8] dark:bg-indigo-400 shrink-0" />
-                <p className="text-[11px] font-bold text-[#3A42F8] dark:text-indigo-300 truncate">
+                <span className="w-2 h-2 rounded-full bg-[#2563EB] dark:bg-[#2997FF] shrink-0" />
+                <p className="text-[11px] font-bold text-[#2563EB] dark:text-[#2997FF] truncate">
                   Full-Length Exam Pattern
                 </p>
               </div>
-              <p className="text-[14.5px] font-extrabold text-[#0E0E12] dark:text-[#F4F5FA] tracking-tight truncate mt-0.5">
+              <p className="text-[14.5px] font-extrabold text-[#0E0E12] dark:text-[#F5F5F7] tracking-tight truncate mt-0.5">
                 Full 65-Q Official GATE CSE Mock
               </p>
-              <p className="text-[11.5px] text-[#84889C] dark:text-[#A1A6BE] truncate">
+              <p className="text-[11.5px] text-[#7C849E] dark:text-[#A1A1A6] truncate">
                 180 min · 100 Marks (15M GA + 85M Core CS)
               </p>
             </div>
@@ -878,7 +878,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
               type="button"
               disabled={btnFeedback !== null}
               onClick={launchOfficialFull65Mock}
-              className="h-10 px-3.5 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[12px] font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-75 ui-press"
+              className="h-10 px-3.5 rounded-xl bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[12px] font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-75 ui-press"
             >
               {btnFeedback?.kind === 'full65' ? (
                 btnFeedback.phase === 'starting' ? (
@@ -888,7 +888,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
                   </>
                 ) : (
                   <>
-                    <Check className="w-3.5 h-3.5 text-[#86EFAC] dark:text-[#177A48]" />
+                    <Check className="w-3.5 h-3.5 text-[#86EFAC] dark:text-[#059669]" />
                     Started ✓
                   </>
                 )
@@ -901,22 +901,22 @@ export const TestsView: React.FC<TestsViewProps> = ({
             </button>
           </div>
 
-          <div className="bg-white dark:bg-[#12121A] rounded-[24px] border border-black/[0.05] dark:border-white/[0.08] shadow-sm p-3.5 space-y-2.5">
+          <div className="glass-card !rounded-[24px] p-3.5 space-y-2.5">
             <button
               type="button"
               onClick={() => handleSelectDrillKind('standard')}
               className={`w-full p-3 rounded-2xl border text-left flex items-center justify-between gap-2 transition-all ui-press ${
                 drillKind === 'standard'
-                  ? 'bg-[#0E0E12] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] border-[#0E0E12] dark:border-[#F4F5FA]'
-                  : 'bg-[#F6F7FB] dark:bg-[#1A1A26] text-[#0E0E12] dark:text-[#F4F5FA] border-transparent hover:bg-[#ECECFD]/60 dark:hover:bg-white/[0.08]'
+                  ? 'bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] border-[#0E0E12] dark:border-[#F5F5F7]'
+                  : 'glass-inset text-[#0E0E12] dark:text-[#F5F5F7] hover:opacity-90'
               }`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <BookOpen
                   className={`w-4 h-4 shrink-0 ${
                     drillKind === 'standard'
-                      ? 'text-[#FCECF4] dark:text-[#3A42F8]'
-                      : 'text-[#3A42F8] dark:text-indigo-400'
+                      ? 'text-[#93C5FD] dark:text-[#2563EB]'
+                      : 'text-[#2563EB] dark:text-[#2997FF]'
                   }`}
                 />
                 <div className="min-w-0">
@@ -926,8 +926,8 @@ export const TestsView: React.FC<TestsViewProps> = ({
                   <p
                     className={`text-[11px] truncate ${
                       drillKind === 'standard'
-                        ? 'text-white/75 dark:text-[#5C6075]'
-                        : 'text-[#84889C] dark:text-[#A1A6BE]'
+                        ? 'text-white/75 dark:text-[#000000]/70'
+                        : 'text-[#7C849E] dark:text-[#A1A1A6]'
                     }`}
                   >
                     Custom 1–65 Qs by subject, topic, and difficulty
@@ -937,7 +937,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
               {drillKind === 'standard' && <Check className="w-4 h-4 shrink-0" />}
             </button>
 
-            <p className="text-[11px] font-bold text-[#84889C] dark:text-[#A1A6BE] uppercase tracking-wider px-1 pt-0.5">
+            <p className="text-[11px] font-bold text-[#7C849E] dark:text-[#A1A1A6] uppercase tracking-wider px-1 pt-0.5">
               Targeted Skill Drills
             </p>
 
@@ -959,14 +959,14 @@ export const TestsView: React.FC<TestsViewProps> = ({
                   title: '25s Skip or Solve',
                   sub: 'Train Round-1 exam speed',
                   icon: Zap,
-                  tint: 'text-[#3A42F8] dark:text-indigo-400',
+                  tint: 'text-[#2563EB] dark:text-[#2997FF]',
                 },
                 {
                   id: 'hybrid_crossover' as const,
                   title: '2-Subject Combo',
                   sub: '2-mark dual-subject links',
                   icon: Layers,
-                  tint: 'text-[#3A42F8] dark:text-indigo-400',
+                  tint: 'text-[#2563EB] dark:text-[#2997FF]',
                 },
                 {
                   id: 'counterexample' as const,
@@ -980,7 +980,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
                   title: 'NAT Unit & Rounding',
                   sub: 'Catch 1024, byte & decimal slips',
                   icon: Gauge,
-                  tint: 'text-[#2648B8] dark:text-sky-400',
+                  tint: 'text-[#2563EB] dark:text-[#2997FF]',
                 },
                 {
                   id: 'step_lock' as const,
@@ -999,13 +999,13 @@ export const TestsView: React.FC<TestsViewProps> = ({
                     onClick={() => handleSelectDrillKind(tile.id)}
                     className={`p-3 rounded-[20px] border text-left transition-all space-y-1 ui-press ${
                       active
-                        ? 'bg-[#0E0E12] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] border-[#0E0E12] dark:border-[#F4F5FA]'
-                        : 'bg-[#F6F7FB] dark:bg-[#1A1A26] text-[#0E0E12] dark:text-[#F4F5FA] border-transparent hover:bg-[#ECECFD]/50 dark:hover:bg-white/[0.08]'
+                        ? 'bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] border-[#0E0E12] dark:border-[#F5F5F7]'
+                        : 'glass-inset text-[#0E0E12] dark:text-[#F5F5F7] hover:opacity-90'
                     }`}
                   >
                     <Icon
                       className={`w-4 h-4 ${
-                        active ? 'text-[#FCECF4] dark:text-[#3A42F8]' : tile.tint
+                        active ? 'text-[#93C5FD] dark:text-[#2563EB]' : tile.tint
                       }`}
                     />
                     <p className="text-[12.5px] font-bold leading-tight">
@@ -1014,8 +1014,8 @@ export const TestsView: React.FC<TestsViewProps> = ({
                     <p
                       className={`text-[11px] leading-snug ${
                         active
-                          ? 'text-white/75 dark:text-[#5C6075]'
-                          : 'text-[#84889C] dark:text-[#A1A6BE]'
+                          ? 'text-white/75 dark:text-[#000000]/70'
+                          : 'text-[#7C849E] dark:text-[#A1A1A6]'
                       }`}
                     >
                       {tile.sub}
@@ -1029,12 +1029,12 @@ export const TestsView: React.FC<TestsViewProps> = ({
           {/* Builder Form Card (Shows ONLY the active drill config) */}
           <div
             key={drillKind}
-            className="ui-tab-enter bg-white dark:bg-[#12121A] rounded-[24px] border border-black/[0.05] dark:border-white/[0.08] shadow-sm p-4 sm:p-5 space-y-4 min-w-0"
+            className="ui-tab-enter glass-card !rounded-[24px] p-4 sm:p-5 space-y-4 min-w-0"
           >
             {/* STANDARD MODE CONTROLS */}
             {drillKind === 'standard' && (
               <>
-                <div className="bg-[#F4F5FA] p-1 rounded-2xl grid grid-cols-3 gap-1">
+                <div className="glass-inset p-1 rounded-2xl grid grid-cols-3 gap-1">
                   {(['Full Mock', 'Subject-Wise', 'Topic-Wise'] as const).map((m) => {
                     const active = builderMode === m;
                     const shortLabel =
@@ -1060,8 +1060,8 @@ export const TestsView: React.FC<TestsViewProps> = ({
                         }}
                         className={`h-9 rounded-xl text-[12px] font-semibold transition-all ${
                           active
-                            ? 'bg-white text-[#0E0E12] shadow-sm'
-                            : 'text-[#62667A]'
+                            ? 'bg-white dark:bg-white/[0.14] text-[#0E0E12] dark:text-[#F5F5F7] shadow-sm'
+                            : 'text-[#4E5468] dark:text-[#A1A1A6]'
                         }`}
                       >
                         {shortLabel}
@@ -1324,11 +1324,11 @@ export const TestsView: React.FC<TestsViewProps> = ({
             {drillKind === 'cure_traps' && (
               <div className="space-y-3">
                 {activeTraps.length === 0 ? (
-                  <div className="rounded-2xl bg-[#F4F5FA] dark:bg-[#1A1A26] p-4 text-center space-y-1">
-                    <p className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
+                  <div className="rounded-2xl glass-inset p-4 text-center space-y-1">
+                    <p className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F5F5F7]">
                       0 Active Mistakes · {curedTraps.length} Fixed
                     </p>
-                    <p className="text-[12px] text-[#84889C] dark:text-[#A1A6BE]">
+                    <p className="text-[12px] text-[#7C849E] dark:text-[#A1A1A6]">
                       No unresolved mistakes yet — wrong PYQs and test questions appear here automatically.
                     </p>
                   </div>
@@ -1600,7 +1600,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
                 type="button"
                 disabled={launchingInstinct}
                 onClick={handleLaunchInstinctDrill}
-                className="w-full h-12 rounded-2xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] font-semibold text-[14px] flex items-center justify-center gap-2 ui-press disabled:opacity-60"
+                className="w-full h-12 rounded-2xl bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] font-semibold text-[14px] flex items-center justify-center gap-2 ui-press disabled:opacity-60"
               >
                 {launchingInstinct ? (
                   <>
@@ -1609,7 +1609,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
                   </>
                 ) : (
                   <>
-                    <Zap className="w-4 h-4 text-[#86EFAC] dark:text-[#3A42F8]" />
+                    <Zap className="w-4 h-4 text-[#86EFAC] dark:text-[#2563EB]" />
                     Start 25s Skip or Solve ({instinctCount} Cards)
                   </>
                 )}
@@ -1619,7 +1619,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
                 type="button"
                 disabled={btnFeedback !== null}
                 onClick={handleLaunchTest}
-                className={`w-full h-12 rounded-2xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] font-semibold text-[14px] flex items-center justify-center gap-2 ui-press disabled:opacity-65 ${
+                className={`w-full h-12 rounded-2xl bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] font-semibold text-[14px] flex items-center justify-center gap-2 ui-press disabled:opacity-65 ${
                   drillKind === 'cure_traps' && activeTraps.length === 0
                     ? 'opacity-50'
                     : ''
@@ -1633,7 +1633,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
                     </>
                   ) : (
                     <>
-                      <Check className="w-4 h-4 text-[#86EFAC] dark:text-[#177A48]" />
+                      <Check className="w-4 h-4 text-[#86EFAC] dark:text-[#059669]" />
                       Started ✓
                     </>
                   )
@@ -1652,16 +1652,16 @@ export const TestsView: React.FC<TestsViewProps> = ({
           </div>
 
           {drillKind === 'standard' && questionBank.length > 0 && (
-            <div className="bg-white rounded-[24px] border border-black/[0.05] shadow-sm p-4 flex items-center justify-between gap-3">
+            <div className="glass-card !rounded-[24px] p-4 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-[#EBF4FF] text-[#3A42F8] flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl glass-inset text-[#2563EB] dark:text-[#2997FF] flex items-center justify-center shrink-0">
                   <Database className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-[13.5px] font-bold text-[#0E0E12] truncate">
+                  <p className="text-[13.5px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] truncate">
                     Saved Bank Drill
                   </p>
-                  <p className="text-[11.5px] text-[#84889C] truncate">
+                  <p className="text-[11.5px] text-[#7C849E] dark:text-[#A1A1A6] truncate">
                     {questionBank.length} saved questions ready offline
                   </p>
                 </div>
@@ -1684,7 +1684,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
                     slice
                   );
                 }}
-                className="h-9 px-3.5 rounded-xl bg-[#F4F5FA] hover:bg-[#ECECFD] text-[#3A42F8] text-[12px] font-semibold shrink-0"
+                className="h-9 px-3.5 rounded-xl glass-inset text-[#2563EB] dark:text-[#2997FF] text-[12px] font-semibold shrink-0 ui-press"
               >
                 Start ({Math.min(20, questionBank.length)}Q)
               </button>
@@ -1697,19 +1697,19 @@ export const TestsView: React.FC<TestsViewProps> = ({
       {subTab === 'in_progress' && (
         <div key="in_progress" className="ui-tab-enter space-y-3 min-w-0">
           {inProgressTests.length === 0 ? (
-            <div className="bg-white dark:bg-[#12121A] rounded-[24px] border border-black/[0.04] dark:border-white/[0.08] p-6 text-center space-y-3">
+            <div className="glass-card !rounded-[24px] p-6 text-center space-y-3">
               <div className="space-y-1">
-                <p className="text-[14px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
+                <p className="text-[14px] font-bold text-[#0E0E12] dark:text-[#F5F5F7]">
                   No paused tests right now
                 </p>
-                <p className="text-[12.5px] text-[#84889C] dark:text-[#A1A6BE]">
+                <p className="text-[12.5px] text-[#7C849E] dark:text-[#A1A1A6]">
                   Tap Save &amp; Exit inside an active exam anytime to resume it here later.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setSubTab('create')}
-                className="h-9 px-4 rounded-full bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[12px] font-bold ui-press"
+                className="h-9 px-4 rounded-full bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[12px] font-bold ui-press"
               >
                 Create a Test
               </button>
@@ -1724,17 +1724,17 @@ export const TestsView: React.FC<TestsViewProps> = ({
               return (
                 <div
                   key={attempt.id}
-                  className="bg-white rounded-[24px] border border-[#3A42F8]/15 shadow-sm p-4 space-y-2.5"
+                  className="glass-card !rounded-[24px] !border-blue-500/20 dark:!border-[#2997FF]/25 p-4 space-y-2.5"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2 text-[11.5px] font-semibold text-[#3A42F8]">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#3A42F8]" />
+                      <div className="flex items-center gap-2 text-[11.5px] font-semibold text-[#2563EB] dark:text-[#2997FF]">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#2563EB] dark:bg-[#2997FF]" />
                         <span>
                           Paused · {answeredCount}/{totalQs} answered · {remLabel}
                         </span>
                       </div>
-                      <p className="text-[14.5px] font-bold text-[#0E0E12] truncate mt-0.5">
+                      <p className="text-[14.5px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] truncate mt-0.5">
                         {attempt.title}
                       </p>
                     </div>
@@ -1743,7 +1743,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
                       type="button"
                       onClick={() => discardTestAttempt(attempt.id)}
                       aria-label="Discard paused test"
-                      className="w-8 h-8 rounded-xl bg-[#F4F5FA] hover:bg-[#FCECF4] text-[#84889C] hover:text-[#9F1764] flex items-center justify-center shrink-0"
+                      className="w-8 h-8 rounded-xl glass-inset text-[#7C849E] hover:text-rose-500 flex items-center justify-center shrink-0"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -1753,7 +1753,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
                     <button
                       type="button"
                       onClick={() => resumeInProgressAttempt(attempt)}
-                      className="h-9 px-4 rounded-xl bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[12px] font-semibold inline-flex items-center gap-1.5 ui-press"
+                      className="h-9 px-4 rounded-xl bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[12px] font-semibold inline-flex items-center gap-1.5 ui-press"
                     >
                       <Play className="w-3.5 h-3.5 fill-current" />
                       Resume Test
@@ -1770,19 +1770,19 @@ export const TestsView: React.FC<TestsViewProps> = ({
       {subTab === 'past' && (
         <div key="past" className="ui-tab-enter space-y-3 min-w-0">
           {submittedTests.length === 0 ? (
-            <div className="bg-white dark:bg-[#12121A] rounded-[24px] border border-black/[0.04] dark:border-white/[0.08] p-6 text-center space-y-3">
+            <div className="glass-card !rounded-[24px] p-6 text-center space-y-3">
               <div className="space-y-1">
-                <p className="text-[14px] font-bold text-[#0E0E12] dark:text-[#F4F5FA]">
+                <p className="text-[14px] font-bold text-[#0E0E12] dark:text-[#F5F5F7]">
                   No completed tests yet
                 </p>
-                <p className="text-[12.5px] text-[#84889C] dark:text-[#A1A6BE]">
+                <p className="text-[12.5px] text-[#7C849E] dark:text-[#A1A1A6]">
                   Finish a custom test or a timed PYQ drill to unlock reports and Risk Audit.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setSubTab('create')}
-                className="h-9 px-4 rounded-full bg-[#0B0B0F] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] text-[12px] font-bold ui-press"
+                className="h-9 px-4 rounded-full bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[12px] font-bold ui-press"
               >
                 Start a Test
               </button>
@@ -1804,7 +1804,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
               return (
                 <div
                   key={attempt.id}
-                  className="bg-white rounded-[24px] border border-black/[0.05] shadow-sm p-4 space-y-2.5 min-w-0"
+                  className="glass-card !rounded-[24px] p-4 space-y-2.5 min-w-0"
                 >
                   <button
                     type="button"

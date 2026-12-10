@@ -282,6 +282,9 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   thinkingTrace?: string;
+  thoughtDurationSec?: number;
+  thoughtDepthLabel?: string;
+  chatMode?: AiChatMode;
   imageDataUrl?: string;
   imageDataUrls?: string[];
   trapAlert?: string;
@@ -351,6 +354,8 @@ export type LanguageMode = 'English' | 'Hinglish';
 export type ResponseMode = 'AIR 10 Professor' | 'Sprint Fast';
 export type DiagramMode = 'Visual Diagrams ON' | 'Skip Diagrams';
 export type ReasoningLevel = 'low' | 'high' | 'max';
+export type SubqReasoningEffort = 'low' | 'medium' | 'high';
+export type AiChatMode = 'air10' | 'shortcuts' | 'socratic' | 'debugger';
 
 export interface SlotSpec {
   slotNumber: number;
