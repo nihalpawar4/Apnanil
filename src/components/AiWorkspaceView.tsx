@@ -70,6 +70,14 @@ import {
   setActiveAiChatMeta,
   setNextChatPracticeConfig,
 } from '@/lib/aiMemoryClient';
+import {
+  buildPracticeContextKey,
+  extractAvoidSnippetsFromMessages,
+  fetchPracticeCard,
+  formatQuizCardTag,
+} from '@/lib/practiceClient';
+import { persistChatTurn } from '@/lib/storageService';
+import { ChatQuizCardSpec } from '@/types';
 import { useBackgroundJobs } from '@/context/BackgroundJobsContext';
 import {
   formatScheduledTimeIst,
@@ -151,6 +159,7 @@ interface ChatMessageBubbleProps {
   onQuizAskWhy?: (prompt: string) => void;
   onSaveBankQuestion?: (q: Question) => Promise<void> | void;
   onTraceCode?: (codeText: string, label?: string) => void;
+  loadingNext?: boolean;
   onToast: (msg: string) => void;
   scheduledTask?: ScheduledTask;
   notifPermission?: AppNotificationPermission;
@@ -187,6 +196,7 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
     onSaveBankQuestion,
     onTraceCode,
     onToast,
+    loadingNext = false,
     scheduledTask,
     notifPermission = 'default',
     onEnableNotifications,
@@ -330,6 +340,7 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
                   onSaveToVault={onSaveBankQuestion}
                   onTraceCode={onTraceCode}
                   disabledActions={sending}
+                  loadingNext={isLastAssistant && loadingNext}
                 />
               );
             }
@@ -654,6 +665,31 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
   >({});
   const [modePopoverOpen, setModePopoverOpen] = useState(false);
   const [thinkPopoverOpen, setThinkPopoverOpen] = useState(false);
+  const [practiceOverlayByThread, setPracticeOverlayByThread] = useState<
+    Record<string, ChatMessage[]>
+  >({});
+  const [loadingPracticeFirst, setLoadingPracticeFirst] = useState(false);
+  const [awaitingNextPractice, setAwaitingNextPractice] = useState(false);
+  const [practiceTimerSec, setPracticeTimerSec] = useState(0);
+  const lastNormalChatThreadIdRef = useRef<string | null>(null);
+  const practiceEpochRef = useRef<number>(0);
+  const practicePrimaryAbortRef = useRef<AbortController | null>(null);
+  const prefetchAbortRef = useRef<AbortController | null>(null);
+  const prefetchedEntryRef = useRef<{
+    contextKey: string;
+    card: ChatQuizCardSpec;
+    topic: string;
+  } | null>(null);
+  const inFlightPrefetchRef = useRef<{
+    contextKey: string;
+    promise: Promise<ChatQuizCardSpec | null>;
+  } | null>(null);
+  const activePracticeCtxRef = useRef<{
+    key: string;
+    topic: string;
+    questionType: PracticeQuestionType;
+    marks: PracticeMarksFilter;
+  } | null>(null);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [imageDataUrls, setImageDataUrls] = useState<string[]>([]);
   const [compressingImages, setCompressingImages] = useState(false);
@@ -700,6 +736,42 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
     },
     [profile.focusSubject]
   );
+
+  const displayMessages = useMemo(() => {
+    const localExtras = practiceOverlayByThread[activeThreadId] || [];
+    if (localExtras.length === 0) return messages;
+    const seenIds = new Set(messages.map((m) => m.id));
+    const merged = [...messages];
+    for (const extra of localExtras) {
+      if (!seenIds.has(extra.id)) {
+        seenIds.add(extra.id);
+        merged.push(extra);
+      }
+    }
+    return merged;
+  }, [activeThreadId, messages, practiceOverlayByThread]);
+
+  const invalidatePrefetchOnly = useCallback(() => {
+    practiceEpochRef.current += 1;
+    prefetchAbortRef.current?.abort();
+    prefetchAbortRef.current = null;
+    prefetchedEntryRef.current = null;
+    inFlightPrefetchRef.current = null;
+  }, []);
+
+  const resetPracticeBuffers = useCallback(() => {
+    practiceEpochRef.current += 1;
+    practicePrimaryAbortRef.current?.abort();
+    practicePrimaryAbortRef.current = null;
+    prefetchAbortRef.current?.abort();
+    prefetchAbortRef.current = null;
+    prefetchedEntryRef.current = null;
+    inFlightPrefetchRef.current = null;
+    activePracticeCtxRef.current = null;
+    setLoadingPracticeFirst(false);
+    setAwaitingNextPractice(false);
+    setPracticeTimerSec(0);
+  }, []);
 
   const threadStream = streamingByThread[activeThreadId];
   const sending = Boolean(threadStream?.sending);
@@ -761,6 +833,8 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
     if (processedRequestIdRef.current === pendingQuestion.requestId) return;
 
     processedRequestIdRef.current = pendingQuestion.requestId;
+    resetPracticeBuffers();
+    setPracticeEnabled(false);
     const targetSkillId =
       pendingQuestion.source === 'pyq' ? 'pyq-deconstructor' : 'air10-academy';
     setActiveSkillId(targetSkillId);
@@ -769,6 +843,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
     const promptText = buildQuestionAiPrompt(pendingQuestion);
     const sourceLabel = formatSourcePillLabel(pendingQuestion);
     const newId = onNewThread();
+    lastNormalChatThreadIdRef.current = newId;
     setActiveAiChatMeta(newId, sourceLabel);
     const usedSkill =
       skills.find((s) => s.id === targetSkillId) || skills[0] || null;
@@ -801,7 +876,13 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
     const el = scrollRef.current;
     if (!el || !isNearBottomRef.current) return;
     el.scrollTop = el.scrollHeight;
-  }, [messages.length, sending, streamingContent, streamingThinking]);
+  }, [
+    displayMessages.length,
+    sending,
+    loadingPracticeFirst,
+    streamingContent,
+    streamingThinking,
+  ]);
 
   const activeSkill =
     skills.find((s) => s.id === activeSkillId) || skills[0] || null;
@@ -899,6 +980,226 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
     [bookmarkQuestion, pushGlobalToast]
   );
 
+  const appendPracticeTurnToThread = useCallback(
+    (
+      targetThreadId: string,
+      userTurn: ChatMessage,
+      assistantTurn: ChatMessage,
+      priorMessages: ChatMessage[],
+      topicLabel: string
+    ) => {
+      const nextAll = [...priorMessages, userTurn, assistantTurn];
+      setPracticeOverlayByThread((prev) => {
+        const list = prev[targetThreadId] || [];
+        const dedup = new Map<string, ChatMessage>();
+        for (const item of [...list, userTurn, assistantTurn]) {
+          dedup.set(item.id, item);
+        }
+        return {
+          ...prev,
+          [targetThreadId]: Array.from(dedup.values()),
+        };
+      });
+
+      const existingThread = threads.find((t) => t.id === targetThreadId);
+      const nowIso = new Date().toISOString();
+      const subjectLabel =
+        topicLabel.split('·')[0]?.trim() ||
+        existingThread?.subject ||
+        profile.focusSubject;
+      const threadObj: ChatThread = {
+        id: targetThreadId,
+        title: existingThread?.title || `Practice: ${topicLabel.slice(0, 34)}`,
+        skillId: existingThread?.skillId || activeSkillId,
+        subject: subjectLabel,
+        messageCount: nextAll.length,
+        createdAt: existingThread?.createdAt || nowIso,
+        updatedAt: nowIso,
+        lastMessagePreview: `Practice · ${topicLabel}`.slice(0, 80),
+      };
+
+      void persistChatTurn({
+        thread: threadObj,
+        newMessages: [userTurn, assistantTurn],
+        allMessages: nextAll,
+        uid,
+      });
+    },
+    [activeSkillId, profile.focusSubject, threads, uid]
+  );
+
+  const startSilentPrefetch = useCallback(
+    (
+      ctx: {
+        key: string;
+        topic: string;
+        questionType: PracticeQuestionType;
+        marks: PracticeMarksFilter;
+      },
+      avoidSnippets: string[],
+      expectedEpoch: number
+    ) => {
+      if (practiceEpochRef.current !== expectedEpoch) return;
+      prefetchAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      prefetchAbortRef.current = ctrl;
+      prefetchedEntryRef.current = null;
+
+      const effort: ReasoningLevel =
+        activeReasoning === 'max'
+          ? 'max'
+          : activeReasoning === 'high'
+            ? 'high'
+            : 'low';
+
+      const promise = fetchPracticeCard({
+        topic: ctx.topic,
+        questionType: ctx.questionType,
+        marks: ctx.marks,
+        language: profile.language,
+        reasoningEffort: effort,
+        avoidSnippets,
+        signal: ctrl.signal,
+      })
+        .then((res) => {
+          if (ctrl.signal.aborted || practiceEpochRef.current !== expectedEpoch) {
+            return null;
+          }
+          prefetchedEntryRef.current = {
+            contextKey: ctx.key,
+            card: res.card,
+            topic: ctx.topic,
+          };
+          return res.card;
+        })
+        .catch(() => null)
+        .finally(() => {
+          if (inFlightPrefetchRef.current?.promise === promise) {
+            inFlightPrefetchRef.current = null;
+          }
+        });
+
+      inFlightPrefetchRef.current = {
+        contextKey: ctx.key,
+        promise,
+      };
+    },
+    [activeReasoning, profile.language]
+  );
+
+  const runPracticePromptTurn = useCallback(
+    async (topicPrompt: string) => {
+      const cleanTopic = topicPrompt.trim();
+      if (!cleanTopic || sending || awaitingNextPractice) return;
+
+      practiceEpochRef.current += 1;
+      const myEpoch = practiceEpochRef.current;
+
+      practicePrimaryAbortRef.current?.abort();
+      prefetchAbortRef.current?.abort();
+      prefetchAbortRef.current = null;
+      prefetchedEntryRef.current = null;
+      inFlightPrefetchRef.current = null;
+
+      const ctrl = new AbortController();
+      practicePrimaryAbortRef.current = ctrl;
+
+      const ctxKey = buildPracticeContextKey(
+        cleanTopic,
+        practiceType,
+        practiceMarks
+      );
+      const ctx = {
+        key: ctxKey,
+        topic: cleanTopic,
+        questionType: practiceType,
+        marks: practiceMarks,
+      };
+      activePracticeCtxRef.current = ctx;
+
+      const targetThreadId = activeThreadId;
+      const nowIso = new Date().toISOString();
+      const userMsg: ChatMessage = {
+        id: `u_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        role: 'user',
+        content: cleanTopic,
+        createdAt: nowIso,
+        sourceLabel: 'Practice Topic',
+      };
+
+      const baseMsgs = displayMessages;
+      const nextMsgs = [...baseMsgs, userMsg];
+      setPracticeOverlayByThread((prev) => ({
+        ...prev,
+        [targetThreadId]: [...(prev[targetThreadId] || []), userMsg],
+      }));
+
+      setLocalErrorMsg(null);
+      setLoadingPracticeFirst(true);
+      isNearBottomRef.current = true;
+
+      try {
+        const res = await fetchPracticeCard({
+          topic: cleanTopic,
+          questionType: practiceType,
+          marks: practiceMarks,
+          language: profile.language,
+          reasoningEffort: activeReasoning,
+          avoidSnippets: extractAvoidSnippetsFromMessages(baseMsgs, 6),
+          signal: ctrl.signal,
+        });
+
+        if (ctrl.signal.aborted || practiceEpochRef.current !== myEpoch) return;
+
+        const assistantMsg: ChatMessage = {
+          id: `a_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          role: 'assistant',
+          content: formatQuizCardTag(res.card),
+          createdAt: new Date().toISOString(),
+        };
+
+        appendPracticeTurnToThread(
+          targetThreadId,
+          userMsg,
+          assistantMsg,
+          baseMsgs,
+          `${res.card.subject} · ${res.card.topic}`
+        );
+
+        const nextAvoid = [
+          ...extractAvoidSnippetsFromMessages(nextMsgs, 5),
+          res.card.question.replace(/\s+/g, ' ').trim().slice(0, 140),
+        ];
+        startSilentPrefetch(ctx, nextAvoid, myEpoch);
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return;
+        if (practiceEpochRef.current !== myEpoch) return;
+        setLocalErrorMsg(
+          err instanceof Error
+            ? err.message
+            : 'Could not generate practice question. Please retry.'
+        );
+      } finally {
+        if (practicePrimaryAbortRef.current === ctrl) {
+          practicePrimaryAbortRef.current = null;
+          setLoadingPracticeFirst(false);
+        }
+      }
+    },
+    [
+      activeReasoning,
+      activeThreadId,
+      appendPracticeTurnToThread,
+      awaitingNextPractice,
+      displayMessages,
+      practiceMarks,
+      practiceType,
+      profile.language,
+      sending,
+      startSilentPrefetch,
+    ]
+  );
+
   const sendMessage = useCallback(
     async (
       overrideText?: string,
@@ -906,7 +1207,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
     ) => {
       const text = (overrideText ?? input).trim();
       if (!text && imageDataUrls.length === 0) return;
-      if (sending || compressingImages) return;
+      if (sending || awaitingNextPractice || compressingImages) return;
 
       stopSpeaking();
       setModePopoverOpen(false);
@@ -919,10 +1220,17 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
         setImageDataUrls([]);
       }
 
-      const usePractice =
-        opts?.forcePractice || (practiceEnabled && !opts?.forceChatOnly);
+      const usePracticeFastRoute =
+        (opts?.forcePractice || (practiceEnabled && !opts?.forceChatOnly)) &&
+        attached.length === 0;
+
+      if (usePracticeFastRoute) {
+        await runPracticePromptTurn(text);
+        return;
+      }
+
       setNextChatPracticeConfig(
-        usePractice
+        opts?.forcePractice || (practiceEnabled && !opts?.forceChatOnly)
           ? {
               enabled: true,
               questionType: practiceType,
@@ -936,7 +1244,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
         images: attached,
         activeSkill,
         threadId: activeThreadId,
-        baseMessages: messages,
+        baseMessages: displayMessages,
         reasoningEffort: mappedReasoningEffort,
         thinkPreset: activeThinkPreset,
         chatMode,
@@ -946,15 +1254,17 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
       activeSkill,
       activeThinkPreset,
       activeThreadId,
+      awaitingNextPractice,
       chatMode,
       compressingImages,
+      displayMessages,
       imageDataUrls,
       input,
       mappedReasoningEffort,
-      messages,
       practiceEnabled,
       practiceMarks,
       practiceType,
+      runPracticePromptTurn,
       sendAiChatMessage,
       sending,
       stopSpeaking,
@@ -962,12 +1272,131 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
   );
 
   const handleQuizNextQuestion = useCallback(
-    (subject: string, topic: string) => {
-      void sendMessage(`Next question on ${subject} (${topic})`, {
-        forcePractice: true,
-      });
+    async (subject: string, topic: string) => {
+      if (sending || loadingPracticeFirst || awaitingNextPractice) return;
+
+      stopSpeaking();
+      setLocalErrorMsg(null);
+      isNearBottomRef.current = true;
+
+      const resolvedTopic =
+        activePracticeCtxRef.current?.topic || `${subject} (${topic})`;
+      const ctxKey = buildPracticeContextKey(
+        resolvedTopic,
+        practiceType,
+        practiceMarks
+      );
+      const ctx = {
+        key: ctxKey,
+        topic: resolvedTopic,
+        questionType: practiceType,
+        marks: practiceMarks,
+      };
+      activePracticeCtxRef.current = ctx;
+
+      const targetThreadId = activeThreadId;
+      const myEpoch = practiceEpochRef.current;
+
+      const commitNextCard = (readyCard: ChatQuizCardSpec) => {
+        if (practiceEpochRef.current !== myEpoch) return;
+        const userTurn: ChatMessage = {
+          id: `u_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          role: 'user',
+          content: `Next question on ${readyCard.subject} (${readyCard.topic})`,
+          createdAt: new Date().toISOString(),
+          sourceLabel: 'Next Question',
+        };
+        const assistantTurn: ChatMessage = {
+          id: `a_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          role: 'assistant',
+          content: formatQuizCardTag(readyCard),
+          createdAt: new Date().toISOString(),
+        };
+        appendPracticeTurnToThread(
+          targetThreadId,
+          userTurn,
+          assistantTurn,
+          displayMessages,
+          `${readyCard.subject} · ${readyCard.topic}`
+        );
+
+        const nextAvoid = [
+          ...extractAvoidSnippetsFromMessages(displayMessages, 5),
+          readyCard.question.replace(/\s+/g, ' ').trim().slice(0, 140),
+        ];
+        startSilentPrefetch(ctx, nextAvoid, myEpoch);
+      };
+
+      // Case 1: 0ms instant hit from background 1-ahead buffer
+      if (prefetchedEntryRef.current?.contextKey === ctxKey) {
+        const cached = prefetchedEntryRef.current.card;
+        prefetchedEntryRef.current = null;
+        commitNextCard(cached);
+        return;
+      }
+
+      // Case 2: Await in-flight background prefetch cleanly with button spinner
+      if (inFlightPrefetchRef.current?.contextKey === ctxKey) {
+        setAwaitingNextPractice(true);
+        try {
+          const ready = await inFlightPrefetchRef.current.promise;
+          if (practiceEpochRef.current !== myEpoch) return;
+          if (ready) {
+            prefetchedEntryRef.current = null;
+            commitNextCard(ready);
+            return;
+          }
+        } finally {
+          setAwaitingNextPractice(false);
+        }
+      }
+
+      // Case 3: Direct fetch (e.g., after filter change or old chat resume)
+      setAwaitingNextPractice(true);
+      practicePrimaryAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      practicePrimaryAbortRef.current = ctrl;
+      try {
+        const res = await fetchPracticeCard({
+          topic: resolvedTopic,
+          questionType: practiceType,
+          marks: practiceMarks,
+          language: profile.language,
+          reasoningEffort: activeReasoning,
+          avoidSnippets: extractAvoidSnippetsFromMessages(displayMessages, 6),
+          signal: ctrl.signal,
+        });
+        if (ctrl.signal.aborted || practiceEpochRef.current !== myEpoch) return;
+        commitNextCard(res.card);
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return;
+        if (practiceEpochRef.current !== myEpoch) return;
+        setLocalErrorMsg(
+          err instanceof Error
+            ? err.message
+            : 'Could not load next practice question.'
+        );
+      } finally {
+        if (practicePrimaryAbortRef.current === ctrl) {
+          practicePrimaryAbortRef.current = null;
+        }
+        setAwaitingNextPractice(false);
+      }
     },
-    [sendMessage]
+    [
+      activeReasoning,
+      activeThreadId,
+      appendPracticeTurnToThread,
+      awaitingNextPractice,
+      displayMessages,
+      loadingPracticeFirst,
+      practiceMarks,
+      practiceType,
+      profile.language,
+      sending,
+      startSilentPrefetch,
+      stopSpeaking,
+    ]
   );
 
   const handleQuizAskWhy = useCallback(
@@ -997,20 +1426,20 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
 
   const handleRegenerate = useCallback(
     async (assistantMsgId: string) => {
-      if (sending) return;
-      const idx = messages.findIndex((m) => m.id === assistantMsgId);
+      if (sending || loadingPracticeFirst || awaitingNextPractice) return;
+      const idx = displayMessages.findIndex((m) => m.id === assistantMsgId);
       if (idx < 0) return;
       let userIdx = -1;
       for (let i = idx - 1; i >= 0; i--) {
-        if (messages[i]?.role === 'user') {
+        if (displayMessages[i]?.role === 'user') {
           userIdx = i;
           break;
         }
       }
       if (userIdx < 0) return;
-      const userTurn = messages[userIdx];
-      const prevBotWasCard = messages[idx]?.content?.includes('[[QUIZ_CARD');
-      const baseSlice = messages.slice(0, idx);
+      const userTurn = displayMessages[userIdx];
+      const prevBotWasCard = displayMessages[idx]?.content?.includes('[[QUIZ_CARD');
+      const baseSlice = displayMessages.slice(0, idx);
       const imgs =
         userTurn.imageDataUrls && userTurn.imageDataUrls.length > 0
           ? userTurn.imageDataUrls
@@ -1048,9 +1477,11 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
       activeSkill,
       activeThinkPreset,
       activeThreadId,
+      awaitingNextPractice,
       chatMode,
+      displayMessages,
+      loadingPracticeFirst,
       mappedReasoningEffort,
-      messages,
       practiceEnabled,
       practiceMarks,
       practiceType,
@@ -1091,6 +1522,45 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
       [pushGlobalToast]
     ),
   });
+
+  const switchMode = useCallback(
+    (enablePractice: boolean) => {
+      if (enablePractice === practiceEnabled) return;
+      cancelListening();
+      stopSpeaking();
+      setLocalErrorMsg(null);
+      setModePopoverOpen(false);
+      setThinkPopoverOpen(false);
+      resetPracticeBuffers();
+
+      if (enablePractice) {
+        lastNormalChatThreadIdRef.current = activeThreadId;
+        const freshPracticeId = onNewThread();
+        setPracticeScores({});
+        setPracticeEnabled(true);
+        isNearBottomRef.current = true;
+        setActiveAiChatMeta(freshPracticeId, 'GATE Practice Drill');
+      } else {
+        setPracticeEnabled(false);
+        const prevChatId = lastNormalChatThreadIdRef.current;
+        if (prevChatId && threads.some((t) => t.id === prevChatId)) {
+          onSelectThread(prevChatId);
+        } else {
+          onNewThread();
+        }
+      }
+    },
+    [
+      activeThreadId,
+      cancelListening,
+      onNewThread,
+      onSelectThread,
+      practiceEnabled,
+      resetPracticeBuffers,
+      stopSpeaking,
+      threads,
+    ]
+  );
 
   const activeStreamingId = sending ? `streaming-${activeThreadId}` : null;
   const streamingSegments = useMemo(
@@ -1176,6 +1646,25 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
     prevMessagesLenRef.current = messages.length;
   }, [activeThreadId, messages]);
 
+  useEffect(() => {
+    if (!loadingPracticeFirst) {
+      setPracticeTimerSec(0);
+      return;
+    }
+    const startedAt = Date.now();
+    const timer = window.setInterval(() => {
+      setPracticeTimerSec(Math.floor((Date.now() - startedAt) / 1000));
+    }, 400);
+    return () => window.clearInterval(timer);
+  }, [loadingPracticeFirst]);
+
+  useEffect(() => {
+    return () => {
+      practicePrimaryAbortRef.current?.abort();
+      prefetchAbortRef.current?.abort();
+    };
+  }, []);
+
   const depthLabel =
     activeReasoning === 'max'
       ? 'Max'
@@ -1187,11 +1676,11 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
     CHAT_MODE_OPTIONS.find((m) => m.id === chatMode)?.label || 'AIR 10';
 
   const lastAssistantIdx = useMemo(() => {
-    for (let i = messages.length - 1; i >= 0; i--) {
-      if (messages[i]?.role === 'assistant') return i;
+    for (let i = displayMessages.length - 1; i >= 0; i--) {
+      if (displayMessages[i]?.role === 'assistant') return i;
     }
     return -1;
-  }, [messages]);
+  }, [displayMessages]);
 
   const handleStarterTestClick = () => {
     try {
@@ -1209,11 +1698,11 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
 
   return (
     <div className="flex-1 min-h-0 flex flex-col relative max-w-full min-w-0 bg-transparent">
-      {/* Floating Minimal Top Bar */}
+      {/* Floating Minimal Top Bar (ChatGPT-Style Centered Switch) */}
       <header className="relative z-10 px-4 pt-2 pb-2 space-y-2 shrink-0 min-w-0">
-        <div className="flex items-center justify-between gap-2">
-          {/* Left: Circular Glass Chat History & Scheduled Tasks Buttons */}
-          <div className="flex items-center gap-1.5 shrink-0">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+          {/* Left: Circular Glass Chat History Button */}
+          <div className="flex items-center justify-start">
             <button
               type="button"
               onClick={() => setHistoryOpen(true)}
@@ -1222,7 +1711,44 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
             >
               <History className="w-4 h-4" strokeWidth={1.75} />
             </button>
+          </div>
 
+          {/* Center: ChatGPT-Style Sleek Segmented Glass Pill (Chat | Practice) */}
+          <div
+            role="tablist"
+            aria-label="Workspace mode"
+            className="inline-grid grid-cols-2 glass-pill p-1 rounded-full shrink-0 shadow-sm"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!practiceEnabled}
+              onClick={() => switchMode(false)}
+              className={`h-7 px-3.5 rounded-full text-[12px] font-bold transition-all ui-press ${
+                !practiceEnabled
+                  ? 'bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] shadow-sm'
+                  : 'text-[#4E5468] dark:text-[#A1A1A6]'
+              }`}
+            >
+              Chat
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={practiceEnabled}
+              onClick={() => switchMode(true)}
+              className={`h-7 px-3.5 rounded-full text-[12px] font-bold transition-all ui-press ${
+                practiceEnabled
+                  ? 'bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] shadow-sm'
+                  : 'text-[#4E5468] dark:text-[#A1A1A6]'
+              }`}
+            >
+              Practice
+            </button>
+          </div>
+
+          {/* Right: Circular Glass Scheduled Tasks & New Chat (+) Buttons */}
+          <div className="flex items-center justify-end gap-1.5 shrink-0">
             <button
               type="button"
               onClick={openTasksDrawer}
@@ -1235,119 +1761,70 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                 <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#2563EB] dark:bg-[#2997FF] ring-2 ring-white/90 dark:ring-[#121218]" />
               )}
             </button>
-          </div>
 
-          {/* Center: Frosted AI Mode Selector Pill with Mini BlueParticleOrb */}
-          <button
-            type="button"
-            onClick={() => setModeSheetOpen(true)}
-            className="h-9 px-3 rounded-full glass-pill inline-flex items-center gap-1.5 min-w-0 max-w-[54%] ui-press"
-          >
-            <BlueParticleOrb
-              size={17}
-              state={sending ? 'thinking' : listening ? 'listening' : 'idle'}
-            />
-            <span className="text-[12.5px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] truncate">
-              ApnaNil AI
-            </span>
-            <span className="text-[11px] text-[#7C849E] dark:text-[#6E6E73]">
-              •
-            </span>
-            <span className="text-[11.5px] font-semibold text-[#4E5468] dark:text-[#A1A1A6] shrink-0">
-              {depthLabel}
-            </span>
-            <ChevronDown className="w-3.5 h-3.5 text-[#7C849E] dark:text-[#A1A1A6] shrink-0" />
-          </button>
-
-          {/* Right: Circular Glass New Chat (+) & App Settings Buttons */}
-          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => {
                 cancelListening();
                 stopSpeaking();
-                onNewThread();
+                resetPracticeBuffers();
+                if (practiceEnabled) {
+                  setPracticeScores({});
+                }
+                const nextId = onNewThread();
+                if (!practiceEnabled) {
+                  lastNormalChatThreadIdRef.current = nextId;
+                }
               }}
-              aria-label="New chat thread"
+              aria-label={practiceEnabled ? 'New practice drill' : 'New chat thread'}
+              title={practiceEnabled ? 'New practice drill' : 'New chat thread'}
               className="w-9 h-9 rounded-full glass-pill flex items-center justify-center text-[#0E0E12] dark:text-[#F5F5F7] ui-press"
             >
               <Plus className="w-4 h-4" strokeWidth={1.75} />
             </button>
-
-            <button
-              type="button"
-              onClick={onOpenSettings || onOpenPersonalization}
-              aria-label="App Settings"
-              title="App Settings"
-              className="w-9 h-9 rounded-full glass-pill flex items-center justify-center text-[#0E0E12] dark:text-[#F5F5F7] ui-press"
-            >
-              <Settings className="w-4 h-4" strokeWidth={1.75} />
-            </button>
           </div>
         </div>
 
-        {/* Row 2: Clean Chat | Practice Switch + Optional Live Score Pill */}
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="inline-grid grid-cols-2 glass-pill p-0.5 rounded-full">
-            <button
-              type="button"
-              onClick={() => setPracticeEnabled(false)}
-              className={`h-7 px-3.5 rounded-full text-[11.5px] font-bold transition-all ui-press ${
-                !practiceEnabled
-                  ? 'bg-[#2563EB] dark:bg-[#2997FF] text-white dark:text-[#000000] shadow-sm'
-                  : 'text-[#4E5468] dark:text-[#A1A1A6]'
-              }`}
-            >
-              Chat
-            </button>
-            <button
-              type="button"
-              onClick={() => setPracticeEnabled(true)}
-              className={`h-7 px-3.5 rounded-full text-[11.5px] font-bold transition-all ui-press ${
-                practiceEnabled
-                  ? 'bg-[#2563EB] dark:bg-[#2997FF] text-white dark:text-[#000000] shadow-sm'
-                  : 'text-[#4E5468] dark:text-[#A1A1A6]'
-              }`}
-            >
-              Practice
-            </button>
-          </div>
-
-          {practiceEnabled && practiceTotalChecked > 0 && (
-            <div className="h-8 pl-3 pr-1.5 rounded-full glass-pill inline-flex items-center gap-2 text-[11.5px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] tabular-nums">
-              <span>
-                Drill: {practiceCorrectCount}/{practiceTotalChecked} ·{' '}
-                {practiceNetScore >= 0
-                  ? `+${practiceNetScore.toFixed(2)}`
-                  : practiceNetScore.toFixed(2)}
-              </span>
+        {/* Optional Live Drill Score Pill / Return Chip Row */}
+        {((practiceEnabled && practiceTotalChecked > 0) ||
+          (activeReturnTarget && onReturnFromAi)) && (
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            {activeReturnTarget && onReturnFromAi ? (
               <button
                 type="button"
-                onClick={() => setPracticeScores({})}
-                aria-label="Reset practice score"
-                title="Reset practice score"
-                className="w-6 h-6 rounded-full glass-inset flex items-center justify-center text-[#7C849E] dark:text-[#A1A1A6] hover:text-[#0E0E12] dark:hover:text-[#F5F5F7] ui-press"
+                onClick={() => onReturnFromAi(activeReturnTarget)}
+                className="h-8 px-3 rounded-full bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[11.5px] font-semibold inline-flex items-center gap-1 shadow-sm ui-press"
               >
-                <RotateCcw className="w-3 h-3" />
+                <ChevronLeft className="w-3.5 h-3.5" />
+                {activeReturnTarget.reviewTestId
+                  ? 'Back to Review'
+                  : activeReturnTarget.resumeExam
+                    ? 'Back to Test'
+                    : 'Back to PYQ Bank'}
               </button>
-            </div>
-          )}
-        </div>
+            ) : (
+              <span />
+            )}
 
-        {activeReturnTarget && onReturnFromAi && (
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => onReturnFromAi(activeReturnTarget)}
-              className="h-8 px-3 rounded-full bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[11.5px] font-semibold inline-flex items-center gap-1 shadow-sm ui-press"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" />
-              {activeReturnTarget.reviewTestId
-                ? 'Back to Review'
-                : activeReturnTarget.resumeExam
-                  ? 'Back to Test'
-                  : 'Back to PYQ Bank'}
-            </button>
+            {practiceEnabled && practiceTotalChecked > 0 && (
+              <div className="h-8 pl-3 pr-1.5 rounded-full glass-pill inline-flex items-center gap-2 text-[11.5px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] tabular-nums ml-auto">
+                <span>
+                  Drill: {practiceCorrectCount}/{practiceTotalChecked} ·{' '}
+                  {practiceNetScore >= 0
+                    ? `+${practiceNetScore.toFixed(2)}`
+                    : practiceNetScore.toFixed(2)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPracticeScores({})}
+                  aria-label="Reset practice score"
+                  title="Reset practice score"
+                  className="w-6 h-6 rounded-full glass-inset flex items-center justify-center text-[#7C849E] dark:text-[#A1A1A6] hover:text-[#0E0E12] dark:hover:text-[#F5F5F7] ui-press"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                </button>
+              </div>
+            )}
           </div>
         )}
       </header>
@@ -1359,7 +1836,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
         style={{ overflowAnchor: 'none' }}
         className="relative z-10 flex-1 min-h-0 overflow-y-auto px-4 pb-3 space-y-3.5 min-w-0 flex flex-col"
       >
-        {messages.length === 0 ? (
+        {displayMessages.length === 0 ? (
           <div className="flex-1 flex flex-col items-center justify-center text-center py-6 px-2">
             <ApnaNilMascot
               size={148}
@@ -1368,21 +1845,25 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
               fallbackState="idle"
             />
             <h2 className="text-[24px] font-extrabold tracking-tight text-[#0E0E12] dark:text-[#F5F5F7] leading-tight mt-4">
-              Hello!
+              {practiceEnabled ? 'GATE Practice' : 'Hello!'}
             </h2>
             <p className="text-[20px] sm:text-[22px] font-extrabold tracking-tight text-[#0E0E12] dark:text-[#F5F5F7] leading-snug mt-0.5">
-              Let&apos;s crack GATE 2027 today!
+              {practiceEnabled
+                ? 'Pick any subject or type a topic!'
+                : "Let's crack GATE 2027 today!"}
             </p>
             <p className="text-[13px] font-medium text-[#4E5468] dark:text-[#A1A1A6] mt-1.5 max-w-[280px]">
-              How can ApnaNil help you right now?
+              {practiceEnabled
+                ? 'Instant interactive MCQ, MSQ & NAT cards with 1-ahead zero-wait next questions.'
+                : 'How can ApnaNil help you right now?'}
             </p>
           </div>
         ) : (
-          messages.map((msg, msgIdx) => {
+          displayMessages.map((msg, msgIdx) => {
             const isLatestBotWithAuto =
               msg.role === 'assistant' &&
-              msgIdx === messages.length - 1 &&
-              messages.some((m) => m.isAutoQuestion);
+              msgIdx === displayMessages.length - 1 &&
+              displayMessages.some((m) => m.isAutoQuestion);
 
             return (
               <ChatMessageBubble
@@ -1400,6 +1881,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                 isCopied={copiedMsgId === msg.id}
                 thoughtDurationSec={thoughtDurationByMsgId[msg.id]}
                 sending={sending}
+                loadingNext={awaitingNextPractice}
                 onToggleThinking={handleToggleThinking}
                 onCopy={handleCopyMessage}
                 onRegenerate={handleRegenerate}
@@ -1428,6 +1910,31 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
               />
             );
           })
+        )}
+
+        {loadingPracticeFirst && !streamingContent && (
+          <motion.div
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="flex flex-col items-center py-4 space-y-3 min-w-0"
+          >
+            <div className="flex items-center justify-center py-1">
+              <BlueParticleOrb size={136} state="thinking" />
+            </div>
+            <div className="w-full max-w-[380px] text-center space-y-1 px-3">
+              <div className="inline-flex items-center justify-center gap-2">
+                <BlueParticleOrb size={18} state="thinking" />
+                <span className="text-[13px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] tabular-nums">
+                  Preparing question · {practiceTimerSec}s
+                </span>
+              </div>
+              <p className="text-[11.5px] text-[#7C849E] dark:text-[#8E8E93]">
+                {activePracticeCtxRef.current?.topic
+                  ? `Topic: ${activePracticeCtxRef.current.topic}`
+                  : 'Crafting IITM GATE CSE question...'}
+              </p>
+            </div>
+          </motion.div>
         )}
 
         {sending && activeStreamingId && (
@@ -1557,7 +2064,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
         } min-w-0 space-y-2`}
       >
         {/* Horizontal Starter Chips (Chat empty) or Practice Quick Topics & Controls */}
-        {!practiceEnabled && messages.length === 0 && !listening && (
+        {!practiceEnabled && displayMessages.length === 0 && !listening && (
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
             <button
               type="button"
@@ -1608,29 +2115,27 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
 
         {practiceEnabled && !listening && (
           <div className="space-y-1.5">
-            {messages.length <= 2 && (
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-                {PRACTICE_TOPIC_CHIPS.map((topicChip) => (
-                  <button
-                    key={topicChip}
-                    type="button"
-                    disabled={sending}
-                    onClick={() => {
-                      const promptTopic =
-                        topicChip === 'Weak Topics'
-                          ? profile.weakSubjects[0] ||
-                            profile.focusSubject ||
-                            'Operating Systems'
-                          : topicChip;
-                      void sendMessage(promptTopic, { forcePractice: true });
-                    }}
-                    className="h-8 px-3 rounded-full glass-pill text-[11.5px] font-semibold text-[#0E0E12] dark:text-[#F5F5F7] whitespace-nowrap shrink-0 disabled:opacity-45 ui-press"
-                  >
-                    {topicChip}
-                  </button>
-                ))}
-              </div>
-            )}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+              {PRACTICE_TOPIC_CHIPS.map((topicChip) => (
+                <button
+                  key={topicChip}
+                  type="button"
+                  disabled={sending || awaitingNextPractice}
+                  onClick={() => {
+                    const promptTopic =
+                      topicChip === 'Weak Topics'
+                        ? profile.weakSubjects[0] ||
+                          profile.focusSubject ||
+                          'Operating Systems'
+                        : topicChip;
+                    void sendMessage(promptTopic, { forcePractice: true });
+                  }}
+                  className="h-8 px-3 rounded-full glass-pill text-[11.5px] font-semibold text-[#0E0E12] dark:text-[#F5F5F7] whitespace-nowrap shrink-0 disabled:opacity-45 ui-press"
+                >
+                  {topicChip}
+                </button>
+              ))}
+            </div>
 
             <div className="rounded-full glass-pill px-2.5 py-1 flex items-center gap-1 overflow-x-auto no-scrollbar">
               <div className="flex items-center gap-1 shrink-0">
@@ -1640,7 +2145,12 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                     <button
                       key={t}
                       type="button"
-                      onClick={() => setPracticeType(t)}
+                      onClick={() => {
+                        if (t !== practiceType) {
+                          invalidatePrefetchOnly();
+                          setPracticeType(t);
+                        }
+                      }}
                       className={`h-6 px-2 rounded-full text-[11px] font-bold transition-colors ${
                         active
                           ? 'bg-[#2563EB] dark:bg-[#2997FF] text-white dark:text-[#000000]'
@@ -1668,7 +2178,12 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                     <button
                       key={String(m.id)}
                       type="button"
-                      onClick={() => setPracticeMarks(m.id)}
+                      onClick={() => {
+                        if (m.id !== practiceMarks) {
+                          invalidatePrefetchOnly();
+                          setPracticeMarks(m.id);
+                        }
+                      }}
                       className={`h-6 px-2 rounded-full text-[11px] font-bold transition-colors ${
                         active
                           ? 'bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000]'
@@ -1802,6 +2317,17 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                   className="w-full px-3 py-1.5 rounded-[12px] text-[11.5px] font-semibold text-[#4E5468] dark:text-[#A1A1A6] hover:text-[#0E0E12] dark:hover:text-[#F5F5F7] text-left border-t border-black/[0.05] dark:border-white/[0.08] mt-1 pt-2"
                 >
                   Custom Skills &amp; Language...
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModePopoverOpen(false);
+                    (onOpenSettings || onOpenPersonalization)();
+                  }}
+                  className="w-full px-3 py-1.5 rounded-[12px] text-[11.5px] font-semibold text-[#4E5468] dark:text-[#A1A1A6] hover:text-[#0E0E12] dark:hover:text-[#F5F5F7] text-left inline-flex items-center gap-1.5"
+                >
+                  <Settings className="w-3.5 h-3.5" />
+                  App Settings...
                 </button>
               </motion.div>
             </>
@@ -2030,21 +2556,28 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                   <button
                     type="button"
                     disabled={
-                      !sending &&
+                      !(sending || loadingPracticeFirst) &&
                       (compressingImages ||
+                        awaitingNextPractice ||
                         (!input.trim() && imageDataUrls.length === 0))
                     }
                     onClick={() => {
-                      if (sending) {
+                      if (loadingPracticeFirst) {
+                        resetPracticeBuffers();
+                      } else if (sending) {
                         stopAiChatStream(activeThreadId);
                       } else {
                         void sendMessage();
                       }
                     }}
-                    aria-label={sending ? 'Stop generating' : 'Send prompt'}
+                    aria-label={
+                      sending || loadingPracticeFirst
+                        ? 'Stop generating'
+                        : 'Send prompt'
+                    }
                     className="shrink-0 w-9 h-9 rounded-full bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] flex items-center justify-center disabled:opacity-35 shadow-sm ui-press"
                   >
-                    {sending ? (
+                    {sending || loadingPracticeFirst ? (
                       <Square className="w-3.5 h-3.5 fill-current" />
                     ) : (
                       <ArrowUp className="w-4 h-4" />
@@ -2103,7 +2636,11 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  onNewThread();
+                  resetPracticeBuffers();
+                  const nextId = onNewThread();
+                  if (!practiceEnabled) {
+                    lastNormalChatThreadIdRef.current = nextId;
+                  }
                   setHistoryOpen(false);
                 }}
                 className="w-full h-10 rounded-full bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[13px] font-semibold flex items-center justify-center gap-1.5 mb-3 ui-press"
@@ -2123,6 +2660,14 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                       key={t.id}
                       type="button"
                       onClick={() => {
+                        resetPracticeBuffers();
+                        const looksPractice =
+                          t.title.startsWith('Practice:') ||
+                          t.lastMessagePreview?.startsWith('Practice');
+                        setPracticeEnabled(looksPractice);
+                        if (!looksPractice) {
+                          lastNormalChatThreadIdRef.current = t.id;
+                        }
                         onSelectThread(t.id);
                         setHistoryOpen(false);
                       }}

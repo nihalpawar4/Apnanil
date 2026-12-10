@@ -11,6 +11,10 @@ import {
   QuestionType,
   ScheduledTaskType,
 } from '@/types';
+import {
+  normalizeMathText,
+  sanitizeAndParseQuizJson,
+} from './sanitizeQuizJson';
 
 export interface ParsedStructuredAi {
   content: string;
@@ -94,7 +98,9 @@ export type QuizCardSegment =
   | { kind: 'pending_card' };
 
 function normalizeQuizCardSpec(rawObj: Record<string, unknown>): ChatQuizCardSpec | null {
-  const question = String(rawObj.question || rawObj.questionText || '').trim();
+  const question = normalizeMathText(
+    String(rawObj.question || rawObj.questionText || '').trim()
+  );
   if (!question) return null;
 
   const rawType = String(rawObj.type || rawObj.questionType || 'MCQ').toUpperCase();
@@ -133,14 +139,15 @@ function normalizeQuizCardSpec(rawObj: Record<string, unknown>): ChatQuizCardSpe
     subject: String(rawObj.subject || 'GATE CSE').trim() || 'GATE CSE',
     topic: String(rawObj.topic || 'Concept Drill').trim() || 'Concept Drill',
     question,
-    options: type === 'NAT' ? undefined : options,
-    solution: String(rawObj.solution || '').trim(),
+    options:
+      type === 'NAT' ? undefined : (options || []).map((o) => normalizeMathText(o)),
+    solution: normalizeMathText(String(rawObj.solution || '').trim()),
     correctAnswer,
     tolerance:
       typeof rawObj.tolerance === 'number' && Number.isFinite(rawObj.tolerance) && rawObj.tolerance > 0
         ? rawObj.tolerance
         : 0.02,
-    gateTrap: rawObj.gateTrap ? String(rawObj.gateTrap).trim() : undefined,
+    gateTrap: rawObj.gateTrap ? normalizeMathText(String(rawObj.gateTrap).trim()) : undefined,
   };
 }
 
@@ -231,23 +238,11 @@ export function splitQuizCardSegments(raw: string): QuizCardSegment[] {
       : jsonEnd;
     const jsonText = raw.slice(braceStart, jsonEnd);
 
-    try {
-      const parsed = JSON.parse(jsonText) as Record<string, unknown>;
+    const parsed = sanitizeAndParseQuizJson<Record<string, unknown>>(jsonText);
+    if (parsed) {
       const spec = normalizeQuizCardSpec(parsed);
       if (spec) {
         segments.push({ kind: 'card', card: spec, index: cardIndex++ });
-      }
-    } catch {
-      // Attempt basic newline/tab control char escape recovery on JSON strings
-      try {
-        const repaired = jsonText.replace(/[\r\n]+/g, ' ');
-        const parsed = JSON.parse(repaired) as Record<string, unknown>;
-        const spec = normalizeQuizCardSpec(parsed);
-        if (spec) {
-          segments.push({ kind: 'card', card: spec, index: cardIndex++ });
-        }
-      } catch {
-        // Ignore unparseable malformed card rather than leaking raw JSON
       }
     }
 

@@ -32,7 +32,7 @@ Task Scheduling: ONLY when the user explicitly asks to schedule/prepare notes, a
 [[SCHEDULE_TASK:{"title":"...","taskType":"revision_notes"|"generate_test"|"reminder","subject":"...","topic":"...","scheduledFor":"YYYY-MM-DDTHH:mm:00+05:30","instructions":"...","questionCount":5}]]
 Interactive Quiz Cards: When Practice Mode is enabled OR the student explicitly asks for an interactive quiz/MCQ/MSQ/NAT question, emit ONLY valid JSON inside:
 [[QUIZ_CARD:{"type":"MCQ"|"MSQ"|"NAT","marks":1|2,"subject":"...","topic":"...","question":"<KaTeX question stem>","options":["...","...","...","..."],"solution":"<3-5 line IITM KaTeX derivation>","correctAnswer":"B"|["A","C"]|"120","tolerance":0.02,"gateTrap":"<1-line trap>"}]]
-CRITICAL Quiz Rules: Compute "solution" BEFORE "correctAnswer" inside the JSON, escape JSON LaTeX backslashes ("\\\\frac"), NEVER put an "options" array on NAT questions (omit or []), and NEVER reveal or hint the answer key/solution in plain text outside [[QUIZ_CARD:...]] (and NEVER emit [GATE_TRAP]/[FORMULA] tags that leak answers).`;
+CRITICAL Quiz Rules: Compute "solution" BEFORE "correctAnswer" inside the JSON, ALWAYS double-escape EVERY JSON LaTeX backslash ("\\\\to", "\\\\in", "\\\\text{...}", "\\\\frac", "\\\\times", "\\\\beta", "\\\\neq"), NEVER wrap English prose sentences inside $...$ (keep prose outside $...$, wrap ONLY mathematical expressions like $R \\\\to L$ or $= \\\\in \\\\text{FOLLOW}(R)$), NEVER put an "options" array on NAT questions (omit or []), and NEVER reveal or hint the answer key/solution in plain text outside [[QUIZ_CARD:...]] (and NEVER emit [GATE_TRAP]/[FORMULA] tags that leak answers).`;
 
 interface ChatRequestBody {
   history?: ChatMessage[];
@@ -264,7 +264,7 @@ export async function POST(req: NextRequest) {
 - Target Marks: ${body.practiceConfig?.marks === 1 ? '1 Mark' : body.practiceConfig?.marks === 2 ? '2 Marks' : '1 or 2 Marks (authentic GATE weight)'}
 - Emit EXACTLY ONE fresh, self-contained, IIT Madras GATE CSE 2027 question wrapped inside [[QUIZ_CARD:{...}]] (unless the student explicitly requests 2-3 questions).
 - Anchor strictly in standard GATE textbooks (CLRS, Galvin/OSTEP, Korth/Navathe, Patterson & Hennessy, Morris Mano, Hopcroft/Ullman, Kurose & Ross, Rosen, K&R) and the student's topic/weak subjects.
-- Keep "solution" to 3-5 crisp KaTeX lines computed BEFORE "correctAnswer", keep output concise so it arrives fast, and NEVER reveal the answer or solution outside [[QUIZ_CARD:...]].`
+- Keep "solution" to 3-5 crisp KaTeX lines computed BEFORE "correctAnswer", double-escape every JSON backslash ("\\\\to", "\\\\in", "\\\\text{...}", "\\\\frac"), NEVER put English sentences inside $...$ (wrap ONLY math tokens like $R \\\\to L$), and NEVER reveal the answer or solution outside [[QUIZ_CARD:...]].`
       : explicitQuizRequest
         ? `INTERACTIVE QUIZ REQUESTED: The student asked for a quiz/MCQ/MSQ/NAT in normal Chat mode — emit it cleanly inside ONE [[QUIZ_CARD:{...}]] block (computing 3-5 line "solution" before "correctAnswer") and NEVER spoil the answer or solution outside the card.`
         : '';

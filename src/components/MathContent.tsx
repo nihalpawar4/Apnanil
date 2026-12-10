@@ -12,6 +12,10 @@ import {
   normalizeMathDelimiters,
   renderHtmlWithMath,
 } from '@/lib/mathNormalize';
+import {
+  normalizeMathText,
+  repairControlCharsAndLatex,
+} from '@/lib/sanitizeQuizJson';
 import { MermaidDiagram } from './MermaidDiagram';
 
 interface MathContentProps {
@@ -232,15 +236,15 @@ const MathContentInner: React.FC<MathContentProps> = ({
     }
     if (!isStreaming) {
       return {
-        normalizedMarkdown: normalizeMathDelimiters(rawContent),
+        normalizedMarkdown: normalizeMathDelimiters(normalizeMathText(rawContent)),
         incompleteTail: '',
         incompleteMermaid: false,
       };
     }
-    const split = splitStreamingTail(rawContent);
+    const split = splitStreamingTail(repairControlCharsAndLatex(rawContent));
     return {
       normalizedMarkdown: split.stableContent
-        ? normalizeMathDelimiters(split.stableContent)
+        ? normalizeMathDelimiters(normalizeMathText(split.stableContent))
         : '',
       incompleteTail: split.incompleteTail,
       incompleteMermaid: split.incompleteMermaid,

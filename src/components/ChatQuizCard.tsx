@@ -10,9 +10,11 @@ import {
   Terminal,
   AlertTriangle,
   Eye,
+  Loader2,
 } from 'lucide-react';
 import { ChatQuizCardSpec, Question } from '@/types';
 import { hasCodeSnippet } from '@/lib/codeDetect';
+import { normalizeMathText } from '@/lib/sanitizeQuizJson';
 import { MathContent } from './MathContent';
 
 export interface PersistedQuizCardState {
@@ -39,6 +41,7 @@ interface ChatQuizCardProps {
   onSaveToVault?: (q: Question) => Promise<void> | void;
   onTraceCode?: (codeText: string, label?: string) => void;
   disabledActions?: boolean;
+  loadingNext?: boolean;
 }
 
 const LETTERS = ['A', 'B', 'C', 'D'] as const;
@@ -154,6 +157,7 @@ export const ChatQuizCard: React.FC<ChatQuizCardProps> = ({
   onSaveToVault,
   onTraceCode,
   disabledActions = false,
+  loadingNext = false,
 }) => {
   const [state, setState] = useState<PersistedQuizCardState>(() =>
     readStoredCardState(storageKey)
@@ -283,7 +287,7 @@ export const ChatQuizCard: React.FC<ChatQuizCardProps> = ({
 
       {/* Question Stem */}
       <div className="text-[13.5px] text-[#0E0E12] dark:text-[#F5F5F7] min-w-0">
-        <MathContent content={card.question} />
+        <MathContent content={normalizeMathText(card.question)} />
       </div>
 
       {/* Interactive Inputs */}
@@ -370,7 +374,7 @@ export const ChatQuizCard: React.FC<ChatQuizCardProps> = ({
                   </span>
 
                   <div className="flex-1 min-w-0 text-[13px] text-[#0E0E12] dark:text-[#F5F5F7]">
-                    <MathContent content={cleanOptionPrefix(optText)} />
+                    <MathContent content={normalizeMathText(cleanOptionPrefix(optText))} />
                   </div>
                 </button>
               );
@@ -444,7 +448,7 @@ export const ChatQuizCard: React.FC<ChatQuizCardProps> = ({
                 Step-by-Step Solution
               </p>
               <div className="text-[12.5px] text-[#0E0E12] dark:text-[#F5F5F7]">
-                <MathContent content={card.solution} />
+                <MathContent content={normalizeMathText(card.solution)} />
               </div>
             </div>
           )}
@@ -456,7 +460,7 @@ export const ChatQuizCard: React.FC<ChatQuizCardProps> = ({
                 GATE Trap
               </p>
               <div className="text-[12px] text-[#0E0E12] dark:text-[#F5F5F7]">
-                <MathContent content={card.gateTrap} />
+                <MathContent content={normalizeMathText(card.gateTrap)} />
               </div>
             </div>
           )}
@@ -465,12 +469,21 @@ export const ChatQuizCard: React.FC<ChatQuizCardProps> = ({
             {onNextQuestion && (
               <button
                 type="button"
-                disabled={disabledActions}
+                disabled={disabledActions || Boolean(loadingNext)}
                 onClick={() => onNextQuestion(card.subject, card.topic)}
-                className="h-8 px-3 rounded-full bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[11.5px] font-bold inline-flex items-center gap-1 disabled:opacity-40 ui-press"
+                className="h-8 px-3 rounded-full bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[11.5px] font-bold inline-flex items-center gap-1.5 disabled:opacity-50 ui-press"
               >
-                Next Question
-                <ArrowRight className="w-3 h-3" />
+                {loadingNext ? (
+                  <>
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    Preparing next...
+                  </>
+                ) : (
+                  <>
+                    Next Question
+                    <ArrowRight className="w-3 h-3" />
+                  </>
+                )}
               </button>
             )}
 
