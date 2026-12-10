@@ -6,6 +6,7 @@ import { ThemeProvider } from '@/context/ThemeContext';
 import { ToastProvider } from '@/context/ToastContext';
 import { ActivityTrackerProvider } from '@/context/ActivityTrackerContext';
 import { BackgroundJobsProvider } from '@/context/BackgroundJobsContext';
+import { ScheduledTaskProvider } from '@/context/ScheduledTasksContext';
 
 const plusJakarta = Plus_Jakarta_Sans({
   subsets: ['latin'],
@@ -90,7 +91,9 @@ export default function RootLayout({
           <ThemeProvider>
             <ToastProvider>
               <ActivityTrackerProvider>
-                <BackgroundJobsProvider>{children}</BackgroundJobsProvider>
+                <BackgroundJobsProvider>
+                  <ScheduledTaskProvider>{children}</ScheduledTaskProvider>
+                </BackgroundJobsProvider>
               </ActivityTrackerProvider>
             </ToastProvider>
           </ThemeProvider>

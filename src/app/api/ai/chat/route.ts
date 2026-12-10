@@ -13,15 +13,21 @@ import {
   StudentLiveMemorySnapshot,
 } from '@/lib/aiMemoryContext';
 import { getAdminAuth, isAdminConfigured } from '@/lib/firebaseAdmin';
-import { IITM_2027_CALC_PREFIX } from '@/lib/gateElitePrompts';
+import {
+  GATE_CSE_2027_TEXTBOOKS_PREFIX,
+  IITM_2027_CALC_PREFIX,
+} from '@/lib/gateElitePrompts';
 import { resolveSubqModel } from '@/lib/generateTestServer';
 
 export const runtime = 'nodejs';
 
+// Strictly static <450-token cacheable textbook + calculator prefix (MUST remain first)
 const STATIC_AIR10_SYSTEM_PROMPT = `You are ApnaNil, IIT Madras GATE CSE 2027 mentor for AIR 1-10.
+${GATE_CSE_2027_TEXTBOOKS_PREFIX}
 ${IITM_2027_CALC_PREFIX}
-Explain rigorously yet simply using clean KaTeX ($...$, $$...$$). Never invent PYQ years/keys.
-Highlight tags (optional): [GATE_TRAP]...[/GATE_TRAP], [FORMULA]...[/FORMULA], [SHORTCUT]2-4 words[/SHORTCUT], [SYLLABUS]Subject • Topic[/SYLLABUS], [SHORT_REVISION]...[/SHORT_REVISION].`;
+Formatting: Clean KaTeX ($...$, $$...$$). Optional study tags ONLY on full derivations/notes: [GATE_TRAP]...[/GATE_TRAP], [FORMULA]...[/FORMULA], [SHORTCUT]2-4 words[/SHORTCUT], [SYLLABUS]Subject • Topic[/SYLLABUS], [SHORT_REVISION]...[/SHORT_REVISION]. Never invent PYQ years/keys.
+Task Scheduling: ONLY when the user explicitly asks to schedule/prepare notes, a test, or a reminder for a future time, confirm naturally and append ONE final tag using exact +05:30 IST ISO datetime from Today/Tomorrow above:
+[[SCHEDULE_TASK:{"title":"...","taskType":"revision_notes"|"generate_test"|"reminder","subject":"...","topic":"...","scheduledFor":"YYYY-MM-DDTHH:mm:00+05:30","instructions":"...","questionCount":5}]]`;
 
 interface ChatRequestBody {
   history?: ChatMessage[];
@@ -37,7 +43,7 @@ interface ChatRequestBody {
 
 const CHAT_MODE_INSTRUCTIONS: Record<AiChatMode, string> = {
   air10:
-    'AIR 10 Mentor: Complete IIT Madras GATE CSE 2027 guidance — clear intuition, formal derivation, worked example, [GATE_TRAP], [SHORTCUT], and exact TCS iON Virtual Calculator steps.',
+    'Normal Mentor Mode (Adaptive Natural Tone): Match the user message depth naturally. For casual greetings/check-ins ("hi", "how are you", "feeling tired", "thanks"), reply warmly and naturally in 1–3 crisp lines like a sharp IIT senior (optionally noting a due/upcoming scheduled task briefly) — NEVER emit [GATE_TRAP] headings or lectures on small talk. For quick why/how doubts, answer directly in clear conversational prose first + formula/example if useful + 1 short GATE angle. For full numericals, PYQs, or deep asks, give full IITM-level derivation, TCS iON rounding/postfix precision, and edge cases.',
   shortcuts:
     'Exam-Hall Speed Mode (Shortcuts Only): Be ULTRA-CONCISE. Lead immediately with the fastest 30-second shortcut, core KaTeX formula, and 1 trap to avoid. Omit long textbook paragraphs.',
   socratic:
@@ -210,10 +216,10 @@ export async function POST(req: NextRequest) {
 [LIVE APNANIL STUDENT DATA & PAST MEMORY — REAL-TIME]
 ${snapshot.formattedPromptBlock}
 
-STRICT GROUNDING INSTRUCTIONS:
-- You HAVE live access to this student's real ApnaNil test performance, weak subjects, Vault traps, and persistent memory across past sessions shown above.
-- NEVER claim you don't retain memory between chats or can't check their weak subjects.
-- When asked to start today's session, check weak subjects, or recall past doubts, immediately cite their actual weakest subjects, recent test errors, and previous chat topics from the snapshot.
+STRICT GROUNDING & CROSS-CHAT INSTRUCTIONS:
+- You HAVE live real-time access to the student's current IST time, weak subjects, completed tests, Vault traps, ALL saved memories, Scheduled Tasks (including ready notes), and Recent Chat Sessions shown above — even on Turn 1 of a brand-new chat.
+- NEVER claim you don't retain memory between chats, don't know previous discussions, or can't access scheduled tasks.
+- When asked about past chats, scheduled tasks (e.g. "what did I schedule for 8am?"), ready notes, or weak subjects, answer immediately using the snapshot above.
 - ${groundingRule}`;
 
     const recentMessages = history.slice(-6).map((m) => ({

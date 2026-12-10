@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
+import { invalidateStudentMemoryCache } from '@/lib/aiMemoryContext';
 import {
   getAdminAuth,
   getAdminDb,
@@ -246,6 +247,7 @@ export async function POST(req: NextRequest) {
         },
         { merge: merge ?? true }
       );
+      invalidateStudentMemoryCache(uid);
       return NextResponse.json({ ok: true });
     }
 
@@ -263,6 +265,7 @@ export async function POST(req: NextRequest) {
         ...cleaned,
         updatedAt: FieldValue.serverTimestamp(),
       });
+      invalidateStudentMemoryCache(uid);
       return NextResponse.json({ ok: true });
     }
 
@@ -272,6 +275,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: check.error }, { status: check.status });
       }
       await db.doc(check.path).delete();
+      invalidateStudentMemoryCache(uid);
       return NextResponse.json({ ok: true });
     }
 

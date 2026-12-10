@@ -15,6 +15,8 @@ import {
   ArrowRight,
   Flame,
   X,
+  CalendarClock,
+  Loader2,
 } from 'lucide-react';
 import {
   CompletedPyqRecord,
@@ -33,6 +35,10 @@ import {
 } from '@/lib/storageService';
 import { GATE_CSE_2027_SUBJECTS, GateSubject } from '@/data/gateSyllabus';
 import { ThemeToggleButton } from '@/context/ThemeContext';
+import {
+  formatScheduledTimeIst,
+  useScheduledTasks,
+} from '@/context/ScheduledTasksContext';
 import { ApnaNilLogo } from './ApnaNilLogo';
 import { ApnaNilAvatar } from './ApnaNilAvatar';
 import { SparklineChart } from './SparklineChart';
@@ -106,6 +112,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [completedPyqIds, setCompletedPyqIds] = useState<string[]>([]);
   const [activeTrapsCount, setActiveTrapsCount] = useState<number>(0);
   const [guideDismissed, setGuideDismissed] = useState<boolean>(true);
+  const {
+    tasks: scheduledTasks,
+    runningTaskIds,
+    openTaskReader,
+    runTaskNow,
+    removeScheduledTask,
+  } = useScheduledTasks();
+  const visibleScheduledTasks = scheduledTasks
+    .filter((t) => t.status === 'pending' || t.status === 'running' || t.status === 'completed')
+    .slice(0, 4);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -411,6 +427,84 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
+
+            {/* Scheduled & Ready Section (Visible ONLY when user has pending or ready tasks) */}
+            {visibleScheduledTasks.length > 0 && (
+              <div className="glass-card !rounded-[24px] p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <CalendarClock className="w-4 h-4 text-[#2563EB] dark:text-[#2997FF]" />
+                    <span className="text-[13.5px] font-extrabold text-[#0E0E12] dark:text-[#F5F5F7]">
+                      Scheduled &amp; Ready
+                    </span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full glass-inset text-[11px] font-bold text-[#2563EB] dark:text-[#2997FF] tabular-nums">
+                    {visibleScheduledTasks.length}
+                  </span>
+                </div>
+
+                <div className="space-y-2">
+                  {visibleScheduledTasks.map((task) => {
+                    const isRunning =
+                      task.status === 'running' || runningTaskIds.has(task.id);
+                    const isReady = task.status === 'completed';
+                    return (
+                      <div
+                        key={task.id}
+                        className="rounded-[18px] glass-inset px-3 py-2.5 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[12.5px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] truncate">
+                            {task.title}
+                          </p>
+                          <p className="text-[11px] font-semibold text-[#4E5468] dark:text-[#A1A1A6] truncate">
+                            {isRunning
+                              ? 'Preparing now...'
+                              : isReady
+                                ? `Ready ✓ · ${task.subject}`
+                                : `${formatScheduledTimeIst(task.scheduledFor)} IST · ${task.subject}`}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {isRunning ? (
+                            <span className="h-7 px-2.5 rounded-full glass-pill text-[11px] font-semibold text-[#2563EB] dark:text-[#2997FF] inline-flex items-center gap-1">
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                              Running
+                            </span>
+                          ) : isReady ? (
+                            <button
+                              type="button"
+                              onClick={() => openTaskReader(task)}
+                              className="h-7 px-2.5 rounded-full bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[11px] font-bold ui-press"
+                            >
+                              Open →
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => void runTaskNow(task.id, true)}
+                              className="h-7 px-2.5 rounded-full glass-pill text-[11px] font-bold text-[#2563EB] dark:text-[#2997FF] ui-press"
+                            >
+                              Run Now
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => void removeScheduledTask(task.id)}
+                            aria-label={`Dismiss ${task.title}`}
+                            className="w-7 h-7 rounded-full glass-pill flex items-center justify-center text-[#7C849E] dark:text-[#A1A1A6] hover:text-rose-600 dark:hover:text-rose-300 ui-press"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* 2x2 Glass Bento Cards (100% Real-Time Data Only) */}
             <div className="grid grid-cols-2 gap-3">

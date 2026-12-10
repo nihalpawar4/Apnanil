@@ -27,7 +27,7 @@ export interface ParallelRunCallbacks {
   onError?: (msg: string) => Promise<void> | void;
 }
 
-const CLIENT_BATCH_TIMEOUT_MS = 55000;
+const CLIENT_BATCH_TIMEOUT_MS = 40000;
 
 function formatCleanRunnerError(rawMsg: string): string {
   const clean = (rawMsg || '')
@@ -127,7 +127,8 @@ export async function runWaveTestGeneration(params: {
 
   const fetchMicroBatch = async (
     slots: SlotSpec[],
-    avoid: string[]
+    avoid: string[],
+    workerTopicHint?: string
   ): Promise<Question[]> => {
     if (signal?.aborted) {
       throw new Error('Cancelled by user');
@@ -152,6 +153,7 @@ export async function runWaveTestGeneration(params: {
           crossoverTier: testConfig.crossoverTier,
           difficulty: testConfig.difficulty,
           customTopic: testConfig.customTopic,
+          workerTopicHint,
           avoidStems: avoid,
         }),
       });
@@ -165,7 +167,7 @@ export async function runWaveTestGeneration(params: {
           (err.name === 'AbortError' || /abort/i.test(err.message)));
       if (isAbort) {
         throw new PoolTaskError(
-          'Request timed out after 55s waiting for AI batch.',
+          'Request timed out after 38s waiting for AI batch.',
           504,
           { retryableTransient: true }
         );
@@ -250,7 +252,7 @@ export async function runWaveTestGeneration(params: {
           const rawQuestions = await pool.enqueue(
             poolJobKey,
             batch.batchId,
-            () => fetchMicroBatch(batch.slots, usedStems.slice(-14))
+            () => fetchMicroBatch(batch.slots, usedStems.slice(-14), batch.workerTopicHint)
           );
           if (signal?.aborted) return;
 
@@ -318,7 +320,7 @@ export async function runWaveTestGeneration(params: {
             const topUpRaw = await pool.enqueue(
               poolJobKey,
               `topup-${idx}-${batch.batchId}`,
-              () => fetchMicroBatch(batch.slots, usedStems.slice(-14))
+              () => fetchMicroBatch(batch.slots, usedStems.slice(-14), batch.workerTopicHint)
             );
             if (signal?.aborted) return;
             await enqueueMerge(async () => {

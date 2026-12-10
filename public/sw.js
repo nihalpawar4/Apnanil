@@ -1,4 +1,4 @@
-const CACHE_NAME = 'apnanil-air10-v7';
+const CACHE_NAME = 'apnanil-air10-v8';
 const SHELL_ASSETS = [
   '/',
   '/manifest.json',
@@ -88,6 +88,29 @@ self.addEventListener('fetch', (event) => {
         const cached = await caches.match(request);
         if (cached) return cached;
         return new Response('Offline', { status: 503 });
+      })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl =
+    (event.notification && event.notification.data && event.notification.data.url) ||
+    '/';
+
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then((clientsList) => {
+        for (const client of clientsList) {
+          if ('focus' in client) {
+            return client.focus();
+          }
+        }
+        if (self.clients.openWindow) {
+          return self.clients.openWindow(targetUrl);
+        }
+        return undefined;
       })
   );
 });

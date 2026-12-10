@@ -273,8 +273,34 @@ export interface ChatThread {
   subject: string;
   messageCount: number;
   lastMessagePreview: string;
+  summary?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export type ScheduledTaskType = 'revision_notes' | 'generate_test' | 'reminder';
+export type ScheduledTaskStatus = 'pending' | 'running' | 'completed' | 'failed';
+
+export interface ChatScheduledTaskSpec {
+  title: string;
+  taskType: ScheduledTaskType;
+  subject: string;
+  topic: string;
+  scheduledFor: string;
+  instructions: string;
+  questionCount?: number;
+}
+
+export interface ScheduledTask extends ChatScheduledTaskSpec {
+  id: string;
+  status: ScheduledTaskStatus;
+  resultContent?: string;
+  resultTestId?: string;
+  vaultItemId?: string;
+  error?: string;
+  createdAt: string;
+  completedAt?: string;
+  notified: boolean;
 }
 
 export interface ChatMessage {
@@ -296,6 +322,8 @@ export interface ChatMessage {
   skillName?: string;
   sourceLabel?: string;
   isAutoQuestion?: boolean;
+  scheduledTaskId?: string;
+  scheduledTaskSpec?: ChatScheduledTaskSpec;
   createdAt: string;
 }
 
@@ -375,6 +403,7 @@ export interface SlotSpec {
 export interface MicroBatchSpec {
   batchId: string;
   batchIndex: number;
+  workerTopicHint?: string;
   slots: SlotSpec[];
 }
 

@@ -5,6 +5,8 @@
  * streaming or when the model omits a closing tag.
  */
 
+import { ChatScheduledTaskSpec, ScheduledTaskType } from '@/types';
+
 export interface ParsedStructuredAi {
   content: string;
   trapAlert?: string;
@@ -13,6 +15,7 @@ export interface ParsedStructuredAi {
   syllabusTag?: string;
   revisionNote?: string;
   mermaidCode?: string;
+  scheduledTask?: ChatScheduledTaskSpec;
 }
 
 const KNOWN_TAGS = [
@@ -33,9 +36,56 @@ const TAG_HEADINGS: Record<(typeof KNOWN_TAGS)[number], string> = {
   MERMAID: '',
 };
 
+export function extractScheduledTaskTag(raw: string): {
+  task?: ChatScheduledTaskSpec;
+  cleanedText: string;
+} {
+  if (!raw) return { cleanedText: '' };
+  let task: ChatScheduledTaskSpec | undefined;
+
+  const fullRegex = /\[\[\s*SCHEDULE_TASK\s*:\s*(\{[\s\S]*?\})\s*\]\]/i;
+  const match = raw.match(fullRegex);
+  if (match?.[1]) {
+    try {
+      const parsed = JSON.parse(match[1]) as Partial<ChatScheduledTaskSpec>;
+      const rawType = String(parsed.taskType || 'revision_notes');
+      const taskType: ScheduledTaskType =
+        rawType === 'generate_test' || rawType === 'reminder'
+          ? rawType
+          : 'revision_notes';
+      if (parsed.title || parsed.scheduledFor) {
+        task = {
+          title: String(parsed.title || 'Scheduled GATE Task').slice(0, 90),
+          taskType,
+          subject: String(parsed.subject || 'Operating Systems').slice(0, 70),
+          topic: String(parsed.topic || parsed.title || 'Core Revision').slice(0, 90),
+          scheduledFor: String(
+            parsed.scheduledFor || new Date(Date.now() + 3600000).toISOString()
+          ),
+          instructions: String(parsed.instructions || parsed.title || '').slice(0, 600),
+          questionCount:
+            typeof parsed.questionCount === 'number' && parsed.questionCount > 0
+              ? Math.min(65, Math.max(1, Math.round(parsed.questionCount)))
+              : undefined,
+        };
+      }
+    } catch {
+      // ignore malformed JSON
+    }
+  }
+
+  // Strip full tag AND any incomplete trailing [[SCHEDULE_TASK... during streaming
+  const cleanedText = raw
+    .replace(fullRegex, '')
+    .replace(/\[\[\s*SCHEDULE_TASK[\s\S]*$/i, '')
+    .trim();
+
+  return { task, cleanedText };
+}
+
 export function stripUnwantedBracketMarkers(text: string): string {
   if (!text) return '';
-  let out = text;
+  let out = extractScheduledTaskTag(text).cleanedText;
   for (const tag of KNOWN_TAGS) {
     const label = TAG_HEADINGS[tag];
     // Opening tag on its own or inline
@@ -79,7 +129,8 @@ export function parseStructuredAiOutput(raw: string): ParsedStructuredAi {
     };
   };
 
-  let working = raw;
+  const scheduleExtract = extractScheduledTaskTag(raw);
+  let working = scheduleExtract.cleanedText;
   const trap = extractPaired('GATE_TRAP', working);
   working = trap.rest;
   const formula = extractPaired('FORMULA', working);
@@ -113,6 +164,7 @@ export function parseStructuredAiOutput(raw: string): ParsedStructuredAi {
     mermaidCode: mermaid.val
       ? mermaid.val.replace(/^```(?:mermaid)?/i, '').replace(/```$/i, '').trim()
       : undefined,
+    scheduledTask: scheduleExtract.task,
   };
 }
 

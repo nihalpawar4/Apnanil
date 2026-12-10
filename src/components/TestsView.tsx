@@ -747,7 +747,7 @@ export const TestsView: React.FC<TestsViewProps> = ({
               );
             }
 
-            const readyThreshold = Math.min(3, Math.max(1, job.totalCount));
+            const readyThreshold = 1;
             const canInstantPlay =
               Boolean(job.resultId) && job.completedCount >= readyThreshold;
             return (

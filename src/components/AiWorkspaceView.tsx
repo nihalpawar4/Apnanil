@@ -28,6 +28,8 @@ import {
   RotateCcw,
   Volume2,
   VolumeX,
+  CalendarClock,
+  Bell,
 } from 'lucide-react';
 import { hasCodeSnippet } from '@/lib/codeDetect';
 import { TraceCodeSheet, TraceCodeTarget } from './TraceCodeSheet';
@@ -42,6 +44,7 @@ import {
   PendingAiQuestion,
   ReasoningLevel,
   SavedNote,
+  ScheduledTask,
   SubqReasoningEffort,
   UserProfile,
 } from '@/types';
@@ -58,6 +61,15 @@ import { useKeyboardOpen } from '@/hooks/useKeyboardOpen';
 import { useReadAloud, useVoiceInput } from '@/hooks/useVoiceInput';
 import { setActiveAiChatMeta } from '@/lib/aiMemoryClient';
 import { useBackgroundJobs } from '@/context/BackgroundJobsContext';
+import {
+  formatScheduledTimeIst,
+  useScheduledTasks,
+} from '@/context/ScheduledTasksContext';
+import {
+  AppNotificationPermission,
+  getNotificationPermissionState,
+  requestAppNotifications,
+} from '@/lib/notifications';
 import { useToast } from '@/context/ToastContext';
 import { ApnaNilAvatar } from './ApnaNilAvatar';
 import { MathMarkdown } from './MathMarkdown';
@@ -109,6 +121,11 @@ interface ChatMessageBubbleProps {
   onSendPrompt: (text: string) => void;
   onTraceCode?: (codeText: string, label?: string) => void;
   onToast: (msg: string) => void;
+  scheduledTask?: ScheduledTask;
+  notifPermission?: AppNotificationPermission;
+  onEnableNotifications?: () => void;
+  onCancelScheduledTask?: (taskId: string) => void;
+  onOpenScheduledTask?: (task: ScheduledTask) => void;
 }
 
 const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
@@ -133,6 +150,11 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
     onSendPrompt,
     onTraceCode,
     onToast,
+    scheduledTask,
+    notifPermission = 'default',
+    onEnableNotifications,
+    onCancelScheduledTask,
+    onOpenScheduledTask,
   }) => {
     if (msg.role === 'user') {
       const bubbleImgs =
@@ -284,6 +306,62 @@ const ChatMessageBubble = React.memo<ChatMessageBubbleProps>(
               />
             </div>
           )}
+
+          {(msg.scheduledTaskSpec || scheduledTask) && (() => {
+            const spec = scheduledTask || msg.scheduledTaskSpec!;
+            const isCompleted = scheduledTask?.status === 'completed';
+            const isCancelled = Boolean(msg.scheduledTaskId && !scheduledTask);
+            const timeLabel = formatScheduledTimeIst(spec.scheduledFor);
+            return (
+              <div className="rounded-[18px] glass-pill px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <CalendarClock className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#2997FF] shrink-0" />
+                  <span className="text-[12px] font-bold text-[#0E0E12] dark:text-[#F5F5F7] truncate">
+                    {isCancelled
+                      ? `Cancelled · ${spec.title}`
+                      : isCompleted
+                        ? `Ready ✓ · ${spec.title}`
+                        : `Scheduled ✓ · ${spec.title} · ${timeLabel} IST`}
+                  </span>
+                </div>
+
+                {!isCancelled && (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isCompleted && scheduledTask && onOpenScheduledTask && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenScheduledTask(scheduledTask)}
+                        className="h-7 px-2.5 rounded-full bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[11px] font-bold ui-press"
+                      >
+                        Open →
+                      </button>
+                    )}
+
+                    {notifPermission === 'default' && onEnableNotifications && (
+                      <button
+                        type="button"
+                        onClick={onEnableNotifications}
+                        className="h-7 px-2.5 rounded-full glass-inset text-[11px] font-semibold text-[#2563EB] dark:text-[#2997FF] inline-flex items-center gap-1 ui-press"
+                      >
+                        <Bell className="w-3 h-3" />
+                        Enable Notifications
+                      </button>
+                    )}
+
+                    {!isCompleted && scheduledTask && onCancelScheduledTask && (
+                      <button
+                        type="button"
+                        onClick={() => onCancelScheduledTask(scheduledTask.id)}
+                        className="h-7 px-2.5 rounded-full glass-inset text-[11px] font-semibold text-rose-600 dark:text-rose-300 ui-press"
+                      >
+                        Cancel
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-black/[0.05] dark:border-white/[0.08] min-h-[42px]">
             <button
@@ -504,6 +582,25 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
   const [modeSheetOpen, setModeSheetOpen] = useState(false);
   const [localErrorMsg, setLocalErrorMsg] = useState<string | null>(null);
   const { showToast: pushGlobalToast } = useToast();
+  const {
+    tasks: scheduledTasks,
+    openTaskReader,
+    removeScheduledTask,
+  } = useScheduledTasks();
+  const [notifPermission, setNotifPermission] =
+    useState<AppNotificationPermission>('default');
+  useEffect(() => {
+    setNotifPermission(getNotificationPermissionState());
+  }, []);
+  const handleEnableNotifications = useCallback(async () => {
+    const res = await requestAppNotifications();
+    setNotifPermission(res);
+    if (res === 'granted') {
+      pushGlobalToast('Notifications enabled for scheduled tasks', 'success');
+    } else if (res === 'denied') {
+      pushGlobalToast('Notifications blocked — allow in browser settings', 'info');
+    }
+  }, [pushGlobalToast]);
   const [activeReturnTarget, setActiveReturnTarget] =
     useState<AiReturnTarget | null>(null);
   const [expandedThinkingIds, setExpandedThinkingIds] = useState<
@@ -1077,7 +1174,19 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                 onGenerateTopicTest={onGenerateTopicTest}
                 onSendPrompt={sendMessage}
                 onTraceCode={handleOpenTraceCode}
-                onToast={showToast}
+                onToast={pushGlobalToast}
+                scheduledTask={
+                  msg.scheduledTaskId
+                    ? scheduledTasks.find((t) => t.id === msg.scheduledTaskId)
+                    : undefined
+                }
+                notifPermission={notifPermission}
+                onEnableNotifications={() => void handleEnableNotifications()}
+                onCancelScheduledTask={(id) => {
+                  void removeScheduledTask(id);
+                  pushGlobalToast('Scheduled task cancelled', 'info');
+                }}
+                onOpenScheduledTask={openTaskReader}
               />
             );
           })

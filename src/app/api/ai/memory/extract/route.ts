@@ -4,7 +4,7 @@ import {
   loadAiMemoryServer,
   mergeAndSaveAiMemory,
 } from '@/lib/aiMemoryContext';
-import { getAdminAuth, isAdminConfigured } from '@/lib/firebaseAdmin';
+import { getAdminAuth, getAdminDb, isAdminConfigured } from '@/lib/firebaseAdmin';
 import { sanitizeAndParseJson } from '@/lib/jsonRepair';
 import { callSubqChatCompletion, hasSubqApiKey } from '@/lib/subqClient';
 
@@ -30,14 +30,15 @@ interface RawExtractedMemory {
 }
 
 const TRIVIAL_GREETING_RE =
-  /^(hi+|hello+|hey+|hii+|ok+|okay+|k|thanks+|thank\s*you|thx|cool|nice|great|sure|yes|no|bye+)\W*$/i;
+  /^(hi+|hello+|hey+|hii+|yo+|sup|ok+|okay+|k|thanks+|thank\s*you|thx|cool|nice|great|sure|yes|no|bye+|how\s+are\s+you\??)\W*$/i;
+const SUBSTANTIVE_HINT_RE =
+  /\b(gate|os|dbms|cn|coa|toc|algo|ds|dp|sql|tcp|c\b|math|test|note|pyq|schedule|remind|tomorrow|today|am|pm|weak|rank|syllabus|compiler|digital|paging|cache|deadlock|mock|trap|explain|solve|prove)\b/i;
 
 function isTrivialTurn(userText: string, assistantContent: string): boolean {
   const clean = userText.trim();
-  if (clean.length < 6 && assistantContent.trim().length < 180) return true;
-  if (TRIVIAL_GREETING_RE.test(clean) && assistantContent.trim().length < 220) {
-    return true;
-  }
+  if (TRIVIAL_GREETING_RE.test(clean)) return true;
+  if (clean.length < 15 && !SUBSTANTIVE_HINT_RE.test(clean)) return true;
+  if (clean.length < 8 && assistantContent.trim().length < 220) return true;
   return false;
 }
 
@@ -189,6 +190,9 @@ Assistant reply summary: ${assistantContent.slice(0, 900)}`;
     }
 
     const today = new Date().toISOString().slice(0, 10);
+    const cleanSummary = String(
+      extracted.sessionSummary || `Covered ${userText.slice(0, 80)}`
+    ).slice(0, 160);
     const updatedDoc = await mergeAndSaveAiMemory(uid, {
       newFacts: Array.isArray(extracted.newFacts) ? extracted.newFacts : [],
       studyGoal: extracted.studyGoal,
@@ -196,13 +200,28 @@ Assistant reply summary: ${assistantContent.slice(0, 900)}`;
         chatId,
         date: today,
         topic: String(extracted.sessionTopic || body.threadTitle || userText.slice(0, 35)).slice(0, 50),
-        summary: String(extracted.sessionSummary || `Covered ${userText.slice(0, 80)}`).slice(0, 160),
+        summary: cleanSummary,
         unresolvedDoubt: extracted.unresolvedDoubt
           ? String(extracted.unresolvedDoubt).slice(0, 80)
           : undefined,
         updatedAt: new Date().toISOString(),
       },
     });
+
+    if (uid && uid !== 'local-dev' && isAdminConfigured()) {
+      await getAdminDb()
+        .doc(`users/${uid}/chats/${chatId}`)
+        .set(
+          {
+            summary: cleanSummary,
+            updatedAt: new Date().toISOString(),
+          },
+          { merge: true }
+        )
+        .catch(() => undefined);
+    }
+
+    invalidateStudentMemoryCache(uid);
 
     return NextResponse.json({
       ok: true,

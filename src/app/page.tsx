@@ -20,6 +20,7 @@ import {
   generateAiRequestId,
 } from '@/lib/questionFormat';
 import { useBackgroundJobs } from '@/context/BackgroundJobsContext';
+import { useScheduledTasks } from '@/context/ScheduledTasksContext';
 import { ApnaNilLogo } from '@/components/ApnaNilLogo';
 import { LoginView } from '@/components/LoginView';
 import { NavigationShell } from '@/components/NavigationShell';
@@ -47,8 +48,13 @@ import {
   QuickGuideTarget,
 } from '@/components/QuickGuideSheet';
 import { GlobalActivityBar } from '@/components/GlobalActivityBar';
+import { ScheduledTaskReaderSheet } from '@/components/ScheduledTaskReaderSheet';
 
 export default function ApnaNilPage() {
+  const {
+    activeReaderTask,
+    closeTaskReader,
+  } = useScheduledTasks();
   const {
     firebaseUser,
     authLoading,
@@ -79,6 +85,7 @@ export default function ApnaNilPage() {
     bookmarkQuestion,
     startTestGenerationJob,
     startPreloadedTest,
+    openGeneratedTestNow,
     resumeInProgressAttempt,
     saveInProgressExam,
     submitExamAttempt,
@@ -783,6 +790,25 @@ export default function ApnaNilPage() {
           }
           setActiveTab(target.tab);
         }}
+      />
+
+      <ScheduledTaskReaderSheet
+        task={activeReaderTask}
+        onClose={closeTaskReader}
+        onAskInAi={(prompt) => {
+          setPendingAiPrompt(prompt);
+          setActiveTab('ai');
+        }}
+        onOpenTest={(tid) => {
+          const found = tests.find((t) => t.id === tid);
+          if (found?.status === 'completed') {
+            setReviewQuestionIndex(0);
+            setReviewTestId(tid);
+          } else {
+            openGeneratedTestNow(tid);
+          }
+        }}
+        onOpenVaultNotes={() => setActiveTab('vault')}
       />
     </div>
   );

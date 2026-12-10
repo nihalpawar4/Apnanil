@@ -24,6 +24,7 @@ import {
   PyqSolution,
   Question,
   SavedNote,
+  ScheduledTask,
   SlotSpec,
   SubqReasoningEffort,
   TestAttempt,
@@ -56,6 +57,7 @@ import {
   loadSyllabusMastery,
   loadTests,
   loadTraps,
+  NOTES_UPDATED_EVENT,
   persistChatTurn,
   recordUserActivity,
   removeDuplicateQuestionsFromBank,
@@ -67,6 +69,7 @@ import {
   savePyqMutation,
   savePyqSolution,
   saveQuestionsToBank,
+  saveScheduledTask,
   saveTestRecord,
   saveTrapsBatch,
   subscribeFirestoreIssues,
@@ -74,11 +77,14 @@ import {
   toggleBookmarkQuestionInBank,
   updateSubtopicStage,
 } from '@/lib/storageService';
+import { sendAppNotification } from '@/lib/notifications';
+import { invalidateServerMemoryCacheClient } from '@/lib/aiMemoryClient';
 import {
   buildTrapFromNote,
   evaluateTrapsFromAttempt,
 } from '@/lib/trapTracker';
 import {
+  ParsedStructuredAi,
   parseStructuredAiOutput,
   stripUnwantedBracketMarkers,
 } from '@/lib/aiTags';
@@ -970,6 +976,21 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
               resultId: testId,
               targetTab: 'tests',
             });
+            if (typeof document !== 'undefined' && (document.hidden || examTestIdRef.current !== testId)) {
+              void sendAppNotification({
+                title: `ApnaNil · ${config.title} Ready`,
+                body: `${finalQuestions.length} GATE questions generated — Tap to start test.`,
+                tag: `test-${testId}`,
+                url: '/?tab=tests',
+              });
+            }
+          } else if (typeof document !== 'undefined' && document.hidden) {
+            void sendAppNotification({
+              title: `ApnaNil · ${config.title} Ready`,
+              body: `All ${finalQuestions.length} questions generated.`,
+              tag: `test-${testId}`,
+              url: '/?tab=tests',
+            });
           }
         } else if (!recordedFailureMsg) {
           await upsertJob({
@@ -1219,15 +1240,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let sseBuf = '';
-        let finalParsed: {
-          content?: string;
-          trapAlert?: string;
-          formulaBlock?: string;
-          shortcutLabel?: string;
-          syllabusTag?: string;
-          revisionNote?: string;
-          mermaidCode?: string;
-        } | null = null;
+        let finalParsed: Partial<ParsedStructuredAi> | null = null;
 
         const commitStreamFlush = () => {
           flushTimer = null;
@@ -1322,6 +1335,22 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
         const cleanedContent = stripUnwantedBracketMarkers(
           finalParsed?.content || fallbackParsed.content || rawStream || 'Response ready.'
         );
+        let scheduledTaskId: string | undefined;
+        const extractedTaskSpec =
+          finalParsed?.scheduledTask || fallbackParsed.scheduledTask;
+        if (extractedTaskSpec && !wasAborted) {
+          scheduledTaskId = `sched-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          const newTask: ScheduledTask = {
+            ...extractedTaskSpec,
+            id: scheduledTaskId,
+            status: 'pending',
+            createdAt: new Date().toISOString(),
+            notified: false,
+          };
+          await saveScheduledTask(newTask, uidRef.current);
+          void invalidateServerMemoryCacheClient();
+        }
+
         const botMsg: ChatMessage = {
           id: params.replaceAssistantId || `a-${Date.now()}`,
           role: 'assistant',
@@ -1337,6 +1366,8 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
           revisionNote: finalParsed?.revisionNote || fallbackParsed.revisionNote,
           mermaidCode: finalParsed?.mermaidCode || fallbackParsed.mermaidCode,
           skillName: params.activeSkill?.name,
+          scheduledTaskId,
+          scheduledTaskSpec: extractedTaskSpec,
           createdAt: new Date().toISOString(),
         };
 
@@ -1619,9 +1650,19 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
       }
     });
 
+    const onNotesUpdated = () => {
+      if (active) {
+        void loadNotes(currentUid).then((freshNotes) => {
+          if (active) setNotes(freshNotes);
+        });
+      }
+    };
+    window.addEventListener(NOTES_UPDATED_EVENT, onNotesUpdated);
+
     return () => {
       active = false;
       unsubTests();
+      window.removeEventListener(NOTES_UPDATED_EVENT, onNotesUpdated);
     };
   }, [firebaseUser, startPyqEvaluationJob, startTestGenerationJob, upsertJob]);
 

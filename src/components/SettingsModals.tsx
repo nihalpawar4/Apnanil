@@ -2,8 +2,14 @@
 
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, SlidersHorizontal, Plus, LogOut, Settings, Image as ImageIcon, Cloud, HardDrive, Smartphone, Trash2, AlertTriangle, Loader2, Zap, CheckCircle2, Brain, ChevronRight, Sun, Moon, Monitor } from 'lucide-react';
+import { X, SlidersHorizontal, Plus, LogOut, Settings, Image as ImageIcon, Cloud, HardDrive, Smartphone, Trash2, AlertTriangle, Loader2, Zap, CheckCircle2, Brain, ChevronRight, Sun, Moon, Monitor, Bell } from 'lucide-react';
 import { ThemePreference, useTheme } from '@/context/ThemeContext';
+import {
+  AppNotificationPermission,
+  getNotificationPermissionState,
+  requestAppNotifications,
+  sendAppNotification,
+} from '@/lib/notifications';
 import { AISkill, SkillColorTone, UserProfile } from '@/types';
 import {
   CloudSyncStatus,
@@ -69,6 +75,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [resetting, setResetting] = useState(false);
   const [memorySheetOpen, setMemorySheetOpen] = useState(false);
   const [memoryCount, setMemoryCount] = useState(0);
+  const [notifPerm, setNotifPerm] = useState<AppNotificationPermission>('default');
+  useEffect(() => {
+    if (open) {
+      setNotifPerm(getNotificationPermissionState());
+    }
+  }, [open]);
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>(() =>
     getCloudSyncStatus()
   );
@@ -439,6 +451,81 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <ChevronRight className="w-4 h-4 text-[#84889C]" />
                 </span>
               </button>
+
+              {/* Notifications Toggle Row */}
+              <div className="rounded-[20px] glass-inset p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Bell className="w-4 h-4 text-[#2563EB] dark:text-[#2997FF] shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-[12.5px] font-bold text-[#0E0E12] dark:text-[#F5F5F7]">
+                        Notifications
+                      </p>
+                      <p className="text-[11px] text-[#4E5468] dark:text-[#A1A1A6] truncate">
+                        Alerts for scheduled notes &amp; completed tests
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0 ${
+                      notifPerm === 'granted'
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                        : notifPerm === 'denied'
+                          ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                          : 'glass-pill text-[#4E5468] dark:text-[#A1A1A6]'
+                    }`}
+                  >
+                    {notifPerm === 'granted'
+                      ? 'Enabled'
+                      : notifPerm === 'denied'
+                        ? 'Blocked in Browser'
+                        : notifPerm === 'unsupported'
+                          ? 'Unsupported'
+                          : 'Off'}
+                  </span>
+                </div>
+
+                {notifPerm === 'default' && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const next = await requestAppNotifications();
+                      setNotifPerm(next);
+                      if (next === 'granted') {
+                        await sendAppNotification({
+                          title: 'ApnaNil Notifications Ready',
+                          body: 'You will be alerted when scheduled notes or tests finish.',
+                        });
+                      }
+                    }}
+                    className="w-full h-9 rounded-full bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] text-[12px] font-bold flex items-center justify-center gap-1.5 ui-press"
+                  >
+                    <Bell className="w-3.5 h-3.5" />
+                    Enable Notifications
+                  </button>
+                )}
+
+                {notifPerm === 'granted' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void sendAppNotification({
+                        title: 'ApnaNil Reminder Check',
+                        body: 'Notifications are active on this device.',
+                      })
+                    }
+                    className="w-full h-9 rounded-full glass-pill text-[12px] font-semibold text-[#2563EB] dark:text-[#2997FF] flex items-center justify-center gap-1.5 ui-press"
+                  >
+                    Send Test Notification
+                  </button>
+                )}
+
+                {notifPerm === 'denied' && (
+                  <p className="text-[11px] text-rose-700 dark:text-rose-300">
+                    Notifications are blocked by browser/OS settings. Allow site notifications in browser Site Settings to enable alerts.
+                  </p>
+                )}
+              </div>
 
               {/* Android App / Download APK Section */}
               <div className="rounded-[20px] bg-[#FAF9FE] border border-black/[0.04] p-3.5 space-y-2.5">

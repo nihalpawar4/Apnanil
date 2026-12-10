@@ -14,6 +14,7 @@ import {
   MasteryStage,
   Question,
   SavedNote,
+  ScheduledTask,
   TestAttempt,
 } from '@/types';
 
@@ -53,6 +54,49 @@ function emptyMemoryDoc(): AiMemoryDocument {
   };
 }
 
+export function formatLiveIstClockContext(nowDate = new Date()): {
+  readableIst: string;
+  todayIsoDate: string;
+  tomorrowIsoDate: string;
+} {
+  const readableIst = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    weekday: 'long',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  }).format(nowDate);
+
+  const dateFmt = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  const todayIsoDate = dateFmt.format(nowDate);
+  const tomorrowIsoDate = dateFmt.format(
+    new Date(nowDate.getTime() + 24 * 60 * 60 * 1000)
+  );
+  return { readableIst, todayIsoDate, tomorrowIsoDate };
+}
+
+function formatIstShort(iso?: string): string {
+  if (!iso) return 'Scheduled';
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return String(iso).slice(0, 16);
+  return new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  }).format(new Date(ms));
+}
+
 function toShortDate(iso?: string): string {
   if (!iso) return new Date().toISOString().slice(0, 10);
   const parsed = Date.parse(iso);
@@ -77,10 +121,18 @@ export function buildStudentMemorySnapshotFromRecords(params: {
   notes: SavedNote[];
   questionBank: Question[];
   syllabusDocs: Array<{ id: string; subtopics?: Record<string, MasteryStage> }>;
-  chats: Array<{ id: string; title?: string; subject?: string; lastMessagePreview?: string; updatedAt?: string }>;
+  chats: Array<{
+    id: string;
+    title?: string;
+    subject?: string;
+    lastMessagePreview?: string;
+    summary?: string;
+    updatedAt?: string;
+  }>;
   aiMemory: AiMemoryDocument;
   completedPyqs?: CompletedPyqRecord[];
   instinctSessions?: InstinctSessionRecord[];
+  scheduledTasks?: ScheduledTask[];
 }): StudentLiveMemorySnapshot {
   const profile = params.profileData || {};
   const completedTests = [...params.tests]
@@ -236,24 +288,42 @@ export function buildStudentMemorySnapshotFromRecords(params: {
     ? params.aiMemory.recentSessions.slice(0, MAX_SESSIONS)
     : [];
 
-  // If no structured session summaries yet, fall back cleanly to raw chat thread titles
-  const sessionLines: string[] =
-    recentSessions.length > 0
-      ? recentSessions.map(
-          (s) =>
-            `- [${s.date}] ${cleanLine(s.topic, 35)}: ${cleanLine(s.summary, 95)}${
-              s.unresolvedDoubt ? ` (Open doubt: ${cleanLine(s.unresolvedDoubt, 50)})` : ''
-            }`
-        )
-      : params.chats
-          .slice(0, 5)
-          .map(
-            (c) =>
-              `- [${toShortDate(c.updatedAt)}] ${cleanLine(c.title, 42)}: ${cleanLine(
-                c.lastMessagePreview,
-                85
-              )}`
-          );
+  // Merge recentSessions from aiMemory + chat thread summaries/previews for last 6 sessions
+  const sessionLines: string[] = [];
+  const seenChatIds = new Set<string>();
+  for (const s of recentSessions) {
+    if (sessionLines.length >= 6) break;
+    if (s.chatId) seenChatIds.add(s.chatId);
+    sessionLines.push(
+      `- [${s.date}] ${cleanLine(s.topic, 35)}: ${cleanLine(s.summary, 110)}${
+        s.unresolvedDoubt ? ` (Open doubt: ${cleanLine(s.unresolvedDoubt, 50)})` : ''
+      }`
+    );
+  }
+  const sortedChats = [...params.chats].sort(
+    (a, b) => Date.parse(b.updatedAt || '') - Date.parse(a.updatedAt || '')
+  );
+  for (const c of sortedChats) {
+    if (sessionLines.length >= 6) break;
+    if (seenChatIds.has(c.id)) continue;
+    const summaryText = cleanLine(c.summary || c.lastMessagePreview, 100);
+    if (!summaryText) continue;
+    sessionLines.push(
+      `- [${toShortDate(c.updatedAt)}] ${cleanLine(c.title, 42)}: ${summaryText}`
+    );
+  }
+
+  const allScheduledTasks = [...(params.scheduledTasks || [])].sort(
+    (a, b) => Date.parse(a.scheduledFor || '') - Date.parse(b.scheduledFor || '')
+  );
+  const activeOrRecentTasks = allScheduledTasks
+    .filter(
+      (t) =>
+        t.status === 'pending' ||
+        t.status === 'running' ||
+        t.status === 'completed'
+    )
+    .slice(0, 8);
 
   const lines: string[] = [];
   lines.push(
@@ -365,9 +435,26 @@ export function buildStudentMemorySnapshotFromRecords(params: {
     lines.push(`Active Study Goal: ${cleanLine(params.aiMemory.lastStudyGoal, 140)}`);
   }
 
+  if (activeOrRecentTasks.length > 0) {
+    lines.push(`Scheduled Tasks (${activeOrRecentTasks.length}):`);
+    for (const t of activeOrRecentTasks) {
+      const readyArtifact =
+        t.status === 'completed'
+          ? t.resultContent
+            ? ` | Ready notes excerpt: "${cleanLine(t.resultContent, 140)}"`
+            : t.resultTestId
+              ? ` | Test ready (id=${t.resultTestId})`
+              : ' | Ready'
+          : '';
+      lines.push(
+        `- [${t.status.toUpperCase()} @ ${formatIstShort(t.scheduledFor)} IST] ${cleanLine(t.title, 55)} (${t.taskType}, ${t.subject})${readyArtifact}`
+      );
+    }
+  }
+
   if (facts.length > 0) {
     lines.push(`Persistent Student Memory (${facts.length}):`);
-    facts.slice(0, 15).forEach((f) => lines.push(`- ${cleanLine(f, 120)}`));
+    facts.slice(0, 18).forEach((f) => lines.push(`- ${cleanLine(f, 125)}`));
   }
 
   if (sessionLines.length > 0) {
@@ -375,8 +462,8 @@ export function buildStudentMemorySnapshotFromRecords(params: {
     sessionLines.slice(0, 6).forEach((s) => lines.push(s));
   }
 
-  // Strictly bound prompt size <= ~650 tokens (~2,400 chars)
-  const formattedPromptBlock = lines.join('\n').slice(0, 2400);
+  // Keep snapshot compact & fast (~750-850 tokens) without truncating Scheduled Tasks / Memory
+  const formattedPromptBlock = lines.join('\n').slice(0, 3200);
   const savedTraps = mistakeItems.length;
   const hasAnyActivity =
     completedTests.length > 0 ||
@@ -386,6 +473,7 @@ export function buildStudentMemorySnapshotFromRecords(params: {
     completedPyqsList.length > 0 ||
     instinctSessionsList.length > 0 ||
     touchedSubtopics > 0 ||
+    activeOrRecentTasks.length > 0 ||
     sessionLines.length > 0;
 
   return {
@@ -502,21 +590,33 @@ export async function mergeAndSaveAiMemory(
 export async function buildLiveStudentContext(
   uid: string
 ): Promise<StudentLiveMemorySnapshot> {
+  const withLiveClock = (snap: StudentLiveMemorySnapshot): StudentLiveMemorySnapshot => {
+    const ist = formatLiveIstClockContext();
+    const clockLine = `Current Time: ${ist.readableIst} IST (Asia/Kolkata) | Today: ${ist.todayIsoDate} | Tomorrow: ${ist.tomorrowIsoDate}`;
+    return {
+      ...snap,
+      formattedPromptBlock: `${clockLine}\n${snap.formattedPromptBlock}`,
+    };
+  };
+
   if (!uid || !isAdminConfigured()) {
-    return buildStudentMemorySnapshotFromRecords({
-      profileData: null,
-      tests: [],
-      notes: [],
-      questionBank: [],
-      syllabusDocs: [],
-      chats: [],
-      aiMemory: emptyMemoryDoc(),
-    });
+    return withLiveClock(
+      buildStudentMemorySnapshotFromRecords({
+        profileData: null,
+        tests: [],
+        notes: [],
+        questionBank: [],
+        syllabusDocs: [],
+        chats: [],
+        aiMemory: emptyMemoryDoc(),
+        scheduledTasks: [],
+      })
+    );
   }
 
   const cached = memoryCache.get(uid);
   if (cached && cached.expiresAt > Date.now()) {
-    return cached.snapshot;
+    return withLiveClock(cached.snapshot);
   }
 
   const fetchPromise = (async (): Promise<StudentLiveMemorySnapshot> => {
@@ -531,6 +631,7 @@ export async function buildLiveStudentContext(
       chatsSnap,
       completedPyqsSnap,
       instinctSnap,
+      scheduledSnap,
     ] = await Promise.all([
       db.doc(`users/${uid}/profile/main`).get(),
       db.collection(`users/${uid}/tests`).get(),
@@ -541,6 +642,7 @@ export async function buildLiveStudentContext(
       db.collection(`users/${uid}/chats`).limit(12).get(),
       db.collection(`users/${uid}/completedPyqs`).get(),
       db.collection(`users/${uid}/instinctSessions`).get(),
+      db.collection(`users/${uid}/scheduled_tasks`).get(),
     ]);
 
     const profileData = profileSnap.exists
@@ -568,6 +670,7 @@ export async function buildLiveStudentContext(
         title?: string;
         subject?: string;
         lastMessagePreview?: string;
+        summary?: string;
         updatedAt?: string;
       }),
     }));
@@ -619,6 +722,40 @@ export async function buildLiveStudentContext(
       };
     });
 
+    const scheduledTasks: ScheduledTask[] = scheduledSnap.docs.map((d) => {
+      const data = d.data() as Partial<ScheduledTask>;
+      return {
+        id: String(data.id || d.id),
+        title: String(data.title || 'Scheduled GATE Task'),
+        taskType:
+          data.taskType === 'generate_test' || data.taskType === 'reminder'
+            ? data.taskType
+            : 'revision_notes',
+        subject: String(data.subject || 'GATE CSE'),
+        topic: String(data.topic || 'Revision'),
+        instructions: String(data.instructions || ''),
+        questionCount:
+          typeof data.questionCount === 'number' ? data.questionCount : undefined,
+        scheduledFor: String(data.scheduledFor || ''),
+        status:
+          data.status === 'running' ||
+          data.status === 'completed' ||
+          data.status === 'failed'
+            ? data.status
+            : 'pending',
+        resultContent:
+          typeof data.resultContent === 'string' ? data.resultContent : undefined,
+        resultTestId:
+          typeof data.resultTestId === 'string' ? data.resultTestId : undefined,
+        vaultItemId:
+          typeof data.vaultItemId === 'string' ? data.vaultItemId : undefined,
+        createdAt: String(data.createdAt || ''),
+        completedAt:
+          typeof data.completedAt === 'string' ? data.completedAt : undefined,
+        notified: Boolean(data.notified),
+      };
+    });
+
     const snapshot = buildStudentMemorySnapshotFromRecords({
       profileData,
       tests,
@@ -629,28 +766,32 @@ export async function buildLiveStudentContext(
       aiMemory,
       completedPyqs,
       instinctSessions,
+      scheduledTasks,
     });
 
     memoryCache.set(uid, {
       expiresAt: Date.now() + CACHE_TTL_MS,
       snapshot,
     });
-    return snapshot;
+    return withLiveClock(snapshot);
   })();
 
   const fallbackTimeout = new Promise<StudentLiveMemorySnapshot>((resolve) => {
     setTimeout(() => {
       resolve(
-        cached?.snapshot ||
-          buildStudentMemorySnapshotFromRecords({
-            profileData: null,
-            tests: [],
-            notes: [],
-            questionBank: [],
-            syllabusDocs: [],
-            chats: [],
-            aiMemory: emptyMemoryDoc(),
-          })
+        withLiveClock(
+          cached?.snapshot ||
+            buildStudentMemorySnapshotFromRecords({
+              profileData: null,
+              tests: [],
+              notes: [],
+              questionBank: [],
+              syllabusDocs: [],
+              chats: [],
+              aiMemory: emptyMemoryDoc(),
+              scheduledTasks: [],
+            })
+        )
       );
     }, FIRESTORE_TIMEOUT_MS);
   });
@@ -658,17 +799,18 @@ export async function buildLiveStudentContext(
   try {
     return await Promise.race([fetchPromise, fallbackTimeout]);
   } catch {
-    return (
+    return withLiveClock(
       cached?.snapshot ||
-      buildStudentMemorySnapshotFromRecords({
-        profileData: null,
-        tests: [],
-        notes: [],
-        questionBank: [],
-        syllabusDocs: [],
-        chats: [],
-        aiMemory: emptyMemoryDoc(),
-      })
+        buildStudentMemorySnapshotFromRecords({
+          profileData: null,
+          tests: [],
+          notes: [],
+          questionBank: [],
+          syllabusDocs: [],
+          chats: [],
+          aiMemory: emptyMemoryDoc(),
+          scheduledTasks: [],
+        })
     );
   }
 }

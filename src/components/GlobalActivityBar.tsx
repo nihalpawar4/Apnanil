@@ -247,7 +247,7 @@ export const GlobalActivityBar: React.FC<GlobalActivityBarProps> = ({
       const canStartNow =
         job.type === 'test_generation' &&
         Boolean(job.resultId) &&
-        job.completedCount >= Math.min(3, Math.max(1, job.totalCount));
+        job.completedCount >= 1;
 
       const title =
         job.type === 'ai_chat'

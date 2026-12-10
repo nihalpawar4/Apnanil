@@ -23,6 +23,14 @@ let cachedServerSeeds: ServerPyqSeedRecord[] | null = null;
 export const IITM_2027_CALC_PREFIX = `IIT Madras GATE CSE 2027 DNA: Prioritize deep analytical mechanisms over rote recall—C pointer/recursion/scoping traces, OS synchronization & VM math, COA cache/pipeline timing, formal TOC/Discrete proofs & counterexamples, multi-concept 2M NATs.
 Virtual Calculator (TCS iON) Rules: Keep intermediate fractions exact until final step (zero early rounding drift); when non-trivial logs/powers appear, show postfix button sequence (e.g. log2(x)=ln(x)/ln(2), x -> ln) and target decimal precision.`;
 
+export const GATE_CSE_2027_TEXTBOOKS_PREFIX = `Standard Authoritative Textbooks (IIT Madras GATE CSE 2027):
+- Algo & DS: CLRS (Cormen et al.), Horowitz & Sahni | C: K&R + ISO C99/C11
+- OS: Silberschatz/Galvin, Tanenbaum, OSTEP | DBMS: Silberschatz/Korth, Navathe, Ramakrishnan
+- COA & Digital: Patterson & Hennessy, Hamacher, Morris Mano
+- TOC & Compiler: Hopcroft/Motwani/Ullman, Peter Linz, Dragon Book (Aho et al.)
+- CN: Kurose & Ross, Forouzan, Tanenbaum | Discrete & Engg Math: Kenneth Rosen, Kreyszig, Sheldon Ross
+Exam Standards: Strictly obey IITM GATE CSE 2027 syllabus, GateOverflow consensus conventions, explicit 0- vs 1-based indexing clarity, and IEEE-754 / 2's-complement precision.`;
+
 function stripHtmlForSeed(html: string): string {
   return String(html || '')
     .replace(/<pre\b[^>]*>([\s\S]*?)<\/pre>/gi, (_, inner: string) => ` [code: ${inner.replace(/<[^>]+>/g, ' ')}] `)

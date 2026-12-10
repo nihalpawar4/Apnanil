@@ -41,15 +41,18 @@ export interface GenerateBatchBody {
 
 export interface RawAiQuestion {
   type?: string;
+  questionType?: string;
   subject?: string;
   secondarySubject?: string;
   topic?: string;
   marks?: number;
   question?: string;
+  questionText?: string;
   options?: string[];
   correctAnswer?: string | string[];
   natRange?: { min?: number; max?: number };
   explanation?: string;
+  solution?: string;
   wrongOptionReasons?: string | Record<string, string>;
   gateTrap?: string;
   shortcutFormula?: string;
@@ -95,7 +98,9 @@ export function normalizeAiQuestion(
   fallbackSecondary?: string,
   forcedMarks?: 1 | 2
 ): Question {
-  const rawType = String(raw.type || (eliteMode === 'nat_precision' ? 'NAT' : 'MCQ')).toUpperCase();
+  const rawType = String(
+    raw.questionType || raw.type || (eliteMode === 'nat_precision' ? 'NAT' : 'MCQ')
+  ).toUpperCase();
   let type: QuestionType =
     rawType === 'MSQ' || rawType === 'NAT' ? rawType : 'MCQ';
   if (eliteMode === 'nat_precision') type = 'NAT';
@@ -177,12 +182,12 @@ export function normalizeAiQuestion(
         : undefined,
     topic: raw.topic || fallbackTopic,
     marks,
-    question: String(raw.question || '').trim(),
+    question: String(raw.questionText || raw.question || '').trim(),
     options: cleanOptions,
     correctAnswer,
     natRange,
     explanation: String(
-      raw.explanation || 'Apply first-principles GATE CSE derivation cleanly.'
+      raw.solution || raw.explanation || 'Apply first-principles GATE CSE derivation cleanly.'
     ),
     wrongOptionReasons:
       raw.wrongOptionReasons ||

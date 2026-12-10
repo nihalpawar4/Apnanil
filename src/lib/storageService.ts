@@ -13,6 +13,7 @@ import {
   PyqSolution,
   Question,
   SavedNote,
+  ScheduledTask,
   SkillColorTone,
   TestAttempt,
   TrapRecord,
@@ -53,7 +54,11 @@ const KEYS = {
   INSTINCT_SESSIONS: 'apnanil_v2_instinct_sessions',
   JOBS: 'apnanil_v2_jobs',
   AI_MEMORY: 'apnanil_v2_ai_memory',
+  SCHEDULED_TASKS: 'apnanil_v2_scheduled_tasks',
 };
+
+export const SCHEDULED_TASKS_UPDATED_EVENT = 'apnanil:scheduled-tasks-updated';
+export const NOTES_UPDATED_EVENT = 'apnanil:notes-updated';
 
 export interface FirestoreSyncIssue {
   code: string;
@@ -979,6 +984,8 @@ export async function persistChatTurn(params: {
           if (m.skillName) payload.skillName = m.skillName.slice(0, 100);
           if (m.sourceLabel) payload.sourceLabel = m.sourceLabel.slice(0, 100);
           if (m.isAutoQuestion) payload.isAutoQuestion = true;
+          if (m.scheduledTaskId) payload.scheduledTaskId = m.scheduledTaskId;
+          if (m.scheduledTaskSpec) payload.scheduledTaskSpec = m.scheduledTaskSpec;
           if (m.imageDataUrl && m.imageDataUrl.length < 220000) {
             payload.imageDataUrl = m.imageDataUrl;
           }
@@ -1863,6 +1870,97 @@ export async function saveAiMemory(
 }
 
 /* -------------------------------------------------------------------------- */
+/* 9c. Scheduled Tasks (users/{uid}/scheduled_tasks)                          */
+/* -------------------------------------------------------------------------- */
+function emitScheduledTasksUpdated(tasks: ScheduledTask[]): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent(SCHEDULED_TASKS_UPDATED_EVENT, { detail: tasks })
+    );
+  }
+}
+
+export function emitNotesUpdated(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(NOTES_UPDATED_EVENT));
+  }
+}
+
+export async function loadScheduledTasks(
+  uid?: string
+): Promise<ScheduledTask[]> {
+  const local = safeReadLocal<ScheduledTask[]>(KEYS.SCHEDULED_TASKS, []);
+  const sortAsc = (arr: ScheduledTask[]) =>
+    [...arr].sort(
+      (a, b) => Date.parse(a.scheduledFor || '') - Date.parse(b.scheduledFor || '')
+    );
+
+  if (!uid || !uid.trim()) return sortAsc(local);
+
+  try {
+    const docs = await dbListCollection<ScheduledTask>(
+      `users/${uid}/scheduled_tasks`
+    );
+    if (docs === null) return sortAsc(local);
+    const normalized = sortAsc(
+      docs.map((d) => ({
+        ...d,
+        id: String(d.id || ''),
+        scheduledFor: toIsoString(d.scheduledFor),
+        createdAt: toIsoString(d.createdAt),
+        completedAt: d.completedAt ? toIsoString(d.completedAt) : undefined,
+        notified: Boolean(d.notified),
+      }))
+    );
+    safeWriteLocal(KEYS.SCHEDULED_TASKS, normalized);
+    return normalized;
+  } catch (err) {
+    reportFirestoreError(err, 'loadScheduledTasks');
+  }
+  return sortAsc(local);
+}
+
+export async function saveScheduledTask(
+  task: ScheduledTask,
+  uid?: string
+): Promise<ScheduledTask[]> {
+  const existing = safeReadLocal<ScheduledTask[]>(KEYS.SCHEDULED_TASKS, []);
+  const merged = [task, ...existing.filter((t) => t.id !== task.id)].sort(
+    (a, b) => Date.parse(a.scheduledFor || '') - Date.parse(b.scheduledFor || '')
+  );
+  safeWriteLocal(KEYS.SCHEDULED_TASKS, merged);
+  emitScheduledTasksUpdated(merged);
+
+  if (uid && uid.trim()) {
+    try {
+      await dbSetDoc(`users/${uid}/scheduled_tasks/${task.id}`, { ...task }, true);
+    } catch (err) {
+      reportFirestoreError(err, 'saveScheduledTask');
+    }
+  }
+  return merged;
+}
+
+export async function deleteScheduledTask(
+  taskId: string,
+  uid?: string
+): Promise<ScheduledTask[]> {
+  const existing = safeReadLocal<ScheduledTask[]>(KEYS.SCHEDULED_TASKS, []);
+  const next = existing.filter((t) => t.id !== taskId);
+  safeWriteLocal(KEYS.SCHEDULED_TASKS, next);
+  emitScheduledTasksUpdated(next);
+
+  if (uid && uid.trim()) {
+    try {
+      await dbDeleteDoc(`users/${uid}/scheduled_tasks/${taskId}`);
+    } catch (err) {
+      reportFirestoreError(err, 'deleteScheduledTask');
+    }
+  }
+  return next;
+}
+
+/* -------------------------------------------------------------------------- */
 /* 10. Reset All User Progress to Zero                                        */
 /* -------------------------------------------------------------------------- */
 export async function resetAllUserProgress(
@@ -1912,6 +2010,8 @@ export async function resetAllUserProgress(
   safeWriteLocal(KEYS.JOBS, []);
   safeWriteLocal(KEYS.CHATS, []);
   safeWriteLocal(KEYS.AI_MEMORY, emptyAiMemory());
+  safeWriteLocal(KEYS.SCHEDULED_TASKS, []);
+  emitScheduledTasksUpdated([]);
 
   if (uid && uid.trim()) {
     const collections = [
@@ -1929,6 +2029,7 @@ export async function resetAllUserProgress(
       'jobs',
       'chats',
       'aiMemory',
+      'scheduled_tasks',
     ];
     await Promise.all(
       collections.map(async (col) => {

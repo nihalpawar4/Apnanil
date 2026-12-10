@@ -329,23 +329,31 @@ export function buildTestBlueprint(config: TestConfig): SlotSpec[] {
 }
 
 /**
- * Splits deterministic slots into optimal stateless micro-batches:
- * - Batch size 1 for Elite modes (Hybrid Crossover, Counterexample, NAT Precision, Step-Lock)
- *   so Question 1 lands in ~4-10s across 5-8 parallel workers.
- * - Batch size 3 for Standard tests.
+ * Splits deterministic slots into 2-question parallel micro-workers across ALL modes:
+ * - 5Q -> [2, 2, 1] (3 concurrent workers, ~1 round-trip)
+ * - 10Q -> [2, 2, 2, 2, 2] (5 concurrent workers, ~1 round-trip)
+ * - 65Q -> 33 micro-workers rolling smoothly across our 6-worker concurrency pool
  */
 export function groupBlueprintIntoMicroBatches(
   slots: SlotSpec[],
-  eliteMode: EliteModeKind
+  _eliteMode?: EliteModeKind
 ): MicroBatchSpec[] {
-  const chunkSize = eliteMode === 'standard' ? 3 : 1;
+  const chunkSize = 2;
 
   const batches: MicroBatchSpec[] = [];
   for (let i = 0; i < slots.length; i += chunkSize) {
+    const chunk = slots.slice(i, i + chunkSize);
+    const workerTopicHint = chunk
+      .map(
+        (s) =>
+          `Slot#${s.slotNumber} (${s.subject}: ${s.topic} — ${s.angleHint.slice(0, 60)})`
+      )
+      .join(' | ');
     batches.push({
-      batchId: `wb-${batches.length + 1}-${slots[i].slotNumber}`,
+      batchId: `wb-${batches.length + 1}-${chunk[0].slotNumber}`,
       batchIndex: batches.length,
-      slots: slots.slice(i, i + chunkSize),
+      workerTopicHint,
+      slots: chunk,
     });
   }
   return batches;

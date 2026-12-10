@@ -16,7 +16,6 @@ import {
   callSubqChatCompletion,
   hasSubqApiKey,
   humanizeSubqError,
-  SubqJsonSchemaFormat,
 } from '@/lib/subqClient';
 import {
   EliteModeKind,
@@ -35,262 +34,22 @@ interface GenerateMicroBatchRequest {
   difficulty?: TestDifficulty;
   avoidStems?: string[];
   customTopic?: string;
+  workerTopicHint?: string;
 }
 
 /**
- * Ultra-lean cacheable system prompt (< 140 tokens) shared byte-for-byte across
- * all parallel workers so subq-savant-1.4 finishes low-effort reasoning fast.
+ * Ultra-lean cacheable system prompt shared byte-for-byte across parallel
+ * 2-question micro-workers so subq-savant-1.4 finishes low-effort reasoning fast.
+ * Computes "solution" BEFORE "correctAnswer" so speed never harms key accuracy.
  */
 const STATIC_BATCH_SYSTEM_PROMPT = `IIT Madras GATE CSE 2027 Examiner. Generate unique, authentic analytical GATE questions matching the slot specs.
 ${IITM_2027_CALC_PREFIX}
 Rules:
-1. Never repeat avoided stems or trivial definitions; ensure IIT/Oxford 2-mark rigor inside GATE CSE 2027 syllabus.
+1. Never repeat avoided stems or trivial definitions; enforce strict IIT Madras 2027 syllabus & standard textbook rigor.
 2. Math MUST use KaTeX ($...$ / $$...$$); code MUST use fenced blocks; escape JSON backslashes ("\\\\frac", "\\\\Sigma").
 3. MCQ/MSQ: 4 distinct options, correctAnswer "A"|"B"|"C"|"D" or "A, C". NAT: options=[], correctAnswer="number".
-4. Keep "explanation" crisp (2–3 steps), plus 1-line "gateTrap" and "shortcutFormula". Return valid JSON only.`;
-
-/**
- * Strict, flat SubQ json_schema:
- * Uses ONLY object, array, string, number, integer, enum (strings only).
- * Every object sets additionalProperties: false and lists every key in required.
- */
-function buildStrictBatchJsonSchema(
-  eliteMode: EliteModeKind
-): SubqJsonSchemaFormat {
-  const baseProps: Record<string, unknown> = {
-    type: { type: 'string', enum: ['MCQ', 'MSQ', 'NAT'] },
-    subject: { type: 'string' },
-    topic: { type: 'string' },
-    marks: { type: 'integer' },
-    question: { type: 'string' },
-    options: { type: 'array', items: { type: 'string' } },
-    correctAnswer: { type: 'string' },
-    wrongOptionReasons: { type: 'string' },
-    explanation: { type: 'string' },
-    gateTrap: { type: 'string' },
-    shortcutFormula: { type: 'string' },
-  };
-
-  if (eliteMode === 'hybrid_crossover') {
-    const props = {
-      ...baseProps,
-      secondarySubject: { type: 'string' },
-      twistNote: { type: 'string' },
-    };
-    return {
-      type: 'json_schema',
-      json_schema: {
-        name: 'gate_hybrid_batch',
-        strict: true,
-        schema: {
-          type: 'object',
-          additionalProperties: false,
-          required: ['questions'],
-          properties: {
-            questions: {
-              type: 'array',
-              items: {
-                type: 'object',
-                additionalProperties: false,
-                required: Object.keys(props),
-                properties: props,
-              },
-            },
-          },
-        },
-      },
-    };
-  }
-
-  if (eliteMode === 'counterexample') {
-    const props = {
-      type: { type: 'string', enum: ['MCQ', 'MSQ'] },
-      subject: { type: 'string' },
-      topic: { type: 'string' },
-      marks: { type: 'integer' },
-      question: { type: 'string' },
-      options: { type: 'array', items: { type: 'string' } },
-      correctAnswer: { type: 'string' },
-      claimStatement: { type: 'string' },
-      normalInputsPass: { type: 'string' },
-      counterexampleTrace: { type: 'string' },
-      acceptedCounterexamples: { type: 'array', items: { type: 'string' } },
-      msqImmunityRule: { type: 'string' },
-      explanation: { type: 'string' },
-      gateTrap: { type: 'string' },
-      shortcutFormula: { type: 'string' },
-    };
-    return {
-      type: 'json_schema',
-      json_schema: {
-        name: 'gate_counterexample_batch',
-        strict: true,
-        schema: {
-          type: 'object',
-          additionalProperties: false,
-          required: ['questions'],
-          properties: {
-            questions: {
-              type: 'array',
-              items: {
-                type: 'object',
-                additionalProperties: false,
-                required: Object.keys(props),
-                properties: props,
-              },
-            },
-          },
-        },
-      },
-    };
-  }
-
-  if (eliteMode === 'nat_precision') {
-    const props = {
-      type: { type: 'string', enum: ['NAT'] },
-      subject: { type: 'string' },
-      topic: { type: 'string' },
-      marks: { type: 'integer' },
-      question: { type: 'string' },
-      options: { type: 'array', items: { type: 'string' } },
-      correctAnswer: { type: 'string' },
-      natRange: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['min', 'max'],
-        properties: {
-          min: { type: 'number' },
-          max: { type: 'number' },
-        },
-      },
-      commonWrongTraps: {
-        type: 'array',
-        items: {
-          type: 'object',
-          additionalProperties: false,
-          required: ['wrongValue', 'tolerance', 'diagnosis'],
-          properties: {
-            wrongValue: { type: 'number' },
-            tolerance: { type: 'number' },
-            diagnosis: { type: 'string' },
-          },
-        },
-      },
-      explanation: { type: 'string' },
-      gateTrap: { type: 'string' },
-      shortcutFormula: { type: 'string' },
-    };
-    return {
-      type: 'json_schema',
-      json_schema: {
-        name: 'gate_nat_precision_batch',
-        strict: true,
-        schema: {
-          type: 'object',
-          additionalProperties: false,
-          required: ['questions'],
-          properties: {
-            questions: {
-              type: 'array',
-              items: {
-                type: 'object',
-                additionalProperties: false,
-                required: Object.keys(props),
-                properties: props,
-              },
-            },
-          },
-        },
-      },
-    };
-  }
-
-  if (eliteMode === 'step_lock') {
-    const props = {
-      type: { type: 'string', enum: ['MCQ', 'NAT'] },
-      subject: { type: 'string' },
-      topic: { type: 'string' },
-      marks: { type: 'integer' },
-      question: { type: 'string' },
-      options: { type: 'array', items: { type: 'string' } },
-      correctAnswer: { type: 'string' },
-      codeOrScenario: { type: 'string' },
-      checkpoints: {
-        type: 'array',
-        items: {
-          type: 'object',
-          additionalProperties: false,
-          required: [
-            'stepNumber',
-            'prompt',
-            'expectedAnswer',
-            'options',
-            'catchBugMessage',
-            'stateSummaryAfterStep',
-          ],
-          properties: {
-            stepNumber: { type: 'integer' },
-            prompt: { type: 'string' },
-            expectedAnswer: { type: 'string' },
-            options: { type: 'array', items: { type: 'string' } },
-            catchBugMessage: { type: 'string' },
-            stateSummaryAfterStep: { type: 'string' },
-          },
-        },
-      },
-      explanation: { type: 'string' },
-      gateTrap: { type: 'string' },
-      shortcutFormula: { type: 'string' },
-    };
-    return {
-      type: 'json_schema',
-      json_schema: {
-        name: 'gate_step_lock_batch',
-        strict: true,
-        schema: {
-          type: 'object',
-          additionalProperties: false,
-          required: ['questions'],
-          properties: {
-            questions: {
-              type: 'array',
-              items: {
-                type: 'object',
-                additionalProperties: false,
-                required: Object.keys(props),
-                properties: props,
-              },
-            },
-          },
-        },
-      },
-    };
-  }
-
-  return {
-    type: 'json_schema',
-    json_schema: {
-      name: 'gate_standard_batch',
-      strict: true,
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['questions'],
-        properties: {
-          questions: {
-            type: 'array',
-            items: {
-              type: 'object',
-              additionalProperties: false,
-              required: Object.keys(baseProps),
-              properties: baseProps,
-            },
-          },
-        },
-      },
-    },
-  };
-}
+4. Compute crisp 3-5 line "solution" BEFORE locking "correctAnswer" in each object, plus 1-line "gateTrap".
+5. Return ONLY valid JSON object {"questions":[{ "questionText", "questionType", "marks", "subject", "topic", "options", "solution", "correctAnswer", "gateTrap", ...extraModeFields }]} with no markdown outside JSON.`;
 
 function buildCompactModeDirective(
   eliteMode: EliteModeKind,
@@ -416,41 +175,47 @@ export async function POST(req: NextRequest) {
         ? `\nPYQ Anchor (${seeds[0].year} ${seeds[0].subject}): ${seeds[0].excerpt.slice(0, 140)}`
         : '';
 
-    const jsonSchemaSpec = buildStrictBatchJsonSchema(eliteMode);
     const slotLines = rawSlots
-      .map(
-        (slot, idx) =>
-          `${idx + 1}. Slot#${slot.slotNumber}(${slot.section}) type=${slot.type} marks=${slot.marks} sub="${slot.subject}"${slot.secondarySubject ? ` x "${slot.secondarySubject}"` : ''} topic="${slot.topic}" angle="${slot.angleHint}"${slot.trapSummary ? ` targetTrap="${slot.trapSummary.slice(0, 120)}"` : ''}${slot.trapQuestionExcerpt ? ` doNotCopyOldQuestion="${slot.trapQuestionExcerpt.slice(0, 140)}"` : ''}`
-      )
+      .map((s, idx) => {
+        const pair = s.secondarySubject
+          ? `${s.subject} x ${s.secondarySubject}`
+          : s.subject;
+        const trap = s.trapSummary
+          ? ` | Trap: ${s.trapSummary.slice(0, 100)}`
+          : '';
+        return `${idx + 1}. [${s.type} | ${s.marks}M | ${pair} | ${s.topic}] Angle: ${s.angleHint}${trap}`;
+      })
       .join('\n');
 
+    const compactAvoid = usedStems
+      .filter((s) => s.trim().length > 10)
+      .slice(-8)
+      .map((s) => s.replace(/\s+/g, ' ').trim().slice(0, 95));
     const avoidBlock =
-      usedStems.length > 0
-        ? `\nAvoid repeating: ${usedStems
-            .slice(-8)
-            .map((s) => `"${s.slice(0, 65)}"`)
-            .join('; ')}`
+      compactAvoid.length > 0
+        ? `\nAvoid repeating stems/numbers from:\n- ${compactAvoid.join('\n- ')}`
         : '';
 
     const customLine = body.customTopic?.trim()
       ? `\nFocus: ${body.customTopic.trim()}`
       : '';
+    const workerHintLine = body.workerTopicHint?.trim()
+      ? `\nAssigned Worker Angles (keep strictly disjoint): ${body.workerTopicHint.trim().slice(0, 220)}`
+      : '';
 
     const userPrompt = `${buildCompactModeDirective(eliteMode, body.crossoverTier)}
-Level: ${describeDifficulty(difficulty)}${customLine}${seedLine}
-Generate ${rawSlots.length} Q(s) in "questions":
+Level: ${describeDifficulty(difficulty)}${customLine}${workerHintLine}${seedLine}
+Generate ${rawSlots.length} Q(s) in "questions" (each JSON object ordered: questionText, questionType, marks, subject, topic, options, solution, correctAnswer, gateTrap):
 ${slotLines}${avoidBlock}`;
 
+    // Always pin reasoning_effort='low', omit response_format/json_schema, and enforce 38s stall timeout
     const subqRes = await callSubqChatCompletion({
       systemPrompt: STATIC_BATCH_SYSTEM_PROMPT,
       userPrompt,
       reasoningEffort: 'low',
-      responseFormat: jsonSchemaSpec,
-      timeoutMs: 45000,
+      timeoutMs: 38000,
       stream: true,
       signal: req.signal,
-      rawJsonInstruction:
-        'Return strictly valid JSON {"questions":[...]} matching the exact slot keys. Escape backslashes as \\\\.',
     });
 
     if (req.signal?.aborted || subqRes.status === 499) {
@@ -477,7 +242,7 @@ ${slotLines}${avoidBlock}`;
 
     for (const item of parsed) {
       if (accepted.length >= rawSlots.length) break;
-      const stem = String(item.question || '').trim();
+      const stem = String(item.questionText || item.question || '').trim();
       if (!stem || stem.length < 15) continue;
       if (isDuplicateQuestionStem(stem, usedStems, 0.65)) continue;
 
@@ -486,7 +251,11 @@ ${slotLines}${avoidBlock}`;
       const normalized = normalizeAiQuestion(
         {
           ...item,
-          type: slot.eliteMode === 'nat_precision' ? 'NAT' : item.type || slot.type,
+          question: stem,
+          type:
+            slot.eliteMode === 'nat_precision'
+              ? 'NAT'
+              : item.questionType || item.type || slot.type,
           marks: slot.marks,
           subject: item.subject || slot.subject,
           secondarySubject: slot.secondarySubject || item.secondarySubject,
