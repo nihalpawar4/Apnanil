@@ -3,6 +3,6 @@
       "target": {
         "namespace": "android_app",
         "package_name": "app.vercel.apnanil.twa",
-        "sha256_cert_fingerprints": ["5E:25:00:D9:73:7B:A2:DB:25:78:7D:5B:A4:8F:E9:63:10:2E:F1:8A:10:F5:36:69:9F:DE:A1:89:DF:B5:44:E2"]
+        "sha256_cert_fingerprints": ["77:03:D9:BB:BB:77:C3:3E:96:70:84:71:0E:AA:8E:AF:AE:FE:80:6C:0C:49:9E:DC:49:19:2B:A7:5A:E2:39:B5"]
       }
     }]
