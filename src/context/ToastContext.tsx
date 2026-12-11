@@ -65,18 +65,18 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({
         <div
           role="status"
           aria-live="polite"
-          className="fixed left-1/2 -translate-x-1/2 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 z-[70] px-4 pointer-events-none max-w-[calc(100vw-2rem)]"
+          className="fixed inset-x-0 bottom-[calc(5.2rem+env(safe-area-inset-bottom))] md:bottom-6 z-[85] flex justify-center px-4 pointer-events-none"
         >
           <div
             key={toast.id}
-            className="ui-sheet-panel pointer-events-auto rounded-full bg-[#0E0E12] dark:bg-[#F4F5FA] text-white dark:text-[#08080C] border border-black/[0.08] dark:border-white/[0.12] px-4 py-2 text-[12.5px] font-semibold shadow-floating flex items-center gap-2 max-w-full"
+            className="ui-sheet-panel pointer-events-auto w-fit max-w-[min(390px,calc(100vw-24px))] mx-auto rounded-full bg-[#1C1C1E]/92 dark:bg-[#1C1C1E]/95 text-white border border-black/[0.08] dark:border-white/[0.12] backdrop-blur-xl px-4 py-2 text-[13px] font-medium shadow-floating flex items-center gap-2 min-w-0"
           >
             {toast.variant === 'error' ? (
-              <AlertCircle className="w-4 h-4 text-rose-400 dark:text-rose-600 shrink-0" />
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
             ) : toast.variant === 'info' ? (
-              <Info className="w-4 h-4 text-indigo-300 dark:text-indigo-600 shrink-0" />
+              <Info className="w-4 h-4 text-[#60A5FA] shrink-0" />
             ) : (
-              <CheckCircle2 className="w-4 h-4 text-[#86EFAC] dark:text-[#177A48] shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
             )}
             <span className="truncate">{toast.message}</span>
           </div>

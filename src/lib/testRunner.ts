@@ -33,6 +33,22 @@ export interface ParallelRunCallbacks {
 }
 
 const CLIENT_BATCH_TIMEOUT_MS = 58000;
+const TOPUP_BACKOFF_MS = [600, 1200, 2000] as const;
+
+function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
 
 function formatCleanRunnerError(rawMsg: string): string {
   const clean = (rawMsg || '')
@@ -96,7 +112,7 @@ export async function runWaveTestGeneration(params: {
   const fullBlueprint = buildTestBlueprint(testConfig);
   const initialSlots: SlotSpec[] =
     resumeSlots && resumeSlots.length > 0
-      ? resumeSlots.slice(0, total)
+      ? resumeSlots.slice(0, remainingNeeded)
       : fullBlueprint.slice(accepted.length, accepted.length + remainingNeeded);
 
   const pendingSlots = new Map<number, SlotSpec>();
@@ -323,7 +339,7 @@ export async function runWaveTestGeneration(params: {
   signal?.addEventListener('abort', onAbortPool, { once: true });
 
   let hardErrorMsg: string | null = null;
-  const failedAfterFallbackSlots = new Set<number>();
+  let fatalStatus: number | null = null;
 
   if (accepted.length === 0) {
     callbacks.onStatusNotice?.('Generating Q1...');
@@ -394,8 +410,6 @@ export async function runWaveTestGeneration(params: {
                   }
                   if (added.length > 0) {
                     pendingSlots.delete(targetSlot.slotNumber);
-                  } else {
-                    failedAfterFallbackSlots.add(targetSlot.slotNumber);
                   }
                   await callbacks.onBatchReady(
                     [...accepted],
@@ -406,7 +420,14 @@ export async function runWaveTestGeneration(params: {
                   );
                 });
               } catch (retryErr) {
-                failedAfterFallbackSlots.add(targetSlot.slotNumber);
+                if (
+                  retryErr instanceof PoolTaskError &&
+                  (retryErr.status === 401 ||
+                    retryErr.status === 403 ||
+                    retryErr.status === 503)
+                ) {
+                  fatalStatus = retryErr.status;
+                }
                 const retryMsg =
                   retryErr instanceof Error
                     ? formatCleanRunnerError(retryErr.message)
@@ -427,30 +448,54 @@ export async function runWaveTestGeneration(params: {
       return accepted;
     }
 
-    // Targeted 1-Q replacement ONLY for dedupe-skipped slots (NOT already-retried failed slots)
-    if (accepted.length > 0 && accepted.length < total && !signal?.aborted) {
-      const dedupeLeftover = Array.from(pendingSlots.values()).filter(
-        (s) => !failedAfterFallbackSlots.has(s.slotNumber)
-      );
-      const missingFromDedupe = Math.min(
-        total - accepted.length,
-        dedupeLeftover.length
-      );
+    // Automatic Deficit Top-Up Loop (up to 3 solo 1Q recovery rounds with 600ms -> 1200ms -> 2000ms backoff)
+    if (accepted.length < total && !signal?.aborted && !fatalStatus) {
+      for (
+        let round = 0;
+        round < TOPUP_BACKOFF_MS.length &&
+        accepted.length < total &&
+        !signal?.aborted;
+        round++
+      ) {
+        await sleepWithAbort(TOPUP_BACKOFF_MS[round], signal);
+        if (signal?.aborted || accepted.length >= total) break;
 
-      if (missingFromDedupe > 0) {
-        const soloTopUps = dedupeLeftover.slice(0, missingFromDedupe);
+        const missing = total - accepted.length;
+        if (accepted.length > 0) {
+          callbacks.onStatusNotice?.(`Finishing ${accepted.length}/${total}...`);
+        }
+
+        const candidates = Array.from(pendingSlots.values());
+        if (candidates.length < missing) {
+          const present = new Set(candidates.map((s) => s.slotNumber));
+          for (const bpSlot of fullBlueprint) {
+            if (candidates.length >= missing) break;
+            if (!present.has(bpSlot.slotNumber)) {
+              const variant: SlotSpec = {
+                ...bpSlot,
+                angleHint: `${bpSlot.angleHint} (Recovery angle R${round + 1})`,
+              };
+              candidates.push(variant);
+              pendingSlots.set(variant.slotNumber, variant);
+            }
+          }
+        }
+
+        const roundSlots = candidates.slice(0, missing);
+        if (roundSlots.length === 0) break;
+
         await Promise.all(
-          soloTopUps.map(async (slot, idx) => {
+          roundSlots.map(async (slot, idx) => {
             if (signal?.aborted || accepted.length >= total) return;
             try {
               const topUpRaw = await pool.enqueue(
                 poolJobKey,
-                `topup-1q-${idx}-${slot.slotNumber}`,
+                `auto-topup-r${round}-${idx}-${slot.slotNumber}`,
                 () =>
                   fetchMicroBatch(
                     [slot],
                     usedStems.slice(-14),
-                    `Solo unique top-up Slot#${slot.slotNumber}: ${slot.subject} (${slot.topic})`
+                    `Solo unique recovery R${round + 1} Slot#${slot.slotNumber}: ${slot.subject} (${slot.topic})`
                   )
               );
               if (signal?.aborted) return;
@@ -460,6 +505,11 @@ export async function runWaveTestGeneration(params: {
                 if (added.length > 0) {
                   pendingSlots.delete(slot.slotNumber);
                 }
+                callbacks.onStatusNotice?.(
+                  accepted.length >= total
+                    ? null
+                    : `Finishing ${accepted.length}/${total}...`
+                );
                 await callbacks.onBatchReady(
                   [...accepted],
                   accepted.length,
@@ -469,16 +519,23 @@ export async function runWaveTestGeneration(params: {
                 );
               });
             } catch (err) {
+              if (
+                err instanceof PoolTaskError &&
+                (err.status === 401 || err.status === 403 || err.status === 503)
+              ) {
+                fatalStatus = err.status;
+              }
               hardErrorMsg =
                 hardErrorMsg ||
                 (err instanceof Error
                   ? formatCleanRunnerError(err.message)
-                  : 'Top-up worker failed');
+                  : 'Recovery worker failed');
             }
           })
         );
 
         await persistChain;
+        if (fatalStatus) break;
       }
     }
 

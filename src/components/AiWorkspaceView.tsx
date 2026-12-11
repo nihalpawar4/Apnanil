@@ -130,7 +130,7 @@ const PRACTICE_TOPIC_CHIPS = [
   'Compiler',
   'Digital',
   'C Prog',
-  'Discrete Math',
+  'Math',
 ] as const;
 
 interface ChatMessageBubbleProps {
@@ -665,6 +665,8 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
   >({});
   const [modePopoverOpen, setModePopoverOpen] = useState(false);
   const [thinkPopoverOpen, setThinkPopoverOpen] = useState(false);
+  const [practiceFilterPopoverOpen, setPracticeFilterPopoverOpen] =
+    useState(false);
   const [practiceOverlayByThread, setPracticeOverlayByThread] = useState<
     Record<string, ChatMessage[]>
   >({});
@@ -1212,6 +1214,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
       stopSpeaking();
       setModePopoverOpen(false);
       setThinkPopoverOpen(false);
+      setPracticeFilterPopoverOpen(false);
       isNearBottomRef.current = true;
       setLocalErrorMsg(null);
       const attached = overrideText ? [] : [...imageDataUrls];
@@ -1531,6 +1534,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
       setLocalErrorMsg(null);
       setModePopoverOpen(false);
       setThinkPopoverOpen(false);
+      setPracticeFilterPopoverOpen(false);
       resetPracticeBuffers();
 
       if (enablePractice) {
@@ -2113,9 +2117,19 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
           </div>
         )}
 
-        {practiceEnabled && !listening && (
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+        {practiceEnabled &&
+          displayMessages.length === 0 &&
+          !listening &&
+          !loadingPracticeFirst && (
+            <div
+              className="flex items-center gap-2 overflow-x-auto no-scrollbar snap-x snap-mandatory py-1 pl-4 pr-6"
+              style={{
+                WebkitMaskImage:
+                  'linear-gradient(to right, transparent, black 16px, black calc(100% - 24px), transparent)',
+                maskImage:
+                  'linear-gradient(to right, transparent, black 16px, black calc(100% - 24px), transparent)',
+              }}
+            >
               {PRACTICE_TOPIC_CHIPS.map((topicChip) => (
                 <button
                   key={topicChip}
@@ -2130,74 +2144,99 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                         : topicChip;
                     void sendMessage(promptTopic, { forcePractice: true });
                   }}
-                  className="h-8 px-3 rounded-full glass-pill text-[11.5px] font-semibold text-[#0E0E12] dark:text-[#F5F5F7] whitespace-nowrap shrink-0 disabled:opacity-45 ui-press"
+                  className="snap-start px-3.5 py-1.5 rounded-full glass-pill text-[13px] font-semibold text-[#0E0E12] dark:text-[#F5F5F7] whitespace-nowrap shrink-0 disabled:opacity-45 ui-press"
                 >
                   {topicChip}
                 </button>
               ))}
             </div>
+          )}
 
-            <div className="rounded-full glass-pill px-2.5 py-1 flex items-center gap-1 overflow-x-auto no-scrollbar">
-              <div className="flex items-center gap-1 shrink-0">
-                {(['MIX', 'MCQ', 'MSQ', 'NAT'] as const).map((t) => {
-                  const active = practiceType === t;
-                  return (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => {
-                        if (t !== practiceType) {
-                          invalidatePrefetchOnly();
-                          setPracticeType(t);
-                        }
-                      }}
-                      className={`h-6 px-2 rounded-full text-[11px] font-bold transition-colors ${
-                        active
-                          ? 'bg-[#2563EB] dark:bg-[#2997FF] text-white dark:text-[#000000]'
-                          : 'text-[#4E5468] dark:text-[#A1A1A6]'
-                      }`}
-                    >
-                      {t === 'MIX' ? 'Mix' : t}
-                    </button>
-                  );
-                })}
-              </div>
+        {/* Compact Practice Format & Weight Popover */}
+        <AnimatePresence>
+          {practiceEnabled && practiceFilterPopoverOpen && !listening && (
+            <>
+              <div
+                className="fixed inset-0 z-20"
+                onClick={() => setPracticeFilterPopoverOpen(false)}
+                aria-hidden="true"
+              />
+              <motion.div
+                initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 4, scale: 0.97 }}
+                transition={{ duration: 0.14 }}
+                className="relative z-30 w-full max-w-[300px] rounded-[22px] glass-card p-3.5 space-y-3 shadow-lg"
+              >
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#7C849E] dark:text-[#A1A1A6]">
+                    Format
+                  </p>
+                  <div className="grid grid-cols-4 gap-1 glass-inset p-1 rounded-2xl">
+                    {(['MIX', 'MCQ', 'MSQ', 'NAT'] as const).map((t) => {
+                      const active = practiceType === t;
+                      return (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => {
+                            if (t !== practiceType) {
+                              invalidatePrefetchOnly();
+                              setPracticeType(t);
+                            }
+                          }}
+                          className={`h-7 rounded-xl text-[11.5px] font-bold transition-colors ${
+                            active
+                              ? 'bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] shadow-sm'
+                              : 'text-[#4E5468] dark:text-[#A1A1A6]'
+                          }`}
+                        >
+                          {t === 'MIX' ? 'Any' : t}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
-              <span className="h-3.5 w-[1px] bg-black/10 dark:bg-white/15 shrink-0 mx-0.5" />
-
-              <div className="flex items-center gap-1 shrink-0">
-                {(
-                  [
-                    { id: 'MIX', label: 'Mix' },
-                    { id: 1, label: '1M' },
-                    { id: 2, label: '2M' },
-                  ] as const
-                ).map((m) => {
-                  const active = practiceMarks === m.id;
-                  return (
-                    <button
-                      key={String(m.id)}
-                      type="button"
-                      onClick={() => {
-                        if (m.id !== practiceMarks) {
-                          invalidatePrefetchOnly();
-                          setPracticeMarks(m.id);
-                        }
-                      }}
-                      className={`h-6 px-2 rounded-full text-[11px] font-bold transition-colors ${
-                        active
-                          ? 'bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000]'
-                          : 'text-[#4E5468] dark:text-[#A1A1A6]'
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        )}
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#7C849E] dark:text-[#A1A1A6]">
+                    Weight
+                  </p>
+                  <div className="grid grid-cols-3 gap-1 glass-inset p-1 rounded-2xl">
+                    {(
+                      [
+                        { id: 'MIX', label: 'Any' },
+                        { id: 1, label: '1 Mark' },
+                        { id: 2, label: '2 Marks' },
+                      ] as const
+                    ).map((m) => {
+                      const active = practiceMarks === m.id;
+                      return (
+                        <button
+                          key={String(m.id)}
+                          type="button"
+                          onClick={() => {
+                            if (m.id !== practiceMarks) {
+                              invalidatePrefetchOnly();
+                              setPracticeMarks(m.id);
+                            }
+                          }}
+                          className={`h-7 rounded-xl text-[11.5px] font-bold transition-colors ${
+                            active
+                              ? 'bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] shadow-sm'
+                              : 'text-[#4E5468] dark:text-[#A1A1A6]'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </motion.div>
+            </>
+          )}
+        </AnimatePresence>
 
         {/* Compact Think Depth Popover (Turbo / Deep / Max) */}
         <AnimatePresence>
@@ -2505,23 +2544,53 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                     )}
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setThinkPopoverOpen(false);
-                      setModePopoverOpen((v) => !v);
-                    }}
-                    title={`Study mode: ${air10ModeLabel}`}
-                    className={`h-8 px-3 rounded-full glass-inset text-[12px] font-bold inline-flex items-center gap-1 truncate max-w-[140px] ui-press ${
-                      chatMode !== 'air10'
-                        ? 'text-[#2563EB] dark:text-[#2997FF] border-blue-500/30 dark:border-[#2997FF]/35'
-                        : 'text-[#0E0E12] dark:text-[#F5F5F7]'
-                    }`}
-                  >
-                    <SlidersHorizontal className="w-3 h-3 text-[#2563EB] dark:text-[#2997FF] shrink-0" />
-                    <span className="truncate">{air10ModeLabel}</span>
-                    <ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
-                  </button>
+                  {practiceEnabled ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setThinkPopoverOpen(false);
+                        setModePopoverOpen(false);
+                        setPracticeFilterPopoverOpen((v) => !v);
+                      }}
+                      title="Practice format & weight"
+                      className={`h-8 px-3 rounded-full glass-inset text-[12px] font-bold inline-flex items-center gap-1 truncate max-w-[165px] ui-press ${
+                        practiceType !== 'MIX' || practiceMarks !== 'MIX'
+                          ? 'text-[#2563EB] dark:text-[#2997FF] border-blue-500/30 dark:border-[#2997FF]/35'
+                          : 'text-[#0E0E12] dark:text-[#F5F5F7]'
+                      }`}
+                    >
+                      <SlidersHorizontal className="w-3 h-3 text-[#2563EB] dark:text-[#2997FF] shrink-0" />
+                      <span className="truncate">
+                        {practiceType === 'MIX' && practiceMarks === 'MIX'
+                          ? 'All Types · 1–2M'
+                          : `${practiceType === 'MIX' ? 'Any' : practiceType} · ${
+                              practiceMarks === 'MIX'
+                                ? 'Any'
+                                : `${practiceMarks}M`
+                            }`}
+                      </span>
+                      <ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setThinkPopoverOpen(false);
+                        setPracticeFilterPopoverOpen(false);
+                        setModePopoverOpen((v) => !v);
+                      }}
+                      title={`Study mode: ${air10ModeLabel}`}
+                      className={`h-8 px-3 rounded-full glass-inset text-[12px] font-bold inline-flex items-center gap-1 truncate max-w-[140px] ui-press ${
+                        chatMode !== 'air10'
+                          ? 'text-[#2563EB] dark:text-[#2997FF] border-blue-500/30 dark:border-[#2997FF]/35'
+                          : 'text-[#0E0E12] dark:text-[#F5F5F7]'
+                      }`}
+                    >
+                      <SlidersHorizontal className="w-3 h-3 text-[#2563EB] dark:text-[#2997FF] shrink-0" />
+                      <span className="truncate">{air10ModeLabel}</span>
+                      <ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
+                    </button>
+                  )}
                 </div>
 
                 {/* Right: Lightbulb Depth Cycler, Voice Waveform, Send/Stop */}
@@ -2530,6 +2599,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
                     type="button"
                     onClick={() => {
                       setModePopoverOpen(false);
+                      setPracticeFilterPopoverOpen(false);
                       setThinkPopoverOpen((v) => !v);
                     }}
                     aria-label={`Think depth: ${depthLabel}`}

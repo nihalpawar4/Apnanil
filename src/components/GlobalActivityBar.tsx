@@ -1,9 +1,8 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
-  AlertCircle,
-  ArrowRight,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -35,9 +34,9 @@ interface UnifiedBarItem {
   source: 'bg_job' | 'activity';
   status: 'error' | 'completed' | 'running';
   title: string;
-  subtitle?: string;
-  percent?: number;
+  progressBadge?: string;
   primaryActionLabel?: string;
+  isErrorAction?: boolean;
   onPrimaryAction?: () => void;
   onTapBody?: () => void;
   onDismiss?: () => void;
@@ -76,6 +75,7 @@ export const GlobalActivityBar: React.FC<GlobalActivityBarProps> = ({
   const { activities, dismissActivity } = useActivityTracker();
   const { showToast } = useToast();
 
+  const [mounted, setMounted] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [acknowledgedBgIds, setAcknowledgedBgIds] = useState<Set<string>>(
     () => new Set()
@@ -89,6 +89,10 @@ export const GlobalActivityBar: React.FC<GlobalActivityBarProps> = ({
 
   const initializedRef = useRef(false);
   const prevStatusRef = useRef<Map<string, BackgroundJob['status']>>(new Map());
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   // Observe BackgroundJobs transitions so completed/failed states NEVER vanish silently
   useEffect(() => {
@@ -230,11 +234,9 @@ export const GlobalActivityBar: React.FC<GlobalActivityBarProps> = ({
     // 1. BackgroundJobs running items
     for (const job of jobs) {
       if (job.status !== 'running') continue;
-      // Avoid duplicating test generation bar on Tests tab (TestsView shows detailed wave cards)
       if (activeTab === 'tests' && job.type === 'test_generation' && !reviewTestId) {
         continue;
       }
-      // On AI tab actively viewing this thread, streaming UI is right in front of user
       if (
         activeTab === 'ai' &&
         job.type === 'ai_chat' &&
@@ -249,13 +251,15 @@ export const GlobalActivityBar: React.FC<GlobalActivityBarProps> = ({
         Boolean(job.resultId) &&
         job.completedCount >= 1;
 
+      const isFinishing = Boolean(job.statusNotice?.startsWith('Finishing'));
+      const cleanName = job.title.replace(/^Creating\s+/i, '').trim();
       const title =
         job.type === 'ai_chat'
-          ? 'ApnaNil AI writing reply...'
-          : job.completedCount === 0 && job.statusNotice
-            ? job.statusNotice
-            : job.statusNotice
-              ? `${job.title} · ${job.statusNotice}`
+          ? 'ApnaNil AI replying...'
+          : isFinishing
+            ? `Finishing ${cleanName}`
+            : job.completedCount === 0 && job.statusNotice
+              ? job.statusNotice
               : job.title;
 
       out.push({
@@ -263,20 +267,10 @@ export const GlobalActivityBar: React.FC<GlobalActivityBarProps> = ({
         source: 'bg_job',
         status: 'running',
         title,
-        subtitle:
+        progressBadge:
           job.type === 'ai_chat'
             ? undefined
-            : job.completedCount === 0
-              ? `0/${job.totalCount}`
-              : `${job.completedCount}/${job.totalCount} ready · ${job.progressPercent}%`,
-        percent: job.type === 'ai_chat' ? undefined : job.progressPercent,
-        primaryActionLabel: canStartNow ? 'Start Now' : undefined,
-        onPrimaryAction: canStartNow
-          ? () => {
-              acknowledgeBgJob(job.id);
-              openGeneratedTestNow(String(job.resultId));
-            }
-          : undefined,
+            : `${job.completedCount}/${job.totalCount}`,
         onTapBody: () => {
           if (job.type === 'ai_chat' && job.resultId) {
             void selectThread(job.resultId);
@@ -310,15 +304,17 @@ export const GlobalActivityBar: React.FC<GlobalActivityBarProps> = ({
           ? 'AI Reply Ready'
           : job.type === 'pyq_evaluation'
             ? 'PYQ Result Checked'
-            : job.title.toLowerCase().includes('ready')
-              ? job.title
-              : `${job.title} Ready`;
+            : job.type === 'test_generation'
+              ? `${job.totalCount}Q Test Ready`
+              : job.title.toLowerCase().includes('ready')
+                ? job.title
+                : `${job.title} Ready`;
       out.push({
         id: `bg_${job.id}`,
         source: 'bg_job',
         status: 'completed',
         title: label,
-        primaryActionLabel: job.type === 'test_generation' ? 'Start' : 'Open',
+        primaryActionLabel: 'Open',
         onPrimaryAction: () => openBgJob(job),
         onTapBody: () => openBgJob(job),
         onDismiss: () => acknowledgeBgJob(job.id),
@@ -342,19 +338,13 @@ export const GlobalActivityBar: React.FC<GlobalActivityBarProps> = ({
         source: 'bg_job',
         status: 'error',
         title: isPartial
-          ? `${job.completedCount}/${job.totalCount} ready (tap Start or Retry)`
+          ? `${job.completedCount}/${job.totalCount} ready`
           : humanizeActivityError(job.error || `${job.title} failed`),
-        primaryActionLabel: isPartial
-          ? `Start (${job.completedCount}Q)`
-          : job.type === 'test_generation'
-            ? 'Retry'
-            : undefined,
-        onPrimaryAction: isPartial
-          ? () => {
-              acknowledgeBgJob(job.id);
-              openGeneratedTestNow(String(job.resultId));
-            }
-          : job.type === 'test_generation'
+        primaryActionLabel:
+          job.type === 'test_generation' ? 'Retry' : undefined,
+        isErrorAction: true,
+        onPrimaryAction:
+          job.type === 'test_generation'
             ? () => {
                 acknowledgeBgJob(job.id);
                 void retryTestJob(job);
@@ -374,7 +364,7 @@ export const GlobalActivityBar: React.FC<GlobalActivityBarProps> = ({
       });
     }
 
-    // 4. Local UI Tool Activities (Double-Check Key, Trace Code, What-If, Twist PYQ, Why Options Fail, Solve PYQ)
+    // 4. Local UI Tool Activities (Scheduled Tasks, Trace Code, Twist PYQ, etc.)
     for (const act of activities) {
       out.push({
         id: `act_${act.id}`,
@@ -384,13 +374,19 @@ export const GlobalActivityBar: React.FC<GlobalActivityBarProps> = ({
           act.status === 'error'
             ? act.errorMsg || `${act.title} failed`
             : act.title,
-        subtitle: act.status === 'running' ? act.progressText : undefined,
+        progressBadge:
+          act.status === 'running' &&
+          act.progressText &&
+          act.progressText !== 'Running'
+            ? act.progressText
+            : undefined,
         primaryActionLabel:
           act.status === 'completed' && act.onOpen
             ? 'Open'
             : act.status === 'error' && act.onRetry
               ? 'Retry'
               : undefined,
+        isErrorAction: act.status === 'error',
         onPrimaryAction: () => {
           if (act.status === 'completed' && act.onOpen) {
             act.onOpen();
@@ -448,63 +444,68 @@ export const GlobalActivityBar: React.FC<GlobalActivityBarProps> = ({
   const primary = barItems[0];
   const extraCount = barItems.length - 1;
 
-  const renderPillStyle = (status: UnifiedBarItem['status']) => {
+  const renderIslandStyle = (status: UnifiedBarItem['status']) => {
     if (status === 'completed') {
-      return 'bg-emerald-50/95 text-emerald-900 border-emerald-200 dark:bg-emerald-950/90 dark:text-emerald-200 dark:border-emerald-500/30';
+      return 'bg-white/95 text-[#0E0E12] border-emerald-500/25 dark:bg-[#1C1C1E]/95 dark:text-[#F5F5F7] dark:border-emerald-400/25';
     }
     if (status === 'error') {
-      return 'bg-rose-50/95 text-rose-900 border-rose-200 dark:bg-rose-950/90 dark:text-rose-200 dark:border-rose-500/30';
+      return 'bg-white/95 text-[#0E0E12] border-black/[0.08] dark:bg-[#1C1C1E]/95 dark:text-[#F5F5F7] dark:border-white/[0.12]';
     }
-    return 'bg-white/95 text-[#0E0E12] border-[#EAEBF4] dark:bg-[#14141E]/95 dark:text-[#F4F5FA] dark:border-white/10';
+    return 'bg-white/95 text-[#0E0E12] border-[#EAEBF4] dark:bg-[#1C1C1E]/95 dark:text-[#F5F5F7] dark:border-white/[0.12]';
   };
 
-  return (
-    <div className="sticky top-[max(0.45rem,env(safe-area-inset-top))] z-40 mb-2.5 w-full">
-      <div
-        className={`ui-sheet-panel rounded-full border backdrop-blur-xl shadow-sm px-3 py-1.5 flex items-center justify-between gap-2 min-w-0 ${renderPillStyle(
-          primary.status
-        )}`}
-      >
-        <button
-          type="button"
-          onClick={primary.onTapBody || primary.onPrimaryAction}
-          disabled={!primary.onTapBody && !primary.onPrimaryAction}
-          className="flex items-center gap-2 min-w-0 flex-1 text-left py-0.5 disabled:cursor-default"
+  const pillNode = (
+    <div className="fixed inset-x-0 top-[max(0.5rem,env(safe-area-inset-top))] z-[80] flex justify-center px-3 pointer-events-none">
+      <div className="pointer-events-auto w-fit max-w-[min(390px,calc(100vw-24px))] mx-auto flex flex-col items-center">
+        <div
+          className={`ui-sheet-panel rounded-full border backdrop-blur-xl shadow-floating px-3.5 py-2 flex items-center gap-2 min-w-0 max-w-full transition-colors ${renderIslandStyle(
+            primary.status
+          )}`}
         >
-          {primary.status === 'running' ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#3A42F8] dark:text-indigo-400 shrink-0" />
-          ) : primary.status === 'completed' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-          ) : (
-            <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+          <button
+            type="button"
+            onClick={primary.onTapBody || primary.onPrimaryAction}
+            disabled={!primary.onTapBody && !primary.onPrimaryAction}
+            className="flex items-center gap-2 min-w-0 text-left disabled:cursor-default"
+          >
+            {primary.status === 'running' ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2563EB] dark:text-[#2997FF] shrink-0" />
+            ) : primary.status === 'completed' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            ) : (
+              <span
+                className="w-2 h-2 rounded-full bg-rose-500 shrink-0"
+                aria-hidden="true"
+              />
+            )}
+
+            <span className="text-[12.5px] font-semibold truncate max-w-[200px]">
+              {primary.title}
+            </span>
+          </button>
+
+          {primary.progressBadge && (
+            <span className="px-2 py-0.5 rounded-full bg-black/[0.06] dark:bg-white/[0.12] text-[11px] font-bold tabular-nums shrink-0">
+              {primary.progressBadge}
+            </span>
           )}
 
-          <span className="text-[12px] font-bold truncate">
-            {primary.title}
-            {primary.subtitle ? ` · ${primary.subtitle}` : ''}
-          </span>
-        </button>
-
-        <div className="flex items-center gap-1.5 shrink-0">
           {primary.primaryActionLabel && primary.onPrimaryAction && (
             <button
               type="button"
               onClick={primary.onPrimaryAction}
-              className={`h-7 px-2.5 rounded-full text-[11px] font-extrabold inline-flex items-center gap-1 whitespace-nowrap ui-press ${
-                primary.status === 'error'
-                  ? 'bg-rose-600 text-white dark:bg-rose-500'
-                  : primary.status === 'completed'
-                    ? 'bg-emerald-700 text-white dark:bg-emerald-400 dark:text-emerald-950'
-                    : 'bg-[#0B0B0F] text-white dark:bg-[#F4F5FA] dark:text-[#08080C]'
+              className={`h-6 px-2.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 ui-press ${
+                primary.status === 'completed'
+                  ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-[#000000]'
+                  : primary.status === 'error'
+                    ? 'bg-[#0E0E12] text-white dark:bg-white/[0.16] dark:text-[#F5F5F7]'
+                    : 'bg-[#0E0E12] text-white dark:bg-[#F5F5F7] dark:text-[#000000]'
               }`}
             >
-              {primary.status === 'error' && (
-                <RefreshCw className="w-3 h-3 shrink-0" />
+              {primary.isErrorAction && (
+                <RefreshCw className="w-2.5 h-2.5 shrink-0" />
               )}
               <span>{primary.primaryActionLabel}</span>
-              {primary.status !== 'error' && (
-                <ArrowRight className="w-3 h-3 shrink-0" />
-              )}
             </button>
           )}
 
@@ -514,7 +515,7 @@ export const GlobalActivityBar: React.FC<GlobalActivityBarProps> = ({
               onClick={() => setExpanded((e) => !e)}
               aria-label={`Show ${extraCount} more activities`}
               aria-expanded={expanded}
-              className="h-7 px-2 rounded-full bg-black/[0.06] dark:bg-white/[0.1] text-[11px] font-extrabold inline-flex items-center gap-0.5 tabular-nums ui-press"
+              className="h-6 px-2 rounded-full bg-black/[0.06] dark:bg-white/[0.12] text-[10.5px] font-bold inline-flex items-center gap-0.5 tabular-nums shrink-0 ui-press"
             >
               +{extraCount}
               {expanded ? (
@@ -530,68 +531,84 @@ export const GlobalActivityBar: React.FC<GlobalActivityBarProps> = ({
               type="button"
               onClick={primary.onCancel || primary.onDismiss}
               aria-label={primary.onCancel ? 'Cancel task' : 'Dismiss status'}
-              className="w-7 h-7 rounded-full bg-black/[0.05] dark:bg-white/[0.1] hover:bg-black/[0.1] dark:hover:bg-white/[0.18] flex items-center justify-center shrink-0 ui-press"
+              className="w-6 h-6 rounded-full bg-black/[0.05] dark:bg-white/[0.1] hover:bg-black/[0.1] dark:hover:bg-white/[0.18] flex items-center justify-center shrink-0 ui-press"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-3 h-3" />
             </button>
           )}
         </div>
-      </div>
 
-      {/* Expandable +N Queue List */}
-      {expanded && extraCount > 0 && (
-        <div className="ui-sheet-panel mt-1.5 rounded-[20px] bg-white/95 dark:bg-[#14141E]/95 border border-[#EAEBF4] dark:border-white/10 backdrop-blur-xl shadow-lg p-2 space-y-1.5">
-          {barItems.slice(1).map((item) => (
-            <div
-              key={item.id}
-              className={`rounded-2xl border px-3 py-2 flex items-center justify-between gap-2 ${renderPillStyle(
-                item.status
-              )}`}
-            >
-              <button
-                type="button"
-                onClick={item.onTapBody || item.onPrimaryAction}
-                disabled={!item.onTapBody && !item.onPrimaryAction}
-                className="flex items-center gap-2 min-w-0 flex-1 text-left"
+        {/* Expandable +N Queue List */}
+        {expanded && extraCount > 0 && (
+          <div className="ui-sheet-panel mt-2 w-[min(350px,calc(100vw-24px))] rounded-[20px] bg-white/95 dark:bg-[#1C1C1E]/95 border border-[#EAEBF4] dark:border-white/[0.12] backdrop-blur-xl shadow-floating p-2 space-y-1.5">
+            {barItems.slice(1).map((item) => (
+              <div
+                key={item.id}
+                className={`rounded-2xl border px-3 py-2 flex items-center justify-between gap-2 ${renderIslandStyle(
+                  item.status
+                )}`}
               >
-                {item.status === 'running' ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#3A42F8] dark:text-indigo-400 shrink-0" />
-                ) : item.status === 'completed' ? (
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                ) : (
-                  <AlertCircle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
-                )}
-                <span className="text-[11.5px] font-bold truncate">
-                  {item.title}
-                  {item.subtitle ? ` · ${item.subtitle}` : ''}
-                </span>
-              </button>
+                <button
+                  type="button"
+                  onClick={item.onTapBody || item.onPrimaryAction}
+                  disabled={!item.onTapBody && !item.onPrimaryAction}
+                  className="flex items-center gap-2 min-w-0 flex-1 text-left"
+                >
+                  {item.status === 'running' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2563EB] dark:text-[#2997FF] shrink-0" />
+                  ) : item.status === 'completed' ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  ) : (
+                    <span
+                      className="w-2 h-2 rounded-full bg-rose-500 shrink-0"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="text-[12px] font-semibold truncate">
+                    {item.title}
+                  </span>
+                </button>
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                {item.primaryActionLabel && item.onPrimaryAction && (
-                  <button
-                    type="button"
-                    onClick={item.onPrimaryAction}
-                    className="h-6 px-2 rounded-full bg-black/[0.08] dark:bg-white/[0.15] text-[10.5px] font-bold ui-press"
-                  >
-                    {item.primaryActionLabel}
-                  </button>
-                )}
-                {(item.onCancel || item.onDismiss) && (
-                  <button
-                    type="button"
-                    onClick={item.onCancel || item.onDismiss}
-                    aria-label="Close item"
-                    className="w-6 h-6 rounded-full bg-black/[0.05] dark:bg-white/[0.1] flex items-center justify-center ui-press"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                )}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {item.progressBadge && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-black/[0.06] dark:bg-white/[0.12] text-[10.5px] font-bold tabular-nums">
+                      {item.progressBadge}
+                    </span>
+                  )}
+                  {item.primaryActionLabel && item.onPrimaryAction && (
+                    <button
+                      type="button"
+                      onClick={item.onPrimaryAction}
+                      className="h-6 px-2 rounded-full bg-black/[0.08] dark:bg-white/[0.15] text-[10.5px] font-bold ui-press"
+                    >
+                      {item.primaryActionLabel}
+                    </button>
+                  )}
+                  {(item.onCancel || item.onDismiss) && (
+                    <button
+                      type="button"
+                      onClick={item.onCancel || item.onDismiss}
+                      aria-label="Close item"
+                      className="w-6 h-6 rounded-full bg-black/[0.05] dark:bg-white/[0.1] flex items-center justify-center ui-press"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
-      )}
+            ))}
+          </div>
+        )}
+      </div>
     </div>
+  );
+
+  return (
+    <>
+      <div className="h-[44px] shrink-0" aria-hidden="true" />
+      {mounted && typeof document !== 'undefined'
+        ? createPortal(pillNode, document.body)
+        : null}
+    </>
   );
 };

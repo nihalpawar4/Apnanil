@@ -10,7 +10,10 @@ import {
   normalizeAiQuestion,
   RawAiQuestion,
 } from '@/lib/generateTestServer';
-import { sanitizeAndParseQuestionArray } from '@/lib/jsonRepair';
+import {
+  normalizeMathText,
+  sanitizeAndParseBatchQuestions,
+} from '@/lib/sanitizeQuizJson';
 import { isDuplicateQuestionStem } from '@/lib/questionDedupe';
 import {
   callSubqChatCompletion,
@@ -214,43 +217,92 @@ ${slotLines}${avoidBlock}`;
       req.headers.get('x-batch-stream') === '1' ||
       req.nextUrl.searchParams.get('stream') === '1';
 
-    const buildNormalizedResult = (subqContent: string, latencyMs: number, usedSchemaFallback: boolean, finishReason: string | null) => {
-      const parsed = sanitizeAndParseQuestionArray<RawAiQuestion>(subqContent);
+    const buildNormalizedResult = (
+      subqContent: string,
+      latencyMs: number,
+      usedSchemaFallback: boolean,
+      finishReason: string | null
+    ) => {
+      const parsed = sanitizeAndParseBatchQuestions<RawAiQuestion>(subqContent);
       const accepted: Question[] = [];
 
       for (const item of parsed) {
         if (accepted.length >= rawSlots.length) break;
         const stem = String(item.questionText || item.question || '').trim();
         if (!stem || stem.length < 15) continue;
+
+        const nextSlot = rawSlots[accepted.length];
+        const effectiveType =
+          nextSlot.eliteMode === 'nat_precision'
+            ? 'NAT'
+            : String(item.questionType || item.type || nextSlot.type)
+                .toUpperCase()
+                .trim();
+
+        // Validate non-empty options (4 options required for MCQ/MSQ) & valid correctAnswer
+        if (effectiveType === 'NAT') {
+          const ansStr = String(item.correctAnswer ?? '').trim();
+          const hasRange =
+            item.natRange &&
+            typeof item.natRange.min === 'number' &&
+            typeof item.natRange.max === 'number';
+          if (!ansStr && !hasRange) continue;
+        } else {
+          const validOpts = Array.isArray(item.options)
+            ? item.options.map((o) => String(o || '').trim()).filter(Boolean)
+            : [];
+          if (validOpts.length < 4) continue;
+          const ansList = Array.isArray(item.correctAnswer)
+            ? item.correctAnswer
+                .flatMap((s) => String(s).split(/[\s,;]+/))
+                .map((s) => s.trim().toUpperCase())
+                .filter((s) => /^[A-D]$/.test(s))
+            : String(item.correctAnswer || '')
+                .split(/[\s,;]+/)
+                .map((s) => s.trim().toUpperCase())
+                .filter((s) => /^[A-D]$/.test(s));
+          if (ansList.length === 0) continue;
+        }
+
         if (isDuplicateQuestionStem(stem, usedStems, 0.65)) continue;
 
         usedStems.push(stem);
-        const slot = rawSlots[accepted.length];
         const normalized = normalizeAiQuestion(
           {
             ...item,
             question: stem,
             type:
-              slot.eliteMode === 'nat_precision'
+              nextSlot.eliteMode === 'nat_precision'
                 ? 'NAT'
-                : item.questionType || item.type || slot.type,
-            marks: slot.marks,
-            subject: item.subject || slot.subject,
-            secondarySubject: slot.secondarySubject || item.secondarySubject,
-            topic: item.topic || slot.topic,
+                : item.questionType || item.type || nextSlot.type,
+            marks: nextSlot.marks,
+            subject: item.subject || nextSlot.subject,
+            secondarySubject:
+              nextSlot.secondarySubject || item.secondarySubject,
+            topic: item.topic || nextSlot.topic,
           },
-          slot.subject,
-          slot.topic,
+          nextSlot.subject,
+          nextSlot.topic,
           testId,
-          slot.slotNumber - 1,
-          slot.eliteMode,
-          slot.secondarySubject,
-          slot.marks
+          nextSlot.slotNumber - 1,
+          nextSlot.eliteMode,
+          nextSlot.secondarySubject,
+          nextSlot.marks
         );
         accepted.push({
           ...normalized,
-          questionNumber: String(slot.slotNumber),
-          ...(slot.sourceTrapId ? { sourceTrapId: slot.sourceTrapId } : {}),
+          question: normalizeMathText(normalized.question),
+          options: normalized.options
+            ? normalized.options.map((o) => normalizeMathText(o))
+            : undefined,
+          explanation: normalizeMathText(normalized.explanation),
+          gateTrap: normalized.gateTrap
+            ? normalizeMathText(normalized.gateTrap)
+            : normalized.gateTrap,
+          questionNumber: String(nextSlot.slotNumber),
+          ...(nextSlot.sourceTrapId
+            ? { sourceTrapId: nextSlot.sourceTrapId }
+            : {}),
         });
       }
 
@@ -272,6 +324,7 @@ ${slotLines}${avoidBlock}`;
           questions: accepted,
           requestedCount: rawSlots.length,
           generatedCount: accepted.length,
+          partial: accepted.length < rawSlots.length,
           fallback: false,
           usedSchemaFallback,
           latencyMs,

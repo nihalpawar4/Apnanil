@@ -202,6 +202,138 @@ export function sanitizeAndParseQuizJson<T = Record<string, unknown>>(rawJson: s
 }
 
 /**
+ * Parses a batch of question objects from a raw LLM JSON response using
+ * escapeLatexBackslashesInJson before JSON.parse().
+ * If a multi-question payload was truncated mid-stream (e.g. Q1 complete, Q2 cut off),
+ * salvages every complete `{...}` question object cleanly instead of discarding the batch.
+ */
+export function sanitizeAndParseBatchQuestions<T extends object>(
+  rawText: string
+): T[] {
+  if (!rawText || typeof rawText !== 'string') return [];
+
+  const cleaned = rawText
+    .replace(/^\s*```(?:json|JSON)?\s*/g, '')
+    .replace(/\s*```\s*$/g, '')
+    .trim();
+
+  const unwrapArray = (val: unknown): T[] => {
+    if (Array.isArray(val)) {
+      return val.filter((x) => typeof x === 'object' && x !== null) as T[];
+    }
+    if (val && typeof val === 'object') {
+      const obj = val as Record<string, unknown>;
+      if (Array.isArray(obj.questions)) {
+        return obj.questions.filter((x) => typeof x === 'object' && x !== null) as T[];
+      }
+      if (Array.isArray(obj.items)) {
+        return obj.items.filter((x) => typeof x === 'object' && x !== null) as T[];
+      }
+      if (typeof obj.questionText === 'string' || typeof obj.question === 'string') {
+        return [obj as T];
+      }
+    }
+    return [];
+  };
+
+  // Pass 1: parse full JSON after LaTeX backslash repair
+  const parsedObj = sanitizeAndParseQuizJson<unknown>(cleaned);
+  if (parsedObj) {
+    const arr = unwrapArray(parsedObj);
+    if (arr.length > 0) return arr;
+  }
+
+  // Pass 2: direct array `[...]` slice parse
+  const firstBracket = cleaned.indexOf('[');
+  if (firstBracket !== -1) {
+    let depth = 0;
+    let inStr = false;
+    let esc = false;
+    for (let i = firstBracket; i < cleaned.length; i++) {
+      const ch = cleaned[i];
+      if (esc) {
+        esc = false;
+        continue;
+      }
+      if (ch === '\\' && inStr) {
+        esc = true;
+        continue;
+      }
+      if (ch === '"') {
+        inStr = !inStr;
+        continue;
+      }
+      if (inStr) continue;
+      if (ch === '[') depth++;
+      else if (ch === ']') {
+        depth--;
+        if (depth === 0) {
+          const slice = cleaned.slice(firstBracket, i + 1);
+          for (const candidate of [
+            escapeLatexBackslashesInJson(slice),
+            escapeLatexBackslashesInJson(slice).replace(/,\s*([}\]])/g, '$1'),
+            slice,
+          ]) {
+            try {
+              const arr = unwrapArray(JSON.parse(candidate));
+              if (arr.length > 0) return arr;
+            } catch {
+              // fallback to per-object salvage
+            }
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  // Pass 3: Salvage every complete valid question object `{...}` individually (handles truncated Q2)
+  const salvaged: T[] = [];
+  let scanFrom = firstBracket !== -1 ? firstBracket : 0;
+  let objStart = -1;
+  let objDepth = 0;
+  let inStr = false;
+  let esc = false;
+
+  for (let i = scanFrom; i < cleaned.length; i++) {
+    const ch = cleaned[i];
+    if (esc) {
+      esc = false;
+      continue;
+    }
+    if (ch === '\\' && inStr) {
+      esc = true;
+      continue;
+    }
+    if (ch === '"') {
+      inStr = !inStr;
+      continue;
+    }
+    if (inStr) continue;
+    if (ch === '{') {
+      if (objDepth === 0) objStart = i;
+      objDepth++;
+    } else if (ch === '}' && objDepth > 0) {
+      objDepth--;
+      if (objDepth === 0 && objStart !== -1) {
+        const chunk = cleaned.slice(objStart, i + 1);
+        const parsedChunk = sanitizeAndParseQuizJson<Record<string, unknown>>(chunk);
+        if (
+          parsedChunk &&
+          (typeof parsedChunk.questionText === 'string' ||
+            typeof parsedChunk.question === 'string')
+        ) {
+          salvaged.push(parsedChunk as T);
+        }
+        objStart = -1;
+      }
+    }
+  }
+
+  return salvaged;
+}
+
+/**
  * Repairs ASCII control characters left behind if a string was parsed by JSON.parse()
  * without escaping LaTeX backslashes (\to -> \t+o, \frac -> \f+rac, \beta -> \b+eta, \rightarrow -> \r+ightarrow).
  */
