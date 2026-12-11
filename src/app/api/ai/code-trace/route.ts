@@ -15,7 +15,7 @@ import { sanitizeAndParseJson } from '@/lib/jsonRepair';
 import { callSubqChatCompletion, hasSubqApiKey } from '@/lib/subqClient';
 
 export const runtime = 'nodejs';
-export const maxDuration = 300;
+export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
 
 interface TraceRequestBody {
@@ -550,7 +550,7 @@ export async function POST(req: NextRequest) {
               : `${userPrompt}\n\nCRITICAL: Return ONLY a single valid JSON object starting with { and ending with }. Escape all internal quotes and backslashes cleanly.`,
           reasoningEffort: 'high',
           stream: true,
-          timeoutMs: 120000,
+          timeoutMs: attempt === 0 ? 54000 : 20000,
           signal: req.signal,
         });
 
@@ -560,7 +560,11 @@ export async function POST(req: NextRequest) {
         if (!subqRes.ok) {
           lastStatus = subqRes.status;
           lastErr = subqRes.error || `SubQ HTTP ${subqRes.status}`;
-          if (subqRes.status === 401 || subqRes.status === 403) {
+          if (
+            subqRes.status === 401 ||
+            subqRes.status === 403 ||
+            subqRes.latencyMs > 38000
+          ) {
             return NextResponse.json({ error: lastErr }, { status: subqRes.status });
           }
           continue;
@@ -620,7 +624,7 @@ export async function POST(req: NextRequest) {
             : `${userPrompt}\n\nCRITICAL: Return ONLY a single valid JSON object starting with { and ending with }. Ensure all quotes inside strings and LaTeX backslashes are properly escaped.`,
         reasoningEffort: 'high',
         stream: true,
-        timeoutMs: 150000,
+        timeoutMs: attempt === 0 ? 54000 : 20000,
         signal: req.signal,
       });
 
@@ -630,7 +634,11 @@ export async function POST(req: NextRequest) {
       if (!subqRes.ok) {
         lastStatus = subqRes.status;
         lastErr = subqRes.error || `SubQ HTTP ${subqRes.status}`;
-        if (subqRes.status === 401 || subqRes.status === 403) {
+        if (
+          subqRes.status === 401 ||
+          subqRes.status === 403 ||
+          subqRes.latencyMs > 38000
+        ) {
           return NextResponse.json({ error: lastErr }, { status: subqRes.status });
         }
         continue;

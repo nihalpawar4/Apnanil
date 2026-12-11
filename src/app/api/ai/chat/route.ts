@@ -22,17 +22,47 @@ import {
 import { resolveSubqModel } from '@/lib/generateTestServer';
 
 export const runtime = 'nodejs';
+export const maxDuration = 60;
+export const dynamic = 'force-dynamic';
 
-// Strictly static <450-token cacheable textbook + calculator prefix (MUST remain first)
+// Strictly static <350-token cacheable textbook + calculator prefix (MUST remain first in messages[0])
 const STATIC_AIR10_SYSTEM_PROMPT = `You are ApnaNil, IIT Madras GATE CSE 2027 mentor for AIR 1-10.
 ${GATE_CSE_2027_TEXTBOOKS_PREFIX}
 ${IITM_2027_CALC_PREFIX}
-Formatting: Clean KaTeX ($...$, $$...$$). Optional study tags ONLY on full derivations/notes: [GATE_TRAP]...[/GATE_TRAP], [FORMULA]...[/FORMULA], [SHORTCUT]2-4 words[/SHORTCUT], [SYLLABUS]Subject • Topic[/SYLLABUS], [SHORT_REVISION]...[/SHORT_REVISION]. Never invent PYQ years/keys.
-Task Scheduling: ONLY when the user explicitly asks to schedule/prepare notes, a test, or a reminder for a future time, confirm naturally and append ONE final tag using exact +05:30 IST ISO datetime from Today/Tomorrow above:
-[[SCHEDULE_TASK:{"title":"...","taskType":"revision_notes"|"generate_test"|"reminder","subject":"...","topic":"...","scheduledFor":"YYYY-MM-DDTHH:mm:00+05:30","instructions":"...","questionCount":5}]]
-Interactive Quiz Cards: When Practice Mode is enabled OR the student explicitly asks for an interactive quiz/MCQ/MSQ/NAT question, emit ONLY valid JSON inside:
-[[QUIZ_CARD:{"type":"MCQ"|"MSQ"|"NAT","marks":1|2,"subject":"...","topic":"...","question":"<KaTeX question stem>","options":["...","...","...","..."],"solution":"<3-5 line IITM KaTeX derivation>","correctAnswer":"B"|["A","C"]|"120","tolerance":0.02,"gateTrap":"<1-line trap>"}]]
-CRITICAL Quiz Rules: Compute "solution" BEFORE "correctAnswer" inside the JSON, ALWAYS double-escape EVERY JSON LaTeX backslash ("\\\\to", "\\\\in", "\\\\text{...}", "\\\\frac", "\\\\times", "\\\\beta", "\\\\neq"), NEVER wrap English prose sentences inside $...$ (keep prose outside $...$, wrap ONLY mathematical expressions like $R \\\\to L$ or $= \\\\in \\\\text{FOLLOW}(R)$), NEVER put an "options" array on NAT questions (omit or []), and NEVER reveal or hint the answer key/solution in plain text outside [[QUIZ_CARD:...]] (and NEVER emit [GATE_TRAP]/[FORMULA] tags that leak answers).`;
+Formatting: Use clean KaTeX ($...$, $$...$$). Never invent PYQ years, sets, or official answer keys.`;
+
+const SCHEDULE_TASK_SCHEMA_DIRECTIVE = `Task Scheduling (ACTIVE — user expressed time/schedule intent):
+Confirm naturally and append ONE final tag using exact +05:30 IST ISO datetime from Today/Tomorrow below:
+[[SCHEDULE_TASK:{"title":"...","taskType":"revision_notes"|"generate_test"|"reminder","subject":"...","topic":"...","scheduledFor":"YYYY-MM-DDTHH:mm:00+05:30","instructions":"...","questionCount":5}]]`;
+
+const QUIZ_CARD_SCHEMA_DIRECTIVE = `Interactive Quiz Card Format:
+Emit valid raw JSON inside [[QUIZ_CARD:{"type":"MCQ"|"MSQ"|"NAT","marks":1|2,"subject":"...","topic":"...","question":"<KaTeX stem>","options":["...","...","...","..."],"solution":"<3-5 line IITM KaTeX derivation>","correctAnswer":"B"|["A","C"]|"120","tolerance":0.02,"gateTrap":"<1-line trap>"}]].
+Compute "solution" BEFORE "correctAnswer" inside JSON, double-escape EVERY LaTeX backslash ("\\\\to", "\\\\in", "\\\\text{...}", "\\\\frac", "\\\\times", "\\\\beta", "\\\\neq"), keep English words outside $...$ (wrap ONLY math tokens like $R \\\\to L$), omit "options" (or []) on NAT questions, and NEVER reveal the answer/solution outside [[QUIZ_CARD:...]] (omit [GATE_TRAP]/[FORMULA] tags that leak answers).`;
+
+function isCasualChatter(text: string): boolean {
+  const trimmed = (text || '').trim();
+  if (!trimmed || trimmed.length > 80) return false;
+  if (/[`{}$\\=<>]|```/.test(trimmed)) return false;
+  const technicalTerms =
+    /\b(os|dbms|coa|toc|cn|algo|dsa|sql|bcnf|3nf|2nf|dfa|nfa|cfg|pda|tlb|paging|deadlock|semaphore|mutex|cache|pipeline|tcp|udp|cidr|subnet|fork|pointer|recursion|tree|graph|heap|hash|complexity|master\s+theorem|pyq|gate|derive|explain|solve|calculate|prove|why\s+is|how\s+does|what\s+is|difference|compare|trace|bug|error|code|program|normalize|scheduling|paging|virtual\s+memory|eigen|matrix|probab|discrete|poset|lattice|slr|lalr|ll\(1\)|first|follow|mock|syllabus|revision\s+notes)\b/i;
+  if (technicalTerms.test(trimmed)) return false;
+  const casualPattern =
+    /^(hi+|hello+|hey+|yo+|sup|hii+|hola|namaste|good\s*(morning|afternoon|evening|night)|how\s*(are\s*you|r\s*u|'s\s*it\s*going)|what'?s\s*up|thanks|thank\s*you|thx|ty|ok|okay|cool|nice|great|awesome|got\s*it|feeling\s*(tired|low|good|great|stressed)|i'?m\s*(back|ready|tired)|bye|see\s*ya|who\s*are\s*you)[!.,?\s]*$/i;
+  return casualPattern.test(trimmed) || trimmed.split(/\s+/).length <= 4;
+}
+
+function hasSchedulingIntent(text: string): boolean {
+  return /(?:\b(remind|schedule|tomorrow|today|tonight|alarm|task)\b|\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b(notes|revision|test|mock|quiz)\s+at\b|\bplan\s+for\b)/i.test(
+    text || ''
+  );
+}
+
+function hasQuizRequestIntent(text: string): boolean {
+  return (
+    /\b(mcq|msq|nat|quiz|question|test\s+me)\b/i.test(text || '') &&
+    !/Explain why my answer/i.test(text || '')
+  );
+}
 
 interface ChatRequestBody {
   history?: ChatMessage[];
@@ -46,18 +76,17 @@ interface ChatRequestBody {
   thinkPreset?: ThinkPreset;
   chatMode?: AiChatMode;
   language?: 'English' | 'Hinglish';
-  teachingDepth?: 'Professor' | 'Sprint';
   visualDiagrams?: boolean;
   practiceConfig?: ChatPracticeConfig;
 }
 
 const THINK_PRESET_INSTRUCTIONS: Record<ThinkPreset, string> = {
   turbo:
-    'Turbo (Fast): Answer IMMEDIATELY with high clarity and minimal words. Lead with the direct answer, skip verbose preamble, and add 1 concise GATE takeaway.',
+    'Turbo (Fast): Answer IMMEDIATELY with crisp clarity and minimal words. Lead with the direct answer, skip verbose background/derivations and unrequested diagrams, and add at most 1 short GATE takeaway.',
   deep:
     'Deep: Provide a structured step-by-step IIT Madras derivation — crisp intuition, exact formula substitution, intermediate check, and 1 key distractor/trap alert.',
   max:
-    'Max: Deliver exhaustive AIR-10 analytical rigor — cite canonical textbook theorems/invariants (CLRS, Galvin/OSTEP, Korth/Navathe, Ullman, Patterson & Hennessy), inspect boundary/corner cases & counterexamples, show exact TCS iON Virtual Calculator button order/rounding precision when numerical, and expose hidden GATE examiner traps.',
+    'Max: Deliver exhaustive AIR-10 analytical rigor — cite canonical textbook theorems/invariants, inspect boundary/corner cases & counterexamples, show exact TCS iON Virtual Calculator button order/rounding precision when numerical, and expose hidden GATE examiner traps.',
 };
 
 const CHAT_MODE_INSTRUCTIONS: Record<AiChatMode, string> = {
@@ -91,8 +120,8 @@ function buildOfflineStructuredString(
 [SYLLABUS]${profile?.focusSubject || 'GATE CSE 2027'}[/SYLLABUS]
 ${
   isHinglish
-    ? `**ApnaNil Offline Mode (${profile?.responseMode || 'AIR 10 Professor'})**: Question *"${userText.slice(0, 120)}"* receive hua.${memSummary}`
-    : `**ApnaNil Offline Mode (${profile?.responseMode || 'AIR 10 Professor'})**: Received *"${userText.slice(0, 120)}"*.${memSummary}`
+    ? `**ApnaNil Offline Mode (AIR 10 Mentor)**: Question *"${userText.slice(0, 120)}"* receive hua.${memSummary}`
+    : `**ApnaNil Offline Mode (AIR 10 Mentor)**: Received *"${userText.slice(0, 120)}"*.${memSummary}`
 }
 [SHORT_REVISION]Verify theorem preconditions, units, and boundary cases on every GATE question.[/SHORT_REVISION]`;
 }
@@ -161,12 +190,8 @@ export async function POST(req: NextRequest) {
           : 'turbo';
 
     const practiceEnabled = Boolean(body.practiceConfig?.enabled);
-    const explicitQuizRequest =
-      !practiceEnabled &&
-      /\b(give|ask|quiz|test\s+me|practice|generate|create|send|make|drop)\b[\s\S]{0,40}\b(mcq|msq|nat|question|problem|quiz)\b/i.test(
-        userText || ''
-      ) &&
-      !/Explain why my answer/i.test(userText || '');
+    const wantsQuiz = !practiceEnabled && hasQuizRequestIntent(userText || '');
+    const wantsSchedule = !practiceEnabled && hasSchedulingIntent(userText || '');
 
     // Speed Optimization: use fast reasoning_effort="low" in Practice mode unless user explicitly picked Deep/Max
     const reasoningEffort: SubqReasoningEffort =
@@ -182,6 +207,14 @@ export async function POST(req: NextRequest) {
       body.chatMode === 'debugger'
         ? body.chatMode
         : 'air10';
+
+    const isCasualTurn =
+      !practiceEnabled &&
+      attachedImages.length === 0 &&
+      !wantsQuiz &&
+      !wantsSchedule &&
+      chatMode === 'air10' &&
+      isCasualChatter(userText || '');
 
     const apiKey = (process.env.SUBQ_API_KEY || '').trim();
     const baseUrl = (process.env.SUBQ_BASE_URL || 'https://api.subq.ai/v1').trim();
@@ -242,13 +275,11 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const isSprintFast =
-      body.teachingDepth === 'Sprint' ||
-      (body.teachingDepth !== 'Professor' && profile?.responseMode === 'Sprint Fast');
     const skipDiagrams =
-      typeof body.visualDiagrams === 'boolean'
+      isCasualTurn ||
+      (typeof body.visualDiagrams === 'boolean'
         ? !body.visualDiagrams
-        : profile?.diagramMode === 'Skip Diagrams';
+        : profile?.diagramMode === 'Skip Diagrams');
     const isHinglish =
       body.language === 'Hinglish' ||
       (body.language !== 'English' && profile?.language === 'Hinglish');
@@ -263,19 +294,47 @@ export async function POST(req: NextRequest) {
 - Target Question Type: ${body.practiceConfig?.questionType && body.practiceConfig.questionType !== 'MIX' ? body.practiceConfig.questionType : 'Any valid GATE mix (MCQ, MSQ, or NAT)'}
 - Target Marks: ${body.practiceConfig?.marks === 1 ? '1 Mark' : body.practiceConfig?.marks === 2 ? '2 Marks' : '1 or 2 Marks (authentic GATE weight)'}
 - Emit EXACTLY ONE fresh, self-contained, IIT Madras GATE CSE 2027 question wrapped inside [[QUIZ_CARD:{...}]] (unless the student explicitly requests 2-3 questions).
-- Anchor strictly in standard GATE textbooks (CLRS, Galvin/OSTEP, Korth/Navathe, Patterson & Hennessy, Morris Mano, Hopcroft/Ullman, Kurose & Ross, Rosen, K&R) and the student's topic/weak subjects.
-- Keep "solution" to 3-5 crisp KaTeX lines computed BEFORE "correctAnswer", double-escape every JSON backslash ("\\\\to", "\\\\in", "\\\\text{...}", "\\\\frac"), NEVER put English sentences inside $...$ (wrap ONLY math tokens like $R \\\\to L$), and NEVER reveal the answer or solution outside [[QUIZ_CARD:...]].`
-      : explicitQuizRequest
-        ? `INTERACTIVE QUIZ REQUESTED: The student asked for a quiz/MCQ/MSQ/NAT in normal Chat mode — emit it cleanly inside ONE [[QUIZ_CARD:{...}]] block (computing 3-5 line "solution" before "correctAnswer") and NEVER spoil the answer or solution outside the card.`
+- Anchor strictly in standard GATE textbooks and the student's topic/weak subjects.
+${QUIZ_CARD_SCHEMA_DIRECTIVE}`
+      : wantsQuiz
+        ? `INTERACTIVE QUIZ REQUESTED: Emit ONE fresh IITM GATE question using the format below (never spoil the answer outside the card):
+${QUIZ_CARD_SCHEMA_DIRECTIVE}`
         : '';
 
-    const dynamicContextPrompt = `Session Settings (MUST FOLLOW STRICTLY):
+    const diagramRuleLine = skipDiagrams
+      ? 'OFF (do not output any Mermaid or diagram blocks)'
+      : thinkPreset === 'turbo'
+        ? 'Optional (ONLY emit 1 clean [MERMAID]...[/MERMAID] diagram if strictly essential for an FSM/tree or requested)'
+        : 'ON (Include 1 clean [MERMAID]...[/MERMAID] diagram ONLY when states, trees, pipelines, or FSMs genuinely clarify the topic)';
+
+    const skillRuleLine =
+      isCasualTurn || (thinkPreset === 'turbo' && activeSkill?.id === 'air10-academy')
+        ? ''
+        : activeSkill?.name
+          ? `- Active Skill: ${activeSkill.name}${activeSkill.prompt ? ` — ${activeSkill.prompt.slice(0, 420)}` : ''}`
+          : '';
+
+    const studyTagsRule =
+      isCasualTurn || thinkPreset === 'turbo'
+        ? '- Formatting: Answer directly in plain KaTeX/Markdown without boilerplate callout headers or revision summary blocks.'
+        : '- Optional Study Tags (ONLY on full technical derivations/notes): [GATE_TRAP]...[/GATE_TRAP], [FORMULA]...[/FORMULA], [SHORTCUT]2-4 words[/SHORTCUT], [SYLLABUS]Subject • Topic[/SYLLABUS], [SHORT_REVISION]...[/SHORT_REVISION].';
+
+    const dynamicContextPrompt = isCasualTurn
+      ? `Casual Turn (Fast Natural Reply — NO long reasoning needed):
+- Reply warmly and naturally in 1–3 crisp plain-text lines as ApnaNil (GATE CSE 2027 mentor)${isHinglish ? ' using natural Hinglish (Latin script)' : ''}.
+- Keep it conversational and brief; skip callout tags, diagrams, quizzes, and textbook lectures.
+- Do not claim lack of memory; reference real tasks/weakness briefly ONLY if relevant.
+
+[LIVE APNANIL STUDENT SNAPSHOT]
+${snapshot.formattedPromptBlock}`
+      : `Session Settings (FOLLOW STRICTLY):
 - Think Preset (${thinkPreset} / reasoning_effort=${reasoningEffort}): ${THINK_PRESET_INSTRUCTIONS[thinkPreset]}
 - Study Mode (${chatMode}): ${CHAT_MODE_INSTRUCTIONS[chatMode]}
-- Teaching Style: ${isSprintFast ? 'Sprint (concise, exam-focused bullets & direct formula without lengthy textbook background)' : 'Professor (clear conceptual grounding + structured proof aligned with Think Preset)'}
-- Language: ${isHinglish ? 'MANDATORY Hinglish — converse naturally in Indian-English + Hindi mix in Latin script (e.g., "yahan catch dekho", "direct formula yeh hai"), keeping all CS terms, formulas, and code in English.' : 'Pure crisp English only (no Hindi words).'}
-- Visual Diagrams: ${skipDiagrams ? 'OFF (STRICT: NEVER output any [MERMAID]...[/MERMAID] tag or ```mermaid block)' : 'ON (Include 1 clean [MERMAID]...[/MERMAID] diagram whenever states, trees, pipelines, or FSMs clarify the solution)'}
-- Active Skill: ${activeSkill?.name || 'AIR 10 Academy'}${activeSkill?.prompt ? ` — ${activeSkill.prompt.slice(0, 500)}` : ''}
+- Language: ${isHinglish ? 'MANDATORY Hinglish — natural Indian-English + Hindi mix in Latin script, keeping all CS terms, formulas, and code in English.' : 'Pure crisp English only (no Hindi words).'}
+- Visual Diagrams: ${diagramRuleLine}
+${studyTagsRule}
+${skillRuleLine}
+${wantsSchedule ? `\n${SCHEDULE_TASK_SCHEMA_DIRECTIVE}\n` : ''}
 ${practiceDirective ? `\n${practiceDirective}\n` : ''}
 [LIVE APNANIL STUDENT DATA & PAST MEMORY — REAL-TIME]
 ${snapshot.formattedPromptBlock}
@@ -283,7 +342,6 @@ ${snapshot.formattedPromptBlock}
 STRICT GROUNDING & CROSS-CHAT INSTRUCTIONS:
 - You HAVE live real-time access to the student's current IST time, weak subjects, completed tests, Vault traps, ALL saved memories, Scheduled Tasks (including ready notes), and Recent Chat Sessions shown above — even on Turn 1 of a brand-new chat.
 - NEVER claim you don't retain memory between chats, don't know previous discussions, or can't access scheduled tasks.
-- When asked about past chats, scheduled tasks (e.g. "what did I schedule for 8am?"), ready notes, or weak subjects, answer immediately using the snapshot above.
 - ${groundingRule}`;
 
     const recentMessages = history.slice(-6).map((m) => ({
@@ -305,28 +363,85 @@ STRICT GROUNDING & CROSS-CHAT INSTRUCTIONS:
           ]
         : userText;
 
-    // SubQ reasoning model requirement: omit temperature, top_p, frequency_penalty, presence_penalty
-    const upstream = await fetch(normalizeEndpoint(baseUrl), {
-      method: 'POST',
-      signal: req.signal,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        reasoning_effort: reasoningEffort,
-        stream: true,
-        messages: [
-          { role: 'system', content: STATIC_AIR10_SYSTEM_PROMPT },
-          { role: 'system', content: dynamicContextPrompt },
-          ...recentMessages,
-          { role: 'user', content: userPayload },
-        ],
-      }),
-    });
+    const upstreamCtrl = new AbortController();
+    let abortReason: 'hard' | 'idle' | 'parent' | null = null;
+    let idleTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const hardTimer = setTimeout(() => {
+      abortReason = 'hard';
+      upstreamCtrl.abort();
+    }, 55000);
+
+    const resetIdleTimer = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        abortReason = 'idle';
+        upstreamCtrl.abort();
+      }, 28000);
+    };
+    resetIdleTimer();
+
+    const onParentAbort = () => {
+      abortReason = 'parent';
+      upstreamCtrl.abort();
+    };
+    req.signal?.addEventListener('abort', onParentAbort, { once: true });
+
+    const clearUpstreamTimers = () => {
+      clearTimeout(hardTimer);
+      if (idleTimer) {
+        clearTimeout(idleTimer);
+        idleTimer = null;
+      }
+      req.signal?.removeEventListener('abort', onParentAbort);
+    };
+
+    let upstream: Response;
+    try {
+      // SubQ reasoning model requirement: omit temperature, top_p, frequency_penalty, presence_penalty
+      upstream = await fetch(normalizeEndpoint(baseUrl), {
+        method: 'POST',
+        signal: upstreamCtrl.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          reasoning_effort: reasoningEffort,
+          stream: true,
+          messages: [
+            { role: 'system', content: STATIC_AIR10_SYSTEM_PROMPT },
+            { role: 'system', content: dynamicContextPrompt },
+            ...recentMessages,
+            { role: 'user', content: userPayload },
+          ],
+        }),
+      });
+    } catch (fetchErr) {
+      clearUpstreamTimers();
+      if (req.signal?.aborted || abortReason === 'parent') {
+        return new Response(JSON.stringify({ error: 'Cancelled by client' }), {
+          status: 499,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      const timeoutMsg =
+        abortReason === 'idle'
+          ? 'SubQ stream idle for 28s before response'
+          : abortReason === 'hard'
+            ? 'SubQ chat timed out after 55s'
+            : fetchErr instanceof Error
+              ? fetchErr.message
+              : 'Unable to reach SubQ upstream';
+      return new Response(JSON.stringify({ error: timeoutMsg }), {
+        status: 504,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
 
     if (!upstream.ok || !upstream.body) {
+      clearUpstreamTimers();
       const errText = await upstream.text().catch(() => '');
       return new Response(
         JSON.stringify({ error: `SubQ API HTTP ${upstream.status}: ${errText.slice(0, 160)}` }),
@@ -345,6 +460,7 @@ STRICT GROUNDING & CROSS-CHAT INSTRUCTIONS:
           while (true) {
             const { done, value } = await reader.read();
             if (done) break;
+            resetIdleTimer();
             buffer += decoder.decode(value, { stream: true });
 
             const lines = buffer.split('\n');
@@ -392,7 +508,7 @@ STRICT GROUNDING & CROSS-CHAT INSTRUCTIONS:
           );
           controller.close();
         } catch (err) {
-          if (req.signal.aborted) {
+          if (req.signal.aborted || abortReason === 'parent') {
             try {
               controller.close();
             } catch {
@@ -400,14 +516,29 @@ STRICT GROUNDING & CROSS-CHAT INSTRUCTIONS:
             }
             return;
           }
+          const streamErrMsg =
+            abortReason === 'idle'
+              ? 'SubQ stream idle for 28s'
+              : abortReason === 'hard'
+                ? 'SubQ chat reached 55s limit'
+                : err instanceof Error
+                  ? err.message
+                  : 'Stream interrupted';
           controller.enqueue(
             encoder.encode(
               `data: ${JSON.stringify({
-                error: err instanceof Error ? err.message : 'Stream interrupted',
+                error: streamErrMsg,
               })}\n\n`
             )
           );
           controller.close();
+        } finally {
+          clearUpstreamTimers();
+          try {
+            reader.releaseLock();
+          } catch {
+            // already released
+          }
         }
       },
     });

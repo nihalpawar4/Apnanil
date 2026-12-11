@@ -1251,13 +1251,18 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
       };
 
       if (!params.skipUserMessage) {
-        const updatedThreads1 = await persistChatTurn({
+        void persistChatTurn({
           thread: currentThread,
           newMessages: [userMsg],
           allMessages: nextAll,
           uid: uidRef.current,
-        });
-        setThreads(updatedThreads1);
+        })
+          .then((updatedThreads1) => {
+            setThreads(updatedThreads1);
+          })
+          .catch((err) => {
+            console.warn('[chat] non-blocking pre-turn persist failed:', err);
+          });
       }
 
       setStreamingByThread((prev) => ({
@@ -1272,7 +1277,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
 
       const jobId = `job-ai-${Date.now()}`;
       const jobCreated = new Date().toISOString();
-      await upsertJob({
+      const runningJob: BackgroundJob = {
         id: jobId,
         type: 'ai_chat',
         title: 'ApnaNil AI Writing...',
@@ -1284,7 +1289,10 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
         targetTab: 'ai',
         createdAt: jobCreated,
         updatedAt: jobCreated,
-      });
+      };
+      setJobs((prev) =>
+        [runningJob, ...prev.filter((j) => j.id !== jobId)].slice(0, 20)
+      );
 
       const chatAbortCtrl = new AbortController();
       chatAbortControllersRef.current.set(targetThreadId, chatAbortCtrl);
@@ -1300,7 +1308,10 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
           signal: chatAbortCtrl.signal,
           body: JSON.stringify({
             uid: uidRef.current,
-            history: nextAll,
+            history: nextAll.slice(-6).map((m) => ({
+              role: m.role,
+              content: m.content,
+            })),
             userText: userMsg.content,
             images: attached,
             activeSkill: params.activeSkill,
@@ -1310,10 +1321,6 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
             thinkPreset: resolvedThinkPreset,
             chatMode: resolvedChatMode,
             language: profileRef.current.language,
-            teachingDepth:
-              profileRef.current.responseMode === 'Sprint Fast'
-                ? 'Sprint'
-                : 'Professor',
             visualDiagrams:
               profileRef.current.diagramMode === 'Visual Diagrams ON',
           }),
@@ -1414,7 +1421,6 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
               errorMsg: null,
             },
           }));
-          await deleteJob(jobId, uidRef.current);
           setJobs((prev) => prev.filter((j) => j.id !== jobId));
           return;
         }
@@ -1467,7 +1473,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
           setChatMessages(finalAll);
         }
 
-        const updatedThreads2 = await persistChatTurn({
+        void persistChatTurn({
           thread: {
             ...currentThread,
             messageCount: finalAll.length,
@@ -1477,8 +1483,13 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
           newMessages: [botMsg],
           allMessages: finalAll,
           uid: uidRef.current,
-        });
-        setThreads(updatedThreads2);
+        })
+          .then((updatedThreads2) => {
+            setThreads(updatedThreads2);
+          })
+          .catch((err) => {
+            console.warn('[chat] non-blocking post-turn persist failed:', err);
+          });
 
         setStreamingByThread((prev) => ({
           ...prev,
@@ -1490,7 +1501,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
           },
         }));
 
-        await upsertJob({
+        const completedJob: BackgroundJob = {
           id: jobId,
           type: 'ai_chat',
           title: wasAborted ? 'ApnaNil AI Stopped' : 'ApnaNil AI Reply Ready',
@@ -1502,7 +1513,10 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
           targetTab: 'ai',
           createdAt: jobCreated,
           updatedAt: new Date().toISOString(),
-        });
+        };
+        setJobs((prev) =>
+          [completedJob, ...prev.filter((j) => j.id !== jobId)].slice(0, 20)
+        );
 
         await markActivity();
 
@@ -1549,7 +1563,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
             if (activeThreadIdRef.current === targetThreadId) {
               setChatMessages(partialFinalAll);
             }
-            const partialThreads = await persistChatTurn({
+            void persistChatTurn({
               thread: {
                 ...currentThread,
                 messageCount: partialFinalAll.length,
@@ -1559,8 +1573,13 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
               newMessages: [partialBotMsg],
               allMessages: partialFinalAll,
               uid: uidRef.current,
-            });
-            setThreads(partialThreads);
+            })
+              .then((partialThreads) => {
+                setThreads(partialThreads);
+              })
+              .catch((persistErr) => {
+                console.warn('[chat] non-blocking partial persist failed:', persistErr);
+              });
           }
           setStreamingByThread((prev) => ({
             ...prev,
@@ -1571,7 +1590,6 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
               errorMsg: null,
             },
           }));
-          await deleteJob(jobId, uidRef.current);
           setJobs((prev) => prev.filter((j) => j.id !== jobId));
           return;
         }
@@ -1581,7 +1599,7 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
           ...prev,
           [targetThreadId]: { sending: false, streamingContent: '', errorMsg: msg },
         }));
-        await upsertJob({
+        const failedJob: BackgroundJob = {
           id: jobId,
           type: 'ai_chat',
           title: 'ApnaNil AI Reply Failed',
@@ -1594,14 +1612,17 @@ export const BackgroundJobsProvider: React.FC<{ children: React.ReactNode }> = (
           error: msg,
           createdAt: jobCreated,
           updatedAt: new Date().toISOString(),
-        });
+        };
+        setJobs((prev) =>
+          [failedJob, ...prev.filter((j) => j.id !== jobId)].slice(0, 20)
+        );
       } finally {
         if (chatAbortControllersRef.current.get(targetThreadId) === chatAbortCtrl) {
           chatAbortControllersRef.current.delete(targetThreadId);
         }
       }
     },
-    [markActivity, showCompletionToast, upsertJob]
+    [markActivity, showCompletionToast]
   );
 
   /* ---------------------------------------------------------------------- */

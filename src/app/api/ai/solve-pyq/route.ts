@@ -6,6 +6,8 @@ import { sanitizeAndParseJson } from '@/lib/jsonRepair';
 import { PyqSolution } from '@/types';
 
 export const runtime = 'nodejs';
+export const maxDuration = 60;
+export const dynamic = 'force-dynamic';
 
 interface SolvePyqBody {
   pyqId: string;

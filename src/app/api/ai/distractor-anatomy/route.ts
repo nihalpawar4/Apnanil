@@ -7,7 +7,7 @@ import { callSubqChatCompletion, hasSubqApiKey } from '@/lib/subqClient';
 import { DistractorAnatomyItem, DistractorAnatomyResult, Question } from '@/types';
 
 export const runtime = 'nodejs';
-export const maxDuration = 300;
+export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
 
 interface DistractorRequestBody {

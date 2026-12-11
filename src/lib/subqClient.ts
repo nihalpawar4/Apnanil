@@ -1,4 +1,12 @@
-import { ReasoningLevel } from '@/types';
+import { ReasoningLevel, SubqReasoningEffort } from '@/types';
+
+export function normalizeSubqReasoningEffort(
+  effort?: ReasoningLevel | SubqReasoningEffort | 'turbo' | 'deep'
+): SubqReasoningEffort {
+  if (effort === 'max' || effort === 'high') return 'high';
+  if (effort === 'medium' || effort === 'deep') return 'medium';
+  return 'low';
+}
 
 export interface SubqJsonSchemaFormat {
   type: 'json_schema';
@@ -12,7 +20,7 @@ export interface SubqJsonSchemaFormat {
 export interface SubqCallParams {
   systemPrompt: string;
   userPrompt: string;
-  reasoningEffort?: ReasoningLevel;
+  reasoningEffort?: ReasoningLevel | SubqReasoningEffort;
   responseFormat?: SubqJsonSchemaFormat;
   timeoutMs?: number;
   idleTimeoutMs?: number;
@@ -167,7 +175,7 @@ async function executeSingleSubqRequest(params: {
   endpoint: string;
   apiKey: string;
   model: string;
-  reasoningEffort: ReasoningLevel;
+  reasoningEffort: SubqReasoningEffort;
   systemPrompt: string;
   userPrompt: string;
   responseFormat?: SubqJsonSchemaFormat;
@@ -230,7 +238,7 @@ async function executeSingleSubqRequest(params: {
     // SubQ reasoning model requirement:
     // - Pin subq-savant-1.4
     // - Omit temperature, top_p, frequency_penalty, presence_penalty, logprobs, logit_bias, max_tokens
-    // - Pass reasoning_effort: 'low' | 'high' | 'max' (never 'none')
+    // - Pass reasoning_effort: 'low' | 'medium' | 'high' (never 'max' or 'none')
     const bodyPayload: Record<string, unknown> = {
       model: params.model,
       reasoning_effort: params.reasoningEffort,
@@ -378,11 +386,12 @@ export async function callSubqChatCompletion(
   const model = resolveSubqModel();
   const endpoint = resolveSubqEndpoint();
   const timeoutMs = Math.max(5000, params.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-  const reasoningEffort: ReasoningLevel =
-    params.reasoningEffort === 'high' || params.reasoningEffort === 'max'
-      ? params.reasoningEffort
-      : 'low';
+  const reasoningEffort: SubqReasoningEffort = normalizeSubqReasoningEffort(
+    params.reasoningEffort
+  );
   const useStream = Boolean(params.stream);
+  const effectiveIdleTimeoutMs =
+    params.idleTimeoutMs ?? (useStream ? 35000 : undefined);
 
   if (!apiKey) {
     return {
@@ -407,7 +416,7 @@ export async function callSubqChatCompletion(
     userPrompt: params.userPrompt,
     responseFormat: params.responseFormat,
     timeoutMs,
-    idleTimeoutMs: params.idleTimeoutMs,
+    idleTimeoutMs: effectiveIdleTimeoutMs,
     stream: useStream,
     parentSignal: params.signal,
     noStore: params.noStore,
@@ -476,7 +485,7 @@ export async function callSubqChatCompletion(
     userPrompt: fallbackPrompt,
     responseFormat: undefined,
     timeoutMs,
-    idleTimeoutMs: params.idleTimeoutMs,
+    idleTimeoutMs: effectiveIdleTimeoutMs,
     stream: useStream,
     parentSignal: params.signal,
     noStore: params.noStore,

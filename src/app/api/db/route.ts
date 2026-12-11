@@ -10,6 +10,23 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+const MEMORY_INVALIDATING_COLLECTIONS = new Set([
+  'aiMemory',
+  'scheduled_tasks',
+  'tests',
+  'notes',
+  'syllabus',
+  'completedPyqs',
+  'profile',
+  'instinctSessions',
+]);
+
+function shouldInvalidateMemoryCache(path: string): boolean {
+  const parts = path.split('/').filter(Boolean);
+  const collection = parts[2] || '';
+  return MEMORY_INVALIDATING_COLLECTIONS.has(collection);
+}
+
 type DbAction =
   | 'getDoc'
   | 'setDoc'
@@ -247,7 +264,9 @@ export async function POST(req: NextRequest) {
         },
         { merge: merge ?? true }
       );
-      invalidateStudentMemoryCache(uid);
+      if (shouldInvalidateMemoryCache(check.path)) {
+        invalidateStudentMemoryCache(uid);
+      }
       return NextResponse.json({ ok: true });
     }
 
@@ -265,7 +284,9 @@ export async function POST(req: NextRequest) {
         ...cleaned,
         updatedAt: FieldValue.serverTimestamp(),
       });
-      invalidateStudentMemoryCache(uid);
+      if (shouldInvalidateMemoryCache(check.path)) {
+        invalidateStudentMemoryCache(uid);
+      }
       return NextResponse.json({ ok: true });
     }
 
@@ -275,7 +296,9 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: check.error }, { status: check.status });
       }
       await db.doc(check.path).delete();
-      invalidateStudentMemoryCache(uid);
+      if (shouldInvalidateMemoryCache(check.path)) {
+        invalidateStudentMemoryCache(uid);
+      }
       return NextResponse.json({ ok: true });
     }
 

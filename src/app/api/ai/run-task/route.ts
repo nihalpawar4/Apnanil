@@ -3,7 +3,7 @@ import { getAdminAuth, isAdminConfigured } from '@/lib/firebaseAdmin';
 import { claimAndExecuteScheduledTask } from '@/lib/scheduledTaskServer';
 
 export const runtime = 'nodejs';
-export const maxDuration = 120;
+export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
 
 interface RunTaskBody {

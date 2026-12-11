@@ -208,23 +208,26 @@ Assistant reply summary: ${assistantContent.slice(0, 900)}`;
       },
     });
 
-    if (uid && uid !== 'local-dev' && isAdminConfigured()) {
-      await getAdminDb()
-        .doc(`users/${uid}/chats/${chatId}`)
-        .set(
-          {
-            summary: cleanSummary,
-            updatedAt: new Date().toISOString(),
-          },
-          { merge: true }
-        )
-        .catch(() => undefined);
-    }
+    if (updatedDoc.savedCount > 0) {
+      if (uid && uid !== 'local-dev' && isAdminConfigured()) {
+        await getAdminDb()
+          .doc(`users/${uid}/chats/${chatId}`)
+          .set(
+            {
+              summary: cleanSummary,
+              updatedAt: new Date().toISOString(),
+            },
+            { merge: true }
+          )
+          .catch(() => undefined);
+      }
 
-    invalidateStudentMemoryCache(uid);
+      invalidateStudentMemoryCache(uid);
+    }
 
     return NextResponse.json({
       ok: true,
+      savedCount: updatedDoc.savedCount,
       factsCount: updatedDoc.facts.length,
       sessionsCount: updatedDoc.recentSessions.length,
     });

@@ -31,8 +31,30 @@ interface PracticeNextRequestBody {
   questionType?: PracticeQuestionType;
   marks?: PracticeMarksFilter;
   language?: LanguageMode;
-  reasoningEffort?: SubqReasoningEffort | ReasoningLevel;
+  reasoningEffort?: SubqReasoningEffort | ReasoningLevel | 'turbo' | 'deep';
+  thinkPreset?: 'turbo' | 'deep' | 'max';
   avoidSnippets?: string[];
+}
+
+function mapPracticeReasoningEffort(
+  reasoningEffort?: string | null,
+  thinkPreset?: string | null
+): SubqReasoningEffort {
+  if (
+    thinkPreset === 'max' ||
+    reasoningEffort === 'max' ||
+    reasoningEffort === 'high'
+  ) {
+    return 'high';
+  }
+  if (
+    thinkPreset === 'deep' ||
+    reasoningEffort === 'deep' ||
+    reasoningEffort === 'medium'
+  ) {
+    return 'medium';
+  }
+  return 'low';
 }
 
 // Static <450-token cacheable prefix MUST remain first
@@ -251,12 +273,10 @@ export async function POST(req: NextRequest) {
     const marks: PracticeMarksFilter = body.marks || 'MIX';
     const language: LanguageMode = body.language === 'Hinglish' ? 'Hinglish' : 'English';
 
-    const reasoningEffort: ReasoningLevel =
-      body.reasoningEffort === 'max'
-        ? 'max'
-        : body.reasoningEffort === 'high' || body.reasoningEffort === 'medium'
-          ? 'high'
-          : 'low';
+    const reasoningEffort: SubqReasoningEffort = mapPracticeReasoningEffort(
+      body.reasoningEffort,
+      body.thinkPreset
+    );
 
     const subjectHint = inferSubjectHint(topic);
     const seedList = sampleRealPyqSeeds(
@@ -290,58 +310,135 @@ export async function POST(req: NextRequest) {
       .filter(Boolean)
       .join('\n');
 
-    const result = await callSubqChatCompletion({
-      systemPrompt: STATIC_PRACTICE_SYSTEM_PROMPT,
-      userPrompt,
-      reasoningEffort,
-      stream: true,
-      timeoutMs: 55000,
-      idleTimeoutMs: 28000,
-      signal: req.signal,
-      noStore: true,
+    const encoder = new TextEncoder();
+    const streamAbortCtrl = new AbortController();
+    const onReqAbort = () => streamAbortCtrl.abort();
+    req.signal?.addEventListener('abort', onReqAbort, { once: true });
+
+    const stream = new ReadableStream({
+      async start(controller) {
+        let closed = false;
+        const safeEnqueue = (payload: Record<string, unknown>) => {
+          if (closed || streamAbortCtrl.signal.aborted) return;
+          try {
+            controller.enqueue(encoder.encode(`${JSON.stringify(payload)}\n`));
+          } catch {
+            closed = true;
+          }
+        };
+        const safeClose = () => {
+          if (closed) return;
+          closed = true;
+          try {
+            controller.close();
+          } catch {
+            // already closed
+          }
+        };
+
+        // Send initial + 3s NDJSON keepalive pings so mobile/Vercel connections never idle out
+        safeEnqueue({ type: 'ping' });
+        const pingTimer = setInterval(() => {
+          safeEnqueue({ type: 'ping' });
+        }, 3000);
+
+        try {
+          const result = await callSubqChatCompletion({
+            systemPrompt: STATIC_PRACTICE_SYSTEM_PROMPT,
+            userPrompt,
+            reasoningEffort,
+            stream: true,
+            timeoutMs: 57000,
+            idleTimeoutMs: 35000,
+            signal: streamAbortCtrl.signal,
+            noStore: true,
+          });
+
+          if (!result.keyConfigured) {
+            safeEnqueue({
+              type: 'card',
+              ok: true,
+              card: pickOfflineFallbackCard(questionType, marks),
+              latencyMs: 0,
+              offlineFallback: true,
+            });
+            return;
+          }
+
+          if (
+            result.status === 499 ||
+            req.signal?.aborted ||
+            streamAbortCtrl.signal.aborted
+          ) {
+            safeEnqueue({
+              type: 'error',
+              status: 499,
+              error: 'Practice request cancelled',
+            });
+            return;
+          }
+
+          if (!result.ok || !result.content) {
+            safeEnqueue({
+              type: 'error',
+              status: result.status >= 400 ? result.status : 502,
+              error:
+                result.error || 'Failed to generate next practice question',
+            });
+            return;
+          }
+
+          const parsed = sanitizeAndParseQuizJson<Record<string, unknown>>(
+            result.content
+          );
+          const card = parsed
+            ? normalizeQuizCardPayload(parsed, questionType, marks)
+            : null;
+
+          if (!card) {
+            safeEnqueue({
+              type: 'error',
+              status: 502,
+              error: 'AI returned malformed practice JSON. Try again.',
+            });
+            return;
+          }
+
+          safeEnqueue({
+            type: 'card',
+            ok: true,
+            card,
+            latencyMs: result.latencyMs,
+          });
+        } catch (err) {
+          if (!streamAbortCtrl.signal.aborted) {
+            safeEnqueue({
+              type: 'error',
+              status: 500,
+              error:
+                err instanceof Error
+                  ? err.message
+                  : 'Unexpected practice stream error',
+            });
+          }
+        } finally {
+          clearInterval(pingTimer);
+          req.signal?.removeEventListener('abort', onReqAbort);
+          safeClose();
+        }
+      },
+      cancel() {
+        streamAbortCtrl.abort();
+        req.signal?.removeEventListener('abort', onReqAbort);
+      },
     });
 
-    if (!result.keyConfigured) {
-      return NextResponse.json({
-        ok: true,
-        card: pickOfflineFallbackCard(questionType, marks),
-        latencyMs: 0,
-        offlineFallback: true,
-      });
-    }
-
-    if (result.status === 499 || req.signal.aborted) {
-      return NextResponse.json(
-        { error: 'Practice request cancelled' },
-        { status: 499 }
-      );
-    }
-
-    if (!result.ok || !result.content) {
-      return NextResponse.json(
-        {
-          error: result.error || 'Failed to generate next practice question',
-        },
-        { status: result.status >= 400 ? result.status : 502 }
-      );
-    }
-
-    const parsed = sanitizeAndParseQuizJson<Record<string, unknown>>(result.content);
-    const card = parsed
-      ? normalizeQuizCardPayload(parsed, questionType, marks)
-      : null;
-
-    if (!card) {
-      return NextResponse.json(
-        { error: 'AI returned malformed practice JSON. Try again.' },
-        { status: 502 }
-      );
-    }
-
-    return NextResponse.json({
-      ok: true,
-      card,
-      latencyMs: result.latencyMs,
+    return new Response(stream, {
+      headers: {
+        'Content-Type': 'application/x-ndjson; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        'X-Accel-Buffering': 'no',
+      },
     });
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {

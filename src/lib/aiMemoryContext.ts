@@ -33,7 +33,7 @@ interface CachedMemoryEntry {
   snapshot: StudentLiveMemorySnapshot;
 }
 
-const CACHE_TTL_MS = 30000;
+const CACHE_TTL_MS = 90000;
 const FIRESTORE_TIMEOUT_MS = 1500;
 const MAX_FACTS = 25;
 const MAX_SESSIONS = 8;
@@ -440,11 +440,9 @@ export function buildStudentMemorySnapshotFromRecords(params: {
     for (const t of activeOrRecentTasks) {
       const readyArtifact =
         t.status === 'completed'
-          ? t.resultContent
-            ? ` | Ready notes excerpt: "${cleanLine(t.resultContent, 140)}"`
-            : t.resultTestId
-              ? ` | Test ready (id=${t.resultTestId})`
-              : ' | Ready'
+          ? t.resultTestId
+            ? ` | Test ready (id=${t.resultTestId})`
+            : ' | Ready'
           : '';
       lines.push(
         `- [${t.status.toUpperCase()} @ ${formatIstShort(t.scheduledFor)} IST] ${cleanLine(t.title, 55)} (${t.taskType}, ${t.subject})${readyArtifact}`
@@ -524,8 +522,11 @@ export async function mergeAndSaveAiMemory(
     studyGoal?: string;
     session?: AiMemorySessionSummary;
   }
-): Promise<AiMemoryDocument> {
+): Promise<AiMemoryDocument & { savedCount: number }> {
   const existing = await loadAiMemoryServer(uid);
+  const existingNorms = new Set(
+    (existing.facts || []).map((f) => normalizeQuestionStem(f)).filter(Boolean)
+  );
   const mergedFacts: string[] = [];
   const seenStems: string[] = [];
 
@@ -557,30 +558,49 @@ export async function mergeAndSaveAiMemory(
     if (mergedFacts.length >= MAX_FACTS) break;
   }
 
+  const newFactCount = mergedFacts.filter((f) => {
+    const n = normalizeQuestionStem(f);
+    return n && !existingNorms.has(n);
+  }).length;
+
   let recentSessions = [...(existing.recentSessions || [])];
+  let sessionChanged = false;
   if (update.session && update.session.chatId) {
+    const prevSession = recentSessions.find(
+      (s) => s.chatId === update.session!.chatId
+    );
+    sessionChanged =
+      !prevSession ||
+      prevSession.summary !== update.session.summary ||
+      prevSession.topic !== update.session.topic ||
+      (prevSession.unresolvedDoubt || '') !==
+        (update.session.unresolvedDoubt || '');
     recentSessions = [
       update.session,
       ...recentSessions.filter((s) => s.chatId !== update.session!.chatId),
     ].slice(0, MAX_SESSIONS);
   }
 
+  const nextGoal = update.studyGoal?.trim()
+    ? cleanLine(update.studyGoal, 160)
+    : existing.lastStudyGoal || '';
+  const goalChanged = nextGoal !== (existing.lastStudyGoal || '');
+  const savedCount =
+    newFactCount + (goalChanged ? 1 : 0) + (sessionChanged ? 1 : 0);
+
   const nextDoc: AiMemoryDocument = {
     facts: mergedFacts,
     recentSessions,
-    lastStudyGoal: update.studyGoal?.trim()
-      ? cleanLine(update.studyGoal, 160)
-      : existing.lastStudyGoal || '',
-    updatedAt: new Date().toISOString(),
+    lastStudyGoal: nextGoal,
+    updatedAt: savedCount > 0 ? new Date().toISOString() : existing.updatedAt || '',
   };
 
-  if (uid && isAdminConfigured()) {
+  if (savedCount > 0 && uid && isAdminConfigured()) {
     const db = getAdminDb();
     await db.doc(`users/${uid}/aiMemory/main`).set(nextDoc, { merge: false });
   }
 
-  invalidateStudentMemoryCache(uid);
-  return nextDoc;
+  return { ...nextDoc, savedCount };
 }
 
 /**
@@ -634,15 +654,76 @@ export async function buildLiveStudentContext(
       scheduledSnap,
     ] = await Promise.all([
       db.doc(`users/${uid}/profile/main`).get(),
-      db.collection(`users/${uid}/tests`).get(),
-      db.collection(`users/${uid}/notes`).get(),
-      db.collection(`users/${uid}/questionBank`).limit(60).get(),
-      db.collection(`users/${uid}/syllabus`).get(),
+      db
+        .collection(`users/${uid}/tests`)
+        .select(
+          'title',
+          'subject',
+          'status',
+          'score',
+          'maxScore',
+          'accuracy',
+          'createdAt',
+          'answers',
+          'mistakeTags',
+          'questions'
+        )
+        .limit(15)
+        .get(),
+      db
+        .collection(`users/${uid}/notes`)
+        .select('title', 'subject', 'topic', 'category', 'createdAt')
+        .limit(20)
+        .get(),
+      db
+        .collection(`users/${uid}/questionBank`)
+        .select('subject', 'source', 'bookmarked')
+        .limit(40)
+        .get(),
+      db.collection(`users/${uid}/syllabus`).limit(20).get(),
       db.doc(`users/${uid}/aiMemory/main`).get(),
-      db.collection(`users/${uid}/chats`).limit(12).get(),
-      db.collection(`users/${uid}/completedPyqs`).get(),
-      db.collection(`users/${uid}/instinctSessions`).get(),
-      db.collection(`users/${uid}/scheduled_tasks`).get(),
+      db
+        .collection(`users/${uid}/chats`)
+        .select('title', 'subject', 'lastMessagePreview', 'summary', 'updatedAt')
+        .limit(12)
+        .get(),
+      db
+        .collection(`users/${uid}/completedPyqs`)
+        .select(
+          'pyqId',
+          'subject',
+          'year',
+          'questionType',
+          'isCorrect',
+          'completedAt',
+          'attempts'
+        )
+        .limit(200)
+        .get(),
+      db
+        .collection(`users/${uid}/instinctSessions`)
+        .select(
+          'instinctAccuracyPct',
+          'estimatedMinutesSaved',
+          'overCommitCount',
+          'tooCautiousCount'
+        )
+        .limit(20)
+        .get(),
+      db
+        .collection(`users/${uid}/scheduled_tasks`)
+        .select(
+          'title',
+          'taskType',
+          'subject',
+          'topic',
+          'scheduledFor',
+          'status',
+          'resultTestId',
+          'notified'
+        )
+        .limit(20)
+        .get(),
     ]);
 
     const profileData = profileSnap.exists

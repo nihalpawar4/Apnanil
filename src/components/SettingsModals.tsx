@@ -366,36 +366,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
 
-                {/* Teaching Style */}
-                <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
-                  <span className="text-[13px] font-semibold text-[#0E0E12] dark:text-[#F5F5F7]">
-                    Teaching Style
-                  </span>
-                  <div className="glass-inset p-0.5 rounded-xl grid grid-cols-2 gap-0.5">
-                    {(
-                      [
-                        { id: 'AIR 10 Professor', label: 'Professor' },
-                        { id: 'Sprint Fast', label: 'Sprint' },
-                      ] as const
-                    ).map((mode) => (
-                      <button
-                        key={mode.id}
-                        type="button"
-                        onClick={() =>
-                          onUpdateProfile({ ...profile, responseMode: mode.id })
-                        }
-                        className={`h-7 px-2.5 rounded-[10px] text-[11.5px] font-bold transition-colors ${
-                          profile.responseMode === mode.id
-                            ? 'bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] shadow-sm'
-                            : 'text-[#4E5468] dark:text-[#A1A1A6]'
-                        }`}
-                      >
-                        {mode.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
                 {/* Visual Diagrams (iOS Switch) */}
                 <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
                   <div className="min-w-0">
@@ -754,7 +724,6 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
   const [focusSubject, setFocusSubject] = useState(profile.focusSubject);
   const [weakInput, setWeakInput] = useState(profile.weakSubjects.join(', '));
   const [sprintDay, setSprintDay] = useState(profile.sprintDay);
-  const [dailyGoalHours, setDailyGoalHours] = useState(profile.dailyGoalHours);
 
   useModalBodyLock(open);
 
@@ -763,7 +732,6 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
     setFocusSubject(profile.focusSubject);
     setWeakInput(profile.weakSubjects.join(', '));
     setSprintDay(profile.sprintDay);
-    setDailyGoalHours(profile.dailyGoalHours);
   }, [profile, open]);
 
   return (
@@ -835,23 +803,6 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                     className="w-full h-11 px-3.5 rounded-[16px] bg-[#F4F5FA] text-[13px] font-bold text-[#0E0E12] outline-none tabular-nums"
                   />
                 </div>
-                <div>
-                  <label className="text-[11.5px] font-semibold text-[#84889C] block mb-1">
-                    Daily Goal (Hours)
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={16}
-                    value={dailyGoalHours}
-                    onChange={(e) =>
-                      setDailyGoalHours(
-                        Math.max(1, Math.min(16, Number(e.target.value) || 6))
-                      )
-                    }
-                    className="w-full h-11 px-3.5 rounded-[16px] bg-[#F4F5FA] text-[13px] font-bold text-[#0E0E12] outline-none tabular-nums"
-                  />
-                </div>
               </div>
 
               <div>
@@ -894,7 +845,6 @@ export const PersonalizationModal: React.FC<PersonalizationModalProps> = ({
                     .slice(0, 12),
                   sprintDay,
                   sprintStartDate: new Date(startMs).toISOString().slice(0, 10),
-                  dailyGoalHours,
                 });
                 onClose();
               }}

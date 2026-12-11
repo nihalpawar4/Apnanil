@@ -10,7 +10,7 @@ import { callSubqChatCompletion, hasSubqApiKey } from '@/lib/subqClient';
 import { KeyVerificationResult, QuestionType } from '@/types';
 
 export const runtime = 'nodejs';
-export const maxDuration = 300;
+export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
 
 interface VerifyKeyRequestBody {
@@ -121,7 +121,7 @@ export async function POST(req: NextRequest) {
         userPrompt: attemptUserPrompt,
         reasoningEffort: 'high',
         stream: true,
-        timeoutMs: 120000,
+        timeoutMs: attempt === 0 ? 54000 : 20000,
         signal: req.signal,
       });
 
@@ -135,7 +135,11 @@ export async function POST(req: NextRequest) {
       if (!subqRes.ok) {
         lastStatus = subqRes.status;
         lastError = subqRes.error || `SubQ HTTP ${subqRes.status}`;
-        if (subqRes.status === 401 || subqRes.status === 403) {
+        if (
+          subqRes.status === 401 ||
+          subqRes.status === 403 ||
+          subqRes.latencyMs > 38000
+        ) {
           return NextResponse.json(
             { error: lastError },
             { status: subqRes.status }

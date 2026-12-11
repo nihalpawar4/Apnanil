@@ -1047,12 +1047,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
       prefetchAbortRef.current = ctrl;
       prefetchedEntryRef.current = null;
 
-      const effort: ReasoningLevel =
-        activeReasoning === 'max'
-          ? 'max'
-          : activeReasoning === 'high'
-            ? 'high'
-            : 'low';
+      const effort: SubqReasoningEffort = 'low';
 
       const promise = fetchPracticeCard({
         topic: ctx.topic,
@@ -1086,7 +1081,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
         promise,
       };
     },
-    [activeReasoning, profile.language]
+    [profile.language]
   );
 
   const runPracticePromptTurn = useCallback(
@@ -1146,7 +1141,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
           questionType: practiceType,
           marks: practiceMarks,
           language: profile.language,
-          reasoningEffort: activeReasoning,
+          reasoningEffort: mappedReasoningEffort,
           avoidSnippets: extractAvoidSnippetsFromMessages(baseMsgs, 6),
           signal: ctrl.signal,
         });
@@ -1189,11 +1184,11 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
       }
     },
     [
-      activeReasoning,
       activeThreadId,
       appendPracticeTurnToThread,
       awaitingNextPractice,
       displayMessages,
+      mappedReasoningEffort,
       practiceMarks,
       practiceType,
       profile.language,
@@ -1365,7 +1360,7 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
           questionType: practiceType,
           marks: practiceMarks,
           language: profile.language,
-          reasoningEffort: activeReasoning,
+          reasoningEffort: mappedReasoningEffort,
           avoidSnippets: extractAvoidSnippetsFromMessages(displayMessages, 6),
           signal: ctrl.signal,
         });
@@ -1387,12 +1382,12 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
       }
     },
     [
-      activeReasoning,
       activeThreadId,
       appendPracticeTurnToThread,
       awaitingNextPractice,
       displayMessages,
       loadingPracticeFirst,
+      mappedReasoningEffort,
       practiceMarks,
       practiceType,
       profile.language,
@@ -2799,25 +2794,6 @@ export const AiWorkspaceView: React.FC<AiWorkspaceViewProps> = ({
 
               {/* Clean Segmented Preference Controls */}
               <div className="space-y-2.5">
-                <div className="grid grid-cols-2 gap-1.5 glass-inset p-1 rounded-2xl">
-                  {(['AIR 10 Professor', 'Sprint Fast'] as const).map((rm) => (
-                    <button
-                      key={rm}
-                      type="button"
-                      onClick={() =>
-                        onUpdateProfile({ ...profile, responseMode: rm })
-                      }
-                      className={`h-9 rounded-xl text-[12px] font-semibold transition-all ${
-                        profile.responseMode === rm
-                          ? 'bg-[#0E0E12] dark:bg-[#F5F5F7] text-white dark:text-[#000000] shadow-sm'
-                          : 'text-[#62667A] dark:text-[#A1A1A6]'
-                      }`}
-                    >
-                      {rm === 'AIR 10 Professor' ? 'Professor Depth' : 'Sprint Fast'}
-                    </button>
-                  ))}
-                </div>
-
                 <div className="space-y-1">
                   <div className="flex items-center gap-1.5">
                     <p className="text-[11px] font-bold text-[#84889C] dark:text-[#A1A1A6]">

@@ -361,7 +361,7 @@ export const ScheduledTaskProvider: React.FC<{
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [uid, tasks.length, checkDueTasks, refreshScheduledTasks]);
+  }, [uid, checkDueTasks, refreshScheduledTasks]);
 
   // Surface OS + Top-Bar alert if cron already completed an un-notified task while away
   useEffect(() => {

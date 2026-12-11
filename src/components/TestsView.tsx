@@ -398,30 +398,86 @@ export const TestsView: React.FC<TestsViewProps> = ({
         durationMinutes: 15,
       }).map((s) => ({ ...s, marks: 2 as const }));
 
-      const chunks = [];
+      const chunks: typeof slots[] = [];
       for (let i = 0; i < slots.length; i += 3) {
         chunks.push(slots.slice(i, i + 3));
       }
 
-      const gathered: Question[] = [];
-      for (const batchSlots of chunks) {
+      const baseTestId = `instinct_ai_${Date.now()}`;
+      const chunkResults: Question[][] = chunks.map(() => []);
+      let nextChunkIdx = 0;
+
+      const runInstinctChunk = async (batchSlots: typeof slots): Promise<Question[]> => {
         const res = await fetchWithFirebaseAuth('/api/ai/generate-batch', {
           method: 'POST',
+          headers: { 'x-batch-stream': '1' },
           body: JSON.stringify({
             slots: batchSlots,
-            testId: `instinct_ai_${Date.now()}`,
+            testId: baseTestId,
             difficulty: 'IIT Tough (AIR 1–10)',
-            avoidStems: gathered.map((q) => q.question).slice(-8),
           }),
         });
-        const data = (await res.json()) as {
-          questions?: Question[];
-          error?: string;
-        };
+        let data: { questions?: Question[]; error?: string } = {};
+        const ct = res.headers?.get?.('content-type') || '';
+        if (res.body && ct.includes('application/x-ndjson')) {
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buf = '';
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buf += decoder.decode(value, { stream: true });
+            const lines = buf.split('\n');
+            buf = lines.pop() || '';
+            for (const raw of lines) {
+              const t = raw.trim();
+              if (!t) continue;
+              try {
+                const parsed = JSON.parse(t) as typeof data & { tick?: number };
+                if (parsed.tick && !parsed.questions && !parsed.error) continue;
+                data = parsed;
+              } catch {
+                // ignore partial line
+              }
+            }
+          }
+          if (buf.trim()) {
+            try {
+              const tail = JSON.parse(buf.trim()) as typeof data & { tick?: number };
+              if (!tail.tick || tail.questions || tail.error) data = tail;
+            } catch {
+              // ignore trailing non-JSON
+            }
+          }
+        } else {
+          data = (await res.json()) as typeof data;
+        }
         if (!res.ok || !Array.isArray(data.questions)) {
           throw new Error(data.error || `HTTP ${res.status} generating AI cards.`);
         }
-        gathered.push(...data.questions);
+        return data.questions;
+      };
+
+      const concurrency = Math.min(3, chunks.length);
+      await Promise.all(
+        Array.from({ length: concurrency }, async () => {
+          while (nextChunkIdx < chunks.length) {
+            const idx = nextChunkIdx++;
+            chunkResults[idx] = await runInstinctChunk(chunks[idx]);
+          }
+        })
+      );
+
+      const gathered: Question[] = [];
+      const seenQuestions = new Set<string>();
+      for (const batch of chunkResults) {
+        for (const q of batch) {
+          const key = (q.question || '').toLowerCase().replace(/\s+/g, ' ').trim();
+          if (key && !seenQuestions.has(key)) {
+            seenQuestions.add(key);
+            gathered.push(q);
+          }
+        }
       }
 
       const cards: InstinctDrillCard[] = gathered.slice(0, instinctCount).map((q, i) => ({

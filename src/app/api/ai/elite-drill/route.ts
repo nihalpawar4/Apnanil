@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminAuth, isAdminConfigured } from '@/lib/firebaseAdmin';
 import {
-  GenerateBatchBody,
-  generateTestBatch,
   normalizeEndpoint,
   resolveSubqModel,
 } from '@/lib/generateTestServer';
 import { sanitizeAndParseJson } from '@/lib/jsonRepair';
 
 export const runtime = 'nodejs';
+export const maxDuration = 60;
+export const dynamic = 'force-dynamic';
 
 interface VerifyCounterexampleBody {
   action: 'verify_counterexample';
@@ -43,11 +43,9 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const body = (await req.json()) as
-      | GenerateBatchBody
-      | VerifyCounterexampleBody;
+    const body = (await req.json()) as Partial<VerifyCounterexampleBody>;
 
-    if ('action' in body && body.action === 'verify_counterexample') {
+    if (body?.action === 'verify_counterexample') {
       const apiKey = (process.env.SUBQ_API_KEY || '').trim();
       const baseUrl = (
         process.env.SUBQ_BASE_URL || 'https://api.subq.ai/v1'
@@ -70,7 +68,8 @@ Return ONLY valid JSON:
   "explanation": "1-2 concise sentences tracing why this input does or does not violate the claim."
 }`;
 
-      const userPrompt = `Subject: ${body.subject || 'CS'}\nQuestion: ${body.question}\nClaim: ${body.claim}\nStudent Counterexample Input: ${body.typedInput}`;
+      const typedBody = body as VerifyCounterexampleBody;
+      const userPrompt = `Subject: ${typedBody.subject || 'CS'}\nQuestion: ${typedBody.question}\nClaim: ${typedBody.claim}\nStudent Counterexample Input: ${typedBody.typedInput}`;
 
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 16000);
@@ -119,8 +118,10 @@ Return ONLY valid JSON:
       }
     }
 
-    const { status, payload } = await generateTestBatch(body as GenerateBatchBody);
-    return NextResponse.json(payload, { status });
+    return NextResponse.json(
+      { error: 'Unsupported elite-drill action' },
+      { status: 400 }
+    );
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Elite drill route failed' },
